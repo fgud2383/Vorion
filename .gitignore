@@ -6,7 +6,6 @@ __pycache__/
 .claude/
 .swift-cache/
 .swift-home/
-
 config/api_keys.json
 memory/memory.json
 memory/phone_book.json
