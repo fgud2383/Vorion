@@ -1,2 +1,0 @@
-('C:\\Users\\EFE\\Downloads\\V.O.R.I.O.N\\V.O.R.I.O.N\\build\\vorion\\PYZ-00.pyz',
- [])
