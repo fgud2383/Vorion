@@ -1,0 +1,656 @@
+#!/usr/bin/env python3
+"""
+VORION Windows — Gerçek zamanlı sesli yapay zeka asistanı çekirdeği
+(Vorion Robotics Modern UI + Vori Masaüstü Maskotu entegreli)
+"""
+
+from __future__ import annotations
+
+import asyncio
+import datetime
+import threading
+import traceback
+import os
+import time
+import re
+from pathlib import Path
+
+import pyaudio  # type: ignore[reportMissingModuleSource]
+from google import genai  # type: ignore[reportMissingImports]
+from google.genai import types  # type: ignore[reportMissingImports]
+
+from app_config import get_app_config_value, save_app_config
+from ui import VorionUI
+from memory.memory_manager import load_memory, update_memory, delete_memory, format_memory_for_prompt
+from memory.secret_memory import save_secret, get_secret, delete_secret, list_secret_keys
+from actions.open_app import open_app
+from actions.sys_info  import sys_info
+from actions.calendar import get_calendar_events, add_calendar_event, delete_calendar_event
+from actions.reminders import get_reminders, add_reminder
+from actions.browser   import browser_control
+from actions.shell     import shell_run
+from actions.whatsapp  import send_whatsapp_message, save_whatsapp_contact
+from actions.media     import play_media
+from actions.weather   import get_weather_summary
+from actions.screen_vision import analyze_screen
+from actions.youtube_stats import get_youtube_channel_report
+from paths import resource_dir
+
+try:
+    from wakeup_listener import WakeGestureListener
+except Exception:
+    WakeGestureListener = None
+
+try:
+    from mascot_overlay import MascotOverlay
+except Exception:
+    MascotOverlay = None
+
+BASE_DIR    = resource_dir()
+PROMPT_PATH = BASE_DIR / "core" / "prompt.txt"
+
+
+class WebcamStreamer:
+    JPEG_QUALITY = 72
+    MAX_DIM      = 640
+    WARMUP       = 6
+
+    def __init__(self):
+        self._latest: bytes | None = None
+        self._lock   = threading.Lock()
+        self._active = False
+        self._thread: threading.Thread | None = None
+
+    @property
+    def is_active(self) -> bool:
+        return self._active
+
+    def get_latest_frame(self) -> bytes | None:
+        with self._lock:
+            return self._latest
+
+    def start(self) -> str:
+        with self._lock:
+            if self._active:
+                return "already_active"
+            self._active = True
+            self._latest = None
+        t = threading.Thread(target=self._run, daemon=True)
+        self._thread = t
+        t.start()
+        return "ok"
+
+    def stop(self):
+        with self._lock:
+            self._active = False
+            self._latest = None
+
+    def _run(self):
+        try:
+            import cv2
+        except ImportError:
+            print("[Webcam] opencv-python yüklü değil.")
+            with self._lock:
+                self._active = False
+            return
+
+        cap = cv2.VideoCapture(0)
+        if not cap.isOpened():
+            print("[Webcam] Kamera açılamadı.")
+            with self._lock:
+                self._active = False
+            return
+
+        for _ in range(self.WARMUP):
+            cap.read()
+
+        enc_params = [cv2.IMWRITE_JPEG_QUALITY, self.JPEG_QUALITY]
+        try:
+            while True:
+                with self._lock:
+                    if not self._active:
+                        break
+                ret, frame = cap.read()
+                if not ret:
+                    break
+                h, w = frame.shape[:2]
+                if max(h, w) > self.MAX_DIM:
+                    s = self.MAX_DIM / max(h, w)
+                    frame = cv2.resize(frame, (int(w * s), int(h * s)))
+                frame = cv2.flip(frame, 1)
+                ok, buf = cv2.imencode(".jpg", frame, enc_params)
+                if ok:
+                    with self._lock:
+                        self._latest = buf.tobytes()
+                time.sleep(0.03)
+        finally:
+            cap.release()
+            with self._lock:
+                self._active = False
+                self._latest = None
+
+
+CONTROL_TOKEN_RE = re.compile(r"<ctrl\d+>", re.IGNORECASE)
+LIVE_MODEL       = "models/gemini-2.5-flash-native-audio-latest"
+
+FORMAT           = pyaudio.paInt16
+CHANNELS         = 1
+SEND_SAMPLE_RATE = 16000
+RECV_SAMPLE_RATE = 24000
+CHUNK_SIZE       = 1024
+pya              = pyaudio.PyAudio()
+
+from tool_defs import TOOL_DECLARATIONS
+
+
+def get_api_key() -> str:
+    return str(get_app_config_value("gemini_api_key", "") or "")
+
+
+def load_system_prompt() -> str:
+    try:
+        raw = PROMPT_PATH.read_text(encoding="utf-8")
+        # Prompt içindeki eski marka adını da otomatik VORION yap
+        return raw.replace("J.A.R.V.I.S", "VORION").replace("JARVIS", "VORION").replace("Jarvis", "Vorion")
+    except Exception:
+        return (
+            "Sen VORION'sun — Vorion Robotics tarafından geliştirilen Windows kişisel AI asistanı. "
+            "Türkçe konuş. Kısa ve net yanıtlar ver. "
+            "Araçları kullanarak görevleri tamamla, asla taklit etme."
+        )
+
+
+class VorionLive:
+    def __init__(self, ui: VorionUI, mascot=None):
+        self.ui             = ui
+        self.mascot         = mascot
+        self.session        = None
+        self.audio_in_queue = None
+        self.out_queue      = None
+        self._loop          = None
+        self._is_speaking   = False
+        self._speaking_lock = threading.Lock()
+        self._music_proc    = None
+        self._webcam_streamer = WebcamStreamer()
+
+        self.ui.on_text_command         = self._on_text_command
+        self.ui.on_pause_toggle         = self._on_pause_toggle
+        self.ui.on_effects_state_change = self._on_effects_state_change
+        self.ui.on_webcam_toggle        = self._on_webcam_toggle_ui
+        self._paused                    = False
+
+    def _set_ui_and_mascot_state(self, state: str, message: str = ""):
+        self.ui.set_state(state)
+        if self.mascot is not None:
+            self.mascot.set_state(state, message)
+
+    def _mascot_say(self, text: str, duration_ms: int = 4500):
+        if self.mascot is not None and text:
+            self.mascot.say(text, duration_ms=duration_ms)
+
+    def _on_pause_toggle(self, paused: bool):
+        self._paused = paused
+        if paused:
+            self._stop_music()
+            if self.mascot is not None:
+                self.mascot.set_state("IDLE", "Duraklatıldı.")
+        else:
+            if self.mascot is not None:
+                self.mascot.set_state("LISTENING", "Tekrar dinliyorum.")
+
+    def _on_effects_state_change(self, enabled: bool):
+        if not enabled:
+            self._stop_music()
+
+    def _on_webcam_toggle_ui(self, activate: bool):
+        if activate:
+            status = self._webcam_streamer.start()
+            self.ui.set_webcam_active(status == "ok" or status == "already_active")
+        else:
+            self._webcam_streamer.stop()
+            self.ui.set_webcam_active(False)
+
+    def _focus_ui_section_for_tool(self, tool_name: str, args: dict):
+        if tool_name == "sys_info":
+            query = str(args.get("query", "")).strip().lower()
+            if query in {"time", "saat", "zaman", "date", "tarih"}:
+                self.ui.focus_panel("time", duration_ms=5200)
+            else:
+                self.ui.focus_panel("system", duration_ms=5200)
+        elif tool_name in ("get_weather", "set_weather_location"):
+            self.ui.focus_panel("weather", duration_ms=5600)
+
+    def _on_text_command(self, text: str):
+        if self._paused:
+            return
+        self.ui.write_log(f"Siz: {text}")
+        if not self._loop or not self.session:
+            self.ui.write_log("ERR: VORION bağlantısı henüz hazır değil.")
+            return
+        asyncio.run_coroutine_threadsafe(
+            self.session.send_client_content(
+                turns={"parts": [{"text": text}]},
+                turn_complete=True
+            ),
+            self._loop
+        )
+
+    def _stop_music(self):
+        proc = self._music_proc
+        if proc and proc.poll() is None:
+            try:
+                proc.terminate()
+            except Exception:
+                pass
+        self._music_proc = None
+
+    def set_speaking(self, value: bool):
+        with self._speaking_lock:
+            self._is_speaking = value
+        if value:
+            self._set_ui_and_mascot_state("SPEAKING")
+        else:
+            self._set_ui_and_mascot_state("LISTENING")
+
+    def speak_error(self, tool_name: str, error: str):
+        short = str(error)[:120]
+        self.ui.write_log(f"ERR: {tool_name} — {short}")
+        self.ui.write_debug(f"{tool_name}: {short}", level="ERROR")
+        self._set_ui_and_mascot_state("ERROR", f"Hata: {tool_name}")
+
+    @staticmethod
+    def _result_looks_like_error(result) -> bool:
+        text = str(result or "").strip().lower()
+        if not text:
+            return False
+        error_markers = (
+            "hata", "error", "alinamadi", "alınamadı", "bulunamadi", "bulunamadı",
+            "acilamadi", "açılamadı", "tamamlanamadi", "tamamlanamadı",
+            "gecersiz", "geçersiz", "izin gerekiyor", "izin gerekli",
+            "baglanti", "bağlantı", "gerekli.",
+        )
+        return any(marker in text for marker in error_markers)
+
+    @staticmethod
+    def _should_play_success_sfx(tool_name: str, args: dict, result) -> bool:
+        if tool_name in {"open_app", "add_calendar_event", "add_reminder", "delete_calendar_event", "remove_calendar_event"}:
+            return True
+        if tool_name == "send_whatsapp_message":
+            text = str(result or "").lower()
+            if bool(args.get("send_now", False)):
+                return "gönderildi" in text or "gonderildi" in text
+        return False
+
+    @staticmethod
+    def _clean_transcript_text(text: str) -> tuple[str, bool]:
+        raw = str(text or "")
+        had_noise = False
+        if CONTROL_TOKEN_RE.search(raw):
+            had_noise = True
+            raw = CONTROL_TOKEN_RE.sub(" ", raw)
+        cleaned = [ch for ch in raw if ch in "\n\r\t" or ord(ch) >= 32]
+        if len(cleaned) != len(raw):
+            had_noise = True
+        return " ".join("".join(cleaned).split()).strip(), had_noise
+
+    @staticmethod
+    def _build_input_transcription_config():
+        # NOT: language_codes parametresi yalnizca Enterprise Agent Platform
+        # modunda destekleniyor. API anahtariyla (Gemini Developer API)
+        # baglanirken sunucu bunu reddeder ve "bağlanamıyor" hatasi verir.
+        # Dil otomatik algilanir; Turkce icin sistem promptu yeterli.
+        return types.AudioTranscriptionConfig()
+
+    def _build_config(self) -> types.LiveConnectConfig:
+        memory  = load_memory()
+        mem_str = format_memory_for_prompt(memory)
+        sys_p   = load_system_prompt()
+        now     = datetime.datetime.now()
+        time_ctx = f"[ŞU ANKİ ZAMAN]\n{now.strftime('%A, %d %B %Y — %H:%M')}\n\n"
+        parts = [time_ctx]
+        if mem_str:
+            parts.append(mem_str + "\n\n")
+        parts.append(sys_p)
+
+        return types.LiveConnectConfig(
+            response_modalities=["AUDIO"],
+            output_audio_transcription=types.AudioTranscriptionConfig(),
+            input_audio_transcription=self._build_input_transcription_config(),
+            system_instruction="\n".join(parts),
+            tools=[{"function_declarations": TOOL_DECLARATIONS}],
+            speech_config=types.SpeechConfig(
+                voice_config=types.VoiceConfig(
+                    prebuilt_voice_config=types.PrebuiltVoiceConfig(
+                        voice_name=str(get_app_config_value("voice", "Charon") or "Charon")
+                    )
+                )
+            ),
+        )
+
+    async def _execute_tool(self, fc) -> types.FunctionResponse:
+        name = fc.name
+        args = dict(fc.args or {})
+        print(f"[VORION] 🔧 {name} {args}")
+        self._set_ui_and_mascot_state("THINKING", f"Çalıştırılıyor: {name}")
+
+        loop   = asyncio.get_event_loop()
+        result = "Tamam."
+        had_exception = False
+
+        try:
+            if name == "save_memory":
+                cat, key, val = args.get("category", "notes"), args.get("key", ""), args.get("value", "")
+                if key and val:
+                    update_memory({cat: {key: {"value": val}}})
+                result = "ok"
+            elif name == "delete_memory":
+                result = delete_memory(args.get("category", ""), args.get("key", ""), args.get("match_text", ""))
+            elif name == "save_secret_memory":
+                result = save_secret(args.get("key", ""), args.get("value", ""), args.get("passphrase", ""))
+            elif name == "get_secret_memory":
+                _, result = get_secret(args.get("key", ""), args.get("passphrase", ""))
+            elif name == "delete_secret_memory":
+                result = delete_secret(args.get("key", ""), args.get("passphrase", ""))
+            elif name == "list_secret_memory_keys":
+                keys = list_secret_keys()
+                result = ", ".join(keys) if keys else "Gizli hafızada henüz kayıt yok."
+            elif name == "open_app":
+                r = await loop.run_in_executor(None, lambda: open_app(args.get("app_name", "")))
+                result = r or f"{args.get('app_name')} açıldı."
+            elif name == "sys_info":
+                self._focus_ui_section_for_tool(name, args)
+                r = await loop.run_in_executor(None, lambda: sys_info(args.get("query", "all")))
+                result = r or "Bilgi alındı."
+            elif name == "get_weather":
+                self._focus_ui_section_for_tool(name, args)
+                r = await loop.run_in_executor(None, lambda: get_weather_summary(args.get("location") or None))
+                result = r or "Hava durumu bilgisi alındı."
+            elif name == "set_weather_location":
+                self._focus_ui_section_for_tool(name, args)
+                new_loc = str(args.get("location", "")).strip()
+                if not new_loc:
+                    result = "Hangi şehri ayarlamamı istediğini anlayamadım."
+                else:
+                    save_app_config({"weather_location": new_loc})
+                    self.ui._kick_brief_refresh()
+                    result = f"Varsayılan hava durumu konumu {new_loc} olarak ayarlandı."
+            elif name == "get_calendar_events":
+                r = await loop.run_in_executor(None, lambda: get_calendar_events(args.get("query", "today"), int(args.get("limit", 6) or 6)))
+                result = r or "Takvim bilgisi alındı."
+            elif name == "add_calendar_event":
+                r = await loop.run_in_executor(None, lambda: add_calendar_event(
+                    args.get("title", ""), args.get("start_iso", ""), args.get("end_iso", ""),
+                    args.get("notes", ""), args.get("location", ""), args.get("calendar_name", ""),
+                    bool(args.get("all_day", False))))
+                result = r or "Takvim etkinliği eklendi."
+            elif name == "delete_calendar_event":
+                r = await loop.run_in_executor(None, lambda: delete_calendar_event(
+                    args.get("title", ""), args.get("start_iso", ""), args.get("calendar_name", ""),
+                    bool(args.get("delete_all_matches", False))))
+                result = r or "Takvim etkinliği silindi."
+            elif name == "get_reminders":
+                r = await loop.run_in_executor(None, lambda: get_reminders(
+                    args.get("query", "upcoming"), int(args.get("limit", 8) or 8), args.get("list_name", "")))
+                result = r or "Anımsatıcı bilgisi alındı."
+            elif name == "add_reminder":
+                r = await loop.run_in_executor(None, lambda: add_reminder(
+                    args.get("title", ""), args.get("due_iso", ""), args.get("notes", ""),
+                    args.get("list_name", ""), args.get("priority", ""), bool(args.get("all_day", False))))
+                result = r or "Anımsatıcı eklendi."
+            elif name == "browser_control":
+                r = await loop.run_in_executor(None, lambda: browser_control(args.get("action"), args.get("url"), args.get("query")))
+                result = r or "Tamam."
+            elif name == "shell_run":
+                r = await loop.run_in_executor(None, lambda: shell_run(args.get("command", "")))
+                result = r or "Komut çalıştırıldı."
+            elif name == "toggle_webcam":
+                action = str(args.get("action", "start")).strip().lower()
+                if action == "start":
+                    status = self._webcam_streamer.start()
+                    if status == "ok":
+                        self.ui.set_webcam_active(True)
+                        result = "Kamera akışı başlatıldı."
+                    elif status == "already_active":
+                        result = "Kamera zaten açık."
+                    else:
+                        result = "Kamera başlatılamadı."
+                else:
+                    self._webcam_streamer.stop()
+                    self.ui.set_webcam_active(False)
+                    result = "Kamera akışı durduruldu."
+            elif name == "play_media":
+                r = await loop.run_in_executor(None, lambda: play_media(
+                    args.get("query", ""), args.get("provider", "auto"), bool(args.get("autoplay", True))))
+                result = r or "Medya oynatma başlatıldı."
+            elif name == "get_youtube_channel_report":
+                r = await loop.run_in_executor(None, lambda: get_youtube_channel_report(
+                    args.get("query", "overview"), args.get("handle", ""), int(args.get("video_limit", 6) or 6)))
+                result = r or "YouTube kanal raporu alındı."
+            elif name == "analyze_screen":
+                r = await loop.run_in_executor(None, lambda: analyze_screen(
+                    args.get("query", "Ekranda ne var?"), args.get("target", "active_window")))
+                result = r or "Ekran analizi tamamlandı."
+            elif name == "send_whatsapp_message":
+                r = await loop.run_in_executor(None, lambda: send_whatsapp_message(
+                    args.get("message", ""), args.get("phone_number", ""), args.get("recipient_name", ""),
+                    bool(args.get("send_now", False)), args.get("app_target", "auto")))
+                result = r or "WhatsApp işlemi tamamlandı."
+            elif name == "save_whatsapp_contact":
+                r = await loop.run_in_executor(None, lambda: save_whatsapp_contact(
+                    args.get("display_name", ""), args.get("phone_number", ""), args.get("aliases", "")))
+                result = r or "WhatsApp kişisi kaydedildi."
+            else:
+                result = f"Bilinmeyen araç: {name}"
+        except Exception as e:
+            result = f"Hata: {e}"
+            had_exception = True
+            traceback.print_exc()
+            self.speak_error(name, e)
+
+        tool_failed = self._result_looks_like_error(result)
+        if tool_failed:
+            if not had_exception:
+                self._set_ui_and_mascot_state("ERROR", "İşlem başarısız.")
+        elif self._should_play_success_sfx(name, args, result):
+            self.ui.play_success_sfx()
+
+        if not tool_failed and not self.ui.muted:
+            self._set_ui_and_mascot_state("LISTENING")
+
+        return types.FunctionResponse(id=fc.id, name=name, response={"result": result})
+
+    async def _send_realtime(self):
+        while True:
+            msg = await self.out_queue.get()
+            await self.session.send_realtime_input(media=msg)
+
+    async def _stream_webcam_frames(self):
+        _last_sent: bytes | None = None
+        while True:
+            if not self._webcam_streamer.is_active:
+                await asyncio.sleep(0.2)
+                continue
+            jpeg = self._webcam_streamer.get_latest_frame()
+            if jpeg is None or jpeg is _last_sent:
+                await asyncio.sleep(0.2)
+                continue
+            _last_sent = jpeg
+            try:
+                await self.session.send_realtime_input(media={"data": jpeg, "mime_type": "image/jpeg"})
+            except Exception:
+                pass
+            await asyncio.sleep(1.5)
+
+    async def _update_ui_webcam_preview(self):
+        frame_interval = 1.0 / 24.0
+        while True:
+            if self._webcam_streamer.is_active:
+                jpeg = self._webcam_streamer.get_latest_frame()
+                if jpeg:
+                    self.ui.update_webcam_preview(jpeg)
+            await asyncio.sleep(frame_interval)
+
+    async def _listen_audio(self):
+        stream = await asyncio.to_thread(
+            pya.open, format=FORMAT, channels=CHANNELS,
+            rate=SEND_SAMPLE_RATE, input=True, frames_per_buffer=CHUNK_SIZE,
+        )
+        try:
+            while True:
+                data = await asyncio.to_thread(stream.read, CHUNK_SIZE, exception_on_overflow=False)
+                with self._speaking_lock:
+                    speaking_now = self._is_speaking
+                if not speaking_now and not self.ui.muted and not self._paused:
+                    await self.out_queue.put({"data": data, "mime_type": "audio/pcm"})
+        finally:
+            stream.close()
+
+    async def _receive_audio(self):
+        out_buf, in_buf = [], []
+        output_noise = False
+        try:
+            while True:
+                async for response in self.session.receive():
+                    if response.data:
+                        self.audio_in_queue.put_nowait(response.data)
+
+                    if response.server_content:
+                        sc = response.server_content
+                        if sc.output_transcription and sc.output_transcription.text:
+                            self.set_speaking(True)
+                            txt, had_noise = self._clean_transcript_text(sc.output_transcription.text.strip())
+                            if had_noise:
+                                output_noise = True
+                            if txt:
+                                out_buf.append(txt)
+
+                        if sc.input_transcription and sc.input_transcription.text:
+                            txt = sc.input_transcription.text.strip()
+                            if txt:
+                                in_buf.append(txt)
+                                self.ui.mark_user_activity(True)
+
+                        if sc.turn_complete:
+                            self.audio_in_queue.put_nowait(None)
+                            full_in = " ".join(in_buf).strip()
+                            if full_in:
+                                self.ui.write_log(f"Siz: {full_in}")
+                            in_buf = []
+
+                            full_out = " ".join(out_buf).strip()
+                            if full_out:
+                                self.ui.write_log(f"VORION: {full_out}")
+                                self._mascot_say(full_out, duration_ms=5500)
+                            elif output_noise:
+                                self.ui.write_log("ERR: VORION sesli yanıtını çözümlerken bir hata oluştu.")
+                                self._set_ui_and_mascot_state("ERROR", "Ses çözümleme hatası.")
+                            out_buf = []
+                            output_noise = False
+
+                    if response.tool_call:
+                        fn_responses = [await self._execute_tool(fc) for fc in response.tool_call.function_calls]
+                        await self.session.send_tool_response(function_responses=fn_responses)
+        except Exception:
+            traceback.print_exc()
+            raise
+
+    async def _play_audio(self):
+        stream = await asyncio.to_thread(
+            pya.open, format=FORMAT, channels=CHANNELS, rate=RECV_SAMPLE_RATE, output=True,
+        )
+        try:
+            while True:
+                chunk = await self.audio_in_queue.get()
+                if chunk is None:
+                    self.set_speaking(False)
+                    continue
+                self.set_speaking(True)
+                await asyncio.to_thread(stream.write, chunk)
+        finally:
+            self.set_speaking(False)
+            stream.close()
+
+    async def run(self):
+        connect_attempts = 0
+        while True:
+            if self._paused:
+                await asyncio.sleep(1)
+                continue
+            try:
+                client = genai.Client(api_key=get_api_key(), http_options={"api_version": "v1alpha"})
+                self._set_ui_and_mascot_state("THINKING", "Bağlanıyor...")
+                config = self._build_config()
+
+                async with (
+                    client.aio.live.connect(model=LIVE_MODEL, config=config) as session,
+                    asyncio.TaskGroup() as tg,
+                ):
+                    self.session        = session
+                    self._loop          = asyncio.get_event_loop()
+                    self.audio_in_queue = asyncio.Queue()
+                    self.out_queue      = asyncio.Queue(maxsize=10)
+
+                    connect_attempts = 0
+                    self._set_ui_and_mascot_state("LISTENING", "Hazırım, dinliyorum!")
+                    self.ui.write_log("SYS: VORION hazır. Dinliyorum...")
+
+                    tg.create_task(self._send_realtime())
+                    tg.create_task(self._listen_audio())
+                    tg.create_task(self._receive_audio())
+                    tg.create_task(self._play_audio())
+                    tg.create_task(self._stream_webcam_frames())
+                    tg.create_task(self._update_ui_webcam_preview())
+            except Exception as e:
+                traceback.print_exc()
+                self.set_speaking(False)
+                if self._webcam_streamer.is_active:
+                    self._webcam_streamer.stop()
+                    self.ui.set_webcam_active(False)
+
+                connect_attempts += 1
+                if connect_attempts <= 3:
+                    self._set_ui_and_mascot_state("INITIALISING", f"Tekrar bağlanıyor ({connect_attempts}/3)...")
+                    await asyncio.sleep(2)
+                else:
+                    self.ui.write_log(f"ERR: VORION bağlanamıyor — API anahtarını ve interneti kontrol et. ({e})")
+                    self._set_ui_and_mascot_state("ERROR", "Bağlantı hatası!")
+                    await asyncio.sleep(5)
+
+
+def main():
+    ui = VorionUI()
+
+    mascot = None
+    if MascotOverlay is not None:
+        try:
+            mascot = MascotOverlay(ui.root, on_click=ui.wake_up)
+            mascot.say("Merhaba, ben Vori! VORION başlatılıyor...")
+        except Exception as exc:
+            print(f"[Vori] Maskot başlatılamadı: {exc}")
+
+    def runner():
+        ui.wait_for_api_key()
+        vorion = VorionLive(ui, mascot=mascot)
+        try:
+            asyncio.run(vorion.run())
+        except KeyboardInterrupt:
+            print("\n🔴 VORION kapatılıyor...")
+
+    threading.Thread(target=runner, daemon=True).start()
+
+    ENABLE_CLAP_WAKE = False
+    if ENABLE_CLAP_WAKE and WakeGestureListener is not None:
+        try:
+            def _on_clap_wake():
+                ui.wake_up()
+                if mascot is not None:
+                    mascot.say("Efendim, dinliyorum!")
+            WakeGestureListener(on_wake=_on_clap_wake).start()
+        except Exception as exc:
+            print(f"[Wake] Alkış dinleyici başlatılamadı: {exc}")
+
+    ui.root.mainloop()
+
+
+if __name__ == "__main__":
+    main()
