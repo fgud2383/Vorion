@@ -767,6 +767,20 @@ class VorionRemoteServer:
                     self._send_json(200, {"ok": True, "synced": cnt})
                     return
 
+                if path == "/api/compose_whatsapp":
+                    recipient = str(body.get("recipient", "") or "").strip()
+                    instruction = str(body.get("instruction", "") or "").strip()
+                    prompt = (
+                        f"Kullanıcı '{recipient}' adlı kişiye WhatsApp mesajı göndermek istiyor.\n"
+                        f"İstek: {instruction}\n"
+                        "SADECE gönderilecek WhatsApp mesajının kendisini doğal, samimi ve özlü Türkçe olarak yaz. "
+                        "Başına veya sonuna açıklama, tırnak işareti veya 'İşte mesaj:' gibi ekler KOYMA."
+                    )
+                    composed = study.teach_or_summarize_text(prompt, mode="ask")
+                    composed = composed.strip().strip('"').strip("'")
+                    self._send_json(200, {"ok": True, "message": composed or instruction})
+                    return
+
                 self._send_json(404, {"error": "Bulunamadı"})
 
         try:

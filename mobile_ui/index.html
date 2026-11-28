@@ -1044,24 +1044,51 @@
         }
       }
 
-      // 1. WhatsApp mesajı: "Merte whatsaptan Nasılsın yaz" veya "whatsapp'tan babama merhaba yaz"
+      // 1. WhatsApp mesajı: "Mert e WhatsApp tan nasılsın yaz" veya "Merte sadece nasılsın yaz" veya "Mert'e V.O.R.I.O.N hakkında bilgi yazısı gönder"
       if (low.includes('whatsapp') || low.includes('whatsap') || low.startsWith('wp ')) {
-        const cleaned = clean
-          .replace(/whatsap+p?'?t[ae]n|whatsap+p?|wp\b/gi, '')
-          .replace(/(mesaj\s*)?(yaz|gönder|yolla|at)\s*$/i, '')
+        let cleaned = clean
+          .replace(/whatsap+p?(\s*['’]?\s*(tan|ten|dan|den|ta|te|da|de))?/gi, ' ')
+          .replace(/\bwp\b/gi, ' ')
+          .replace(/(mesaj(ı|i)?\s*)?(yaz|gönder|gonder|yolla|at)\s*$/i, '')
           .replace(/\s+/g, ' ')
           .trim();
-        const parts = cleaned.split(/\s+/);
+
+        const parts = cleaned.split(/\s+/).filter(Boolean);
         if (parts.length >= 2) {
-          const targetName = parts[0].replace(/['’]?(e|a|ye|ya)$/i, '');
-          const msgBody = parts.slice(1).join(' ');
+          let targetName = parts[0].replace(/['’]?(e|a|ye|ya)$/i, '');
+          let rest = parts.slice(1);
+          // "Mert e nasılsın" -> baştaki tek başına kalan Türkçe yönelme/dolgu kelimelerini temizle
+          while (rest.length > 1 && /^(e|a|ye|ya|tan|ten|dan|den|sadece|diye|mesaj|olarak)$/i.test(rest[0])) {
+            rest.shift();
+          }
+          // Eğer kullanıcı yanlışlıkla mesajın başında kişi adını tekrar ettiyse temizle
+          if (rest.length > 1 && rest[0].toLocaleLowerCase('tr-TR') === targetName.toLocaleLowerCase('tr-TR')) {
+            rest.shift();
+          }
+          let msgBody = rest.join(' ').replace(/\b(diye|sadece)\b$/i, '').trim();
           const res = JSON.parse(window.VorionAndroid.findContact(targetName));
           if (res.found) {
-            window.VorionAndroid.openWhatsApp(res.phone, msgBody);
-            const info = res.name + ' kişisine WhatsApp mesajı hazırlandı: "' + msgBody + '"';
             appendMsg('Siz: ' + clean);
-            appendMsg('VORION: ' + info);
-            speakTextFallback(info);
+            const ml = msgBody.toLocaleLowerCase('tr-TR');
+            const needsAiCompose = /hakkında|hakkinda|bilgi yazısı|bilgi yazisi|bahset|özet|ozet|açıkla|acikla|hazırla|hazirla/.test(ml);
+            if (needsAiCompose && token) {
+              appendMsg('SYS: ' + res.name + ' için mesaj hazırlanıyor...');
+              apiFetch('/api/compose_whatsapp', {
+                method: 'POST',
+                body: JSON.stringify({ recipient: res.name, instruction: msgBody }),
+              }).then(r => r.json()).then(d => {
+                const finalMsg = (d && d.message) ? d.message : msgBody;
+                window.VorionAndroid.openWhatsApp(res.phone, finalMsg);
+                appendMsg('VORION: ' + res.name + ' kişisine WhatsApp mesajı hazırlandı: "' + finalMsg + '"');
+              }).catch(() => {
+                window.VorionAndroid.openWhatsApp(res.phone, msgBody);
+              });
+            } else {
+              window.VorionAndroid.openWhatsApp(res.phone, msgBody);
+              const info = res.name + ' kişisine WhatsApp mesajı hazırlandı: "' + msgBody + '"';
+              appendMsg('VORION: ' + info);
+              speakTextFallback(info);
+            }
             return true;
           } else {
             appendMsg('Siz: ' + clean);

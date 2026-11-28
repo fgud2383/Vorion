@@ -522,6 +522,7 @@ class VorionUI:
         self._build_study_view()
         self._build_memory_view()
         self._build_tools_view()
+        self._build_remote_view()
         self._build_settings_view()
 
         self._switch_nav("hud")
@@ -640,6 +641,7 @@ class VorionUI:
             ("study",    "Ders & Notlar"),
             ("memory",   "Hafıza & Kasa"),
             ("tools",    "Araçlar"),
+            ("remote",   "Mobil Erişim"),
             ("settings", "Ayarlar"),
         ]
         for nav_id, label in nav_items:
@@ -1709,6 +1711,102 @@ class VorionUI:
         else:
             self._send_quick_command(sample)
 
+    # ── VIEW 4A: MOBİL UZAKTAN ERİŞİM ────────────────────────────────────────
+    def _build_remote_view(self):
+        v = tk.Frame(self._content_host, bg=C_BG)
+        self._views["remote"] = v
+
+        hdr = tk.Frame(v, bg=C_BG)
+        hdr.pack(fill="x", padx=28, pady=(20, 12))
+        tk.Label(hdr, text="Mobil Uzaktan Erişim (Linksiz · 4G/5G)", fg=C_TEXT, bg=C_BG, font=font_display(18)).pack(anchor="w")
+        tk.Label(
+            hdr,
+            text="Kendi kullanıcı adın ve şifreni belirle; telefon uygulamasından link girmeden kilometrelerce uzaktan bilgisayarına bağlan.",
+            fg=C_SUBTEXT, bg=C_BG, font=font_body(9),
+        ).pack(anchor="w", pady=(3, 0))
+        tk.Frame(v, bg=C_BORDER, height=1).pack(fill="x", padx=28)
+
+        cols = tk.Frame(v, bg=C_BG)
+        cols.pack(fill="both", expand=True, padx=28, pady=18)
+        cols.grid_rowconfigure(0, weight=1)
+        cols.grid_columnconfigure(0, weight=6)
+        cols.grid_columnconfigure(1, weight=5)
+
+        # Left: Account + Start/Stop Control
+        rm_card, rm_in = self._make_card(cols, padx=22, pady=20)
+        rm_card.grid(row=0, column=0, sticky="nsew", padx=(0, 14))
+
+        rm_hdr = tk.Frame(rm_in, bg=C_CARD)
+        rm_hdr.pack(fill="x", pady=(0, 12))
+        tk.Label(rm_hdr, text="📱  Hesap ve Bağlantı Kontrolü", fg=C_PRI, bg=C_CARD, font=font_display(13)).pack(side="left")
+        self._remote_status_lbl = tk.Label(rm_hdr, text="● Kapalı", fg=C_SUBTEXT, bg=C_CARD, font=font_body_bold(9))
+        self._remote_status_lbl.pack(side="right")
+
+        self._rm_user_var = tk.StringVar()
+        self._rm_pass_var = tk.StringVar()
+        tk.Label(rm_in, text="Kullanıcı Adı", fg=C_SUBTEXT, bg=C_CARD, font=font_body_bold(8), anchor="w").pack(fill="x")
+        tk.Entry(
+            rm_in, textvariable=self._rm_user_var, fg=C_TEXT, bg=C_PANEL,
+            insertbackground=C_PRI, borderwidth=0, font=font_body(11),
+            highlightthickness=1, highlightbackground=C_BORDER, highlightcolor=C_PRI,
+        ).pack(fill="x", pady=(4, 12), ipady=7)
+
+        tk.Label(rm_in, text="Şifre (en az 4 karakter)", fg=C_SUBTEXT, bg=C_CARD, font=font_body_bold(8), anchor="w").pack(fill="x")
+        tk.Entry(
+            rm_in, textvariable=self._rm_pass_var, show="*", fg=C_TEXT, bg=C_PANEL,
+            insertbackground=C_PRI, borderwidth=0, font=font_body(11),
+            highlightthickness=1, highlightbackground=C_BORDER, highlightcolor=C_PRI,
+        ).pack(fill="x", pady=(4, 12), ipady=7)
+
+        tk.Button(
+            rm_in, text="💾  Hesabı Kaydet", command=self._click_remote_save_account,
+            fg="#050608", bg=C_GOLD, activeforeground="#050608", activebackground=C_PRI,
+            font=font_body_bold(10), borderwidth=0, cursor="hand2", pady=9,
+        ).pack(fill="x", pady=(0, 10))
+
+        self._rm_acc_msg = tk.Label(
+            rm_in, text="Hesap ayarlanmadı — önce kullanıcı adı ve şifre kaydet.",
+            fg=C_GOLD, bg=C_CARD, font=font_body(9), anchor="w", justify="left",
+        )
+        self._rm_acc_msg.pack(fill="x", pady=(0, 16))
+
+        tk.Frame(rm_in, bg=C_DIVIDER, height=1).pack(fill="x", pady=(0, 16))
+
+        self._remote_toggle_btn = tk.Button(
+            rm_in, text="▶  Uzaktan Erişimi Başlat (Linksiz)", command=self._click_remote_toggle,
+            fg="#050608", bg=C_PRI, activeforeground="#050608", activebackground=C_GOLD,
+            font=font_body_bold(11), borderwidth=0, cursor="hand2", pady=11,
+        )
+        self._remote_toggle_btn.pack(fill="x", pady=(0, 10))
+
+        self._remote_hint_lbl = tk.Label(
+            rm_in,
+            text="Link kopyalaman gerekmez — telefon uygulamasından sadece kullanıcı adı ve şifrenle giriş yap.",
+            fg=C_SUBTEXT, bg=C_CARD, font=font_body(8), anchor="w", justify="left", wraplength=520,
+        )
+        self._remote_hint_lbl.pack(fill="x")
+
+        # Right: Guide & Capabilities Card
+        g_card, g_in = self._make_card(cols, padx=22, pady=20)
+        g_card.grid(row=0, column=1, sticky="nsew")
+        tk.Label(g_in, text="Nasıl Kullanılır?", fg=C_PRI, bg=C_CARD, font=font_display(13)).pack(anchor="w", pady=(0, 10))
+        steps = [
+            "1. Soldan kendi Kullanıcı Adı ve Şifreni belirleyip 'Hesabı Kaydet'e bas.",
+            "2. 'Uzaktan Erişimi Başlat (Linksiz)' butonuna tıkla.",
+            "3. Telefonundaki V.O.R.I.O.N uygulamasını aç ve sadece kullanıcı adı + şifrenle giriş yap.",
+            "4. Telefon rehberin otomatik olarak bilgisayarla senkronize olur; hem telefondan hem PC'den WhatsApp mesajı atabilirsin.",
+            "5. 'Canlı Kontrol' ile AnyDesk gibi PC ekranını izleyip dokunarak yönetebilir, dosya/not yükleyip özet çıkarabilirsin.",
+        ]
+        for s in steps:
+            tk.Label(g_in, text=s, fg=C_TEXT, bg=C_CARD, font=font_body(9), anchor="w", justify="left", wraplength=420).pack(fill="x", pady=5)
+
+        tk.Frame(g_in, bg=C_DIVIDER, height=1).pack(fill="x", pady=(14, 12))
+        tk.Label(
+            g_in,
+            text="Güvenlik: Şifren PBKDF2-SHA256 (120.000 iterasyon) ile yalnızca bu bilgisayarda saklanır. Kimsenin hesabı veya bilgisayarı başkasıyla karışmaz.",
+            fg=C_SUBTEXT, bg=C_CARD, font=font_body(8), anchor="w", justify="left", wraplength=420,
+        ).pack(fill="x")
+
     # ── VIEW 4: AYARLAR & DEBUG ──────────────────────────────────────────────
     def _build_settings_view(self):
         v = tk.Frame(self._content_host, bg=C_BG)
@@ -1825,70 +1923,9 @@ class VorionUI:
             highlightthickness=1, highlightbackground=C_BORDER, pady=7,
         ).pack(fill="x")
 
-        # Right: Mobil Uzaktan Erişim + Debug Console
-        right_stack = tk.Frame(cols, bg=C_BG)
-        right_stack.grid(row=0, column=1, sticky="nsew")
-
-        # Mobil Uzaktan Erişim Kartı
-        rm_card, rm_in = self._make_card(right_stack, padx=18, pady=14)
-        rm_card.pack(fill="x", pady=(0, 14))
-        rm_hdr = tk.Frame(rm_in, bg=C_CARD)
-        rm_hdr.pack(fill="x")
-        tk.Label(rm_hdr, text="📱  Mobil Uzaktan Erişim (4G/5G)", fg=C_PRI, bg=C_CARD, font=font_display(12)).pack(side="left")
-        self._remote_status_lbl = tk.Label(rm_hdr, text="● Kapalı", fg=C_SUBTEXT, bg=C_CARD, font=font_body_bold(8))
-        self._remote_status_lbl.pack(side="right")
-
-        tk.Label(
-            rm_in,
-            text="Kendi kullanıcı adın ve şifreni belirle; telefonundan kilometrelerce uzaktan hesabınla giriş yapıp PC'ni sesli/canlı kontrol et.",
-            fg=C_SUBTEXT, bg=C_CARD, font=font_body(8), anchor="w", justify="left",
-        ).pack(fill="x", pady=(4, 8))
-
-        # Kullanıcı Adı & Şifre Kurulum Satırı
-        acc_row = tk.Frame(rm_in, bg=C_CARD)
-        acc_row.pack(fill="x", pady=(0, 8))
-        self._rm_user_var = tk.StringVar()
-        self._rm_pass_var = tk.StringVar()
-        tk.Label(acc_row, text="Kullanıcı:", fg=C_SUBTEXT, bg=C_CARD, font=font_body(8)).pack(side="left")
-        tk.Entry(
-            acc_row, textvariable=self._rm_user_var, width=13, fg=C_TEXT, bg=C_PANEL,
-            insertbackground=C_PRI, borderwidth=0, font=font_body(9),
-            highlightthickness=1, highlightbackground=C_BORDER,
-        ).pack(side="left", padx=(4, 8), ipady=4)
-        tk.Label(acc_row, text="Şifre:", fg=C_SUBTEXT, bg=C_CARD, font=font_body(8)).pack(side="left")
-        tk.Entry(
-            acc_row, textvariable=self._rm_pass_var, width=13, show="*", fg=C_TEXT, bg=C_PANEL,
-            insertbackground=C_PRI, borderwidth=0, font=font_body(9),
-            highlightthickness=1, highlightbackground=C_BORDER,
-        ).pack(side="left", padx=(4, 8), ipady=4)
-        tk.Button(
-            acc_row, text="💾 Hesabı Kaydet", command=self._click_remote_save_account,
-            fg="#050608", bg=C_GOLD, activeforeground="#050608", activebackground=C_PRI,
-            font=font_body_bold(8), borderwidth=0, cursor="hand2", padx=10, pady=4,
-        ).pack(side="left")
-
-        self._rm_acc_msg = tk.Label(rm_in, text="Hesap ayarlanmadı — önce kullanıcı adı ve şifre kaydet.", fg=C_GOLD, bg=C_CARD, font=font_body(8), anchor="w")
-        self._rm_acc_msg.pack(fill="x", pady=(0, 8))
-
-        rm_btns = tk.Frame(rm_in, bg=C_CARD)
-        rm_btns.pack(fill="x", pady=(0, 4))
-        self._remote_toggle_btn = tk.Button(
-            rm_btns, text="▶  Uzaktan Erişimi Başlat (Linksiz)", command=self._click_remote_toggle,
-            fg="#050608", bg=C_PRI, activeforeground="#050608", activebackground=C_GOLD,
-            font=font_body_bold(9), borderwidth=0, cursor="hand2", padx=12, pady=6,
-        )
-        self._remote_toggle_btn.pack(side="left", fill="x", expand=True)
-
-        self._remote_hint_lbl = tk.Label(
-            rm_in,
-            text="Link kopyalaman gerekmez — telefon uygulamasından sadece kullanıcı adı ve şifrenle giriş yap.",
-            fg=C_MID, bg=C_CARD, font=font_body(8), anchor="w", justify="left",
-        )
-        self._remote_hint_lbl.pack(fill="x", pady=(4, 0))
-
-        # Debug Console
-        r_card, r_in = self._make_card(right_stack, padx=18, pady=14)
-        r_card.pack(fill="both", expand=True)
+        # Right: Debug Console
+        r_card, r_in = self._make_card(cols, padx=18, pady=16)
+        r_card.grid(row=0, column=1, sticky="nsew")
         dh = tk.Frame(r_in, bg=C_CARD)
         dh.pack(fill="x", pady=(0, 8))
         tk.Label(dh, text="Sistem & Debug Günlüğü", fg=C_PRI, bg=C_CARD, font=font_display(12)).pack(side="left")
