@@ -68,18 +68,4 @@ jobs:
           if [ -f installer/Output/VORION-1.0.0-Windows-Setup.exe ]; then
             gh release upload v1.0.0 installer/Output/VORION-1.0.0-Windows-Setup.exe --clobber
           fi
-          gh release edit v1.0.0 \
-            --title "V.O.R.I.O.N v1.0.0 — Windows Setup & Android APK" \
-            --notes "## V.O.R.I.O.N v1.0.0 — Windows + Android Sürümü
-
-**Vorion Robotics** tarafından geliştirilen, Gemini Live API tabanlı gerçek zamanlı sesli yapay zeka asistanı, etkileşimli masaüstü maskotu (**Vori**), ders/not çalışma platformu ve linksiz 4G/5G Android uzaktan kontrol ekosistemi.
-
-### Öne Çıkan Özellikler
-- **Obsidian & Amber 6 Sekmeli HUD:** Ana Ekran, Ders & Notlar, Hafıza & Kasa, Araçlar, Mobil Erişim ve Ayarlar.
-- **Linksiz Mobil Uzaktan Erişim (Android APK):** Link girmeden kullanıcı adı + şifre ile 4G/5G üzerinden canlı PC kontrolü, dosya yükleme, rehber senkronizasyonu ve akıllı WhatsApp mesaj hazırlama.
-- **Ders & Not Defteri Asistanı:** PDF, fotoğraf, Word (.docx) ve metin yükleme; istendiğinde Özet Çıkar, Ders Anlat ve Quiz Üret.
-- **Güvenlik Sertleştirmesi:** Windows DPAPI ile şifreli API anahtarı saklama, PBKDF2-SHA256 + AES (Fernet) gizli kasa, brute-force IP koruması, 24 saatlik oturum tokenları ve tekil örnek / temiz kapanış düzeltmesi.
-
-### İndirme ve Kurulum
-1. **Windows:** \`VORION-1.0.0-Windows-Setup.exe\` dosyasını indirip kurun (Python gerekmez).
-2. **Android:** \`VORION-1.0.0-Android.apk\` dosyasını telefonunuza kurup bilgisayardaki **Mobil Erişim** sekmesinde belirlediğiniz kullanıcı adı ve şifreyle giriş yapın."
+          gh release edit v1.0.0 --title "V.O.R.I.O.N v1.0.0 - Windows Setup & Android APK" --notes-file .github/release_notes.md
