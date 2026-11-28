@@ -5,11 +5,60 @@ Apple Music desteği Windows'ta bulunmamaktadır.
 
 from __future__ import annotations
 
+import ctypes
 import subprocess
 import urllib.parse
 import webbrowser
 
 from actions.browser import browser_control
+
+_MEDIA_VK = {
+    "play_pause":  0xB3,
+    "pause":       0xB3,
+    "play":        0xB3,
+    "resume":      0xB3,
+    "durdur":      0xB3,
+    "baslat":      0xB3,
+    "next":        0xB0,
+    "sonraki":     0xB0,
+    "prev":        0xB1,
+    "previous":    0xB1,
+    "onceki":      0xB1,
+    "stop":        0xB2,
+    "volume_up":   0xAF,
+    "volume_down": 0xAE,
+    "mute":        0xAD,
+}
+
+
+def control_media(action: str = "play_pause") -> str:
+    """Spotify / YouTube / sistem medyasında oynat-duraklat, sonraki, önceki, ses kontrolü."""
+    key = (action or "play_pause").strip().lower().replace(" ", "_")
+    vk = _MEDIA_VK.get(key, 0xB3)
+    try:
+        user32 = ctypes.windll.user32
+        user32.keybd_event(vk, 0, 0, 0)
+        user32.keybd_event(vk, 0, 2, 0)  # KEYEVENTF_KEYUP
+    except Exception as exc:
+        return f"Medya kontrolü başarısız: {exc}"
+    labels = {
+        "play_pause":  "Medya oynat/duraklat tetiklendi.",
+        "pause":       "Şarkı duraklatıldı.",
+        "durdur":      "Şarkı duraklatıldı.",
+        "play":        "Şarkı başlatıldı.",
+        "resume":      "Şarkı devam ettiriliyor.",
+        "baslat":      "Şarkı başlatıldı.",
+        "next":        "Sonraki şarkıya geçildi.",
+        "sonraki":     "Sonraki şarkıya geçildi.",
+        "prev":        "Önceki şarkıya dönüldü.",
+        "previous":    "Önceki şarkıya dönüldü.",
+        "onceki":      "Önceki şarkıya dönüldü.",
+        "stop":        "Medya durduruldu.",
+        "volume_up":   "Ses artırıldı.",
+        "volume_down": "Ses kısıldı.",
+        "mute":        "Ses kapatıldı/açıldı.",
+    }
+    return labels.get(key, "Medya komutu uygulandı.")
 
 try:
     import pyperclip

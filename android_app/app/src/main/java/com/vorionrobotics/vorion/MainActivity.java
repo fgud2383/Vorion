@@ -2,12 +2,15 @@ package com.vorionrobotics.vorion;
 
 import android.Manifest;
 import android.annotation.SuppressLint;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
+import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.ContactsContract;
+import android.view.KeyEvent;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
@@ -28,6 +31,7 @@ import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.webkit.WebViewAssetLoader;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.net.URLEncoder;
@@ -286,6 +290,64 @@ public class MainActivity extends AppCompatActivity {
                 return "YouTube açıldı.";
             } catch (Exception e) {
                 return "YouTube açılamadı: " + e.getMessage();
+            }
+        }
+
+        @JavascriptInterface
+        public String getAllContacts() {
+            JSONArray arr = new JSONArray();
+            try {
+                if (ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.READ_CONTACTS)
+                        != PackageManager.PERMISSION_GRANTED) {
+                    return "[]";
+                }
+                Cursor c = getContentResolver().query(
+                        ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                        new String[]{
+                                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                                ContactsContract.CommonDataKinds.Phone.NUMBER
+                        },
+                        null, null, null
+                );
+                if (c != null) {
+                    try {
+                        int nameIdx = c.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME);
+                        int numIdx = c.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER);
+                        int count = 0;
+                        while (c.moveToNext() && count < 600) {
+                            String name = c.getString(nameIdx);
+                            String num = c.getString(numIdx);
+                            if (name == null || num == null) continue;
+                            JSONObject item = new JSONObject();
+                            item.put("name", name.trim());
+                            item.put("phone", num.trim());
+                            arr.put(item);
+                            count++;
+                        }
+                    } finally {
+                        c.close();
+                    }
+                }
+            } catch (Exception ignored) {}
+            return arr.toString();
+        }
+
+        @JavascriptInterface
+        public String mediaControl(String action) {
+            try {
+                AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+                if (am == null) return "Ses yöneticisine ulaşılamadı.";
+                String a = action == null ? "play_pause" : action.toLowerCase(Locale.ROOT);
+                int code = KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE;
+                if (a.contains("pause") || a.contains("durdur")) code = KeyEvent.KEYCODE_MEDIA_PAUSE;
+                else if (a.contains("play") || a.contains("baslat") || a.contains("devam")) code = KeyEvent.KEYCODE_MEDIA_PLAY;
+                else if (a.contains("next") || a.contains("sonraki")) code = KeyEvent.KEYCODE_MEDIA_NEXT;
+                else if (a.contains("prev") || a.contains("onceki")) code = KeyEvent.KEYCODE_MEDIA_PREVIOUS;
+                am.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, code));
+                am.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, code));
+                return "Medya kontrolü uygulandı.";
+            } catch (Exception e) {
+                return "Medya kontrol hatası: " + e.getMessage();
             }
         }
     }

@@ -759,6 +759,14 @@ class VorionRemoteServer:
                     self._send_json(200, {"ok": ok})
                     return
 
+                if path == "/api/sync_contacts":
+                    from actions.whatsapp import sync_phone_contacts
+                    cnt = sync_phone_contacts(body.get("contacts") or [])
+                    if cnt > 0:
+                        server_ref.push_log(f"SYS: Telefon rehberinden {cnt} kişi PC ile senkronize edildi.")
+                    self._send_json(200, {"ok": True, "synced": cnt})
+                    return
+
                 self._send_json(404, {"error": "Bulunamadı"})
 
         try:

@@ -731,6 +731,7 @@
         hideLogin();
         pollStatus();
         loadLibrary();
+        syncPhoneContactsToPC();
       } catch (e) {
         errEl.style.color = 'var(--red)';
         errEl.textContent = 'Bilgisayara ulaşılamadı. PC\'de VORION açık mı?';
@@ -990,21 +991,69 @@
       main.scrollTop = main.scrollHeight;
     }
 
+    let contactsSyncedOnce = false;
+    async function syncPhoneContactsToPC() {
+      if (contactsSyncedOnce || !token || typeof window.VorionAndroid === 'undefined') return;
+      if (typeof window.VorionAndroid.getAllContacts !== 'function') return;
+      try {
+        const list = JSON.parse(window.VorionAndroid.getAllContacts() || '[]');
+        if (Array.isArray(list) && list.length > 0) {
+          contactsSyncedOnce = true;
+          await apiFetch('/api/sync_contacts', {
+            method: 'POST',
+            body: JSON.stringify({ contacts: list }),
+          });
+        }
+      } catch (e) {}
+    }
+
     function tryHandleAndroidLocalCommand(clean) {
       if (typeof window.VorionAndroid === 'undefined') return false;
       const low = clean.toLocaleLowerCase('tr-TR');
-      // Kullanıcı özellikle bilgisayarda/pc'de demediyse yerel telefon komutlarını çalıştır
       if (low.includes('bilgisayarda') || low.includes('pc\'de') || low.includes('pcde')) return false;
 
-      // 1. WhatsApp mesajı: "whatsapp'tan babama merhaba yaz" / "wp babam merhaba"
-      if (low.includes('whatsapp') || low.startsWith('wp ')) {
+      // 0. Spotify / Şarkı durdur, başlat, sonraki, önceki
+      if (low.includes('şarkı') || low.includes('müzik') || low.includes('spotify')) {
+        if (low.includes('durdur') || low.includes('duraklat') || low.includes('kes')) {
+          if (window.VorionAndroid.mediaControl) window.VorionAndroid.mediaControl('pause');
+          appendMsg('Siz: ' + clean);
+          appendMsg('VORION: Şarkı duraklatıldı.');
+          speakTextFallback('Şarkı duraklatıldı.');
+          return true;
+        }
+        if (low.includes('devam') || low.includes('başlat') || low.includes('baslat')) {
+          if (!low.includes('aç')) {
+            if (window.VorionAndroid.mediaControl) window.VorionAndroid.mediaControl('play');
+            appendMsg('Siz: ' + clean);
+            appendMsg('VORION: Şarkı başlatıldı.');
+            speakTextFallback('Şarkı başlatıldı.');
+            return true;
+          }
+        }
+        if (low.includes('sonraki') || low.includes('geç')) {
+          if (window.VorionAndroid.mediaControl) window.VorionAndroid.mediaControl('next');
+          appendMsg('Siz: ' + clean);
+          appendMsg('VORION: Sonraki şarkıya geçildi.');
+          return true;
+        }
+        if (low.includes('önceki')) {
+          if (window.VorionAndroid.mediaControl) window.VorionAndroid.mediaControl('prev');
+          appendMsg('Siz: ' + clean);
+          appendMsg('VORION: Önceki şarkıya dönüldü.');
+          return true;
+        }
+      }
+
+      // 1. WhatsApp mesajı: "Merte whatsaptan Nasılsın yaz" veya "whatsapp'tan babama merhaba yaz"
+      if (low.includes('whatsapp') || low.includes('whatsap') || low.startsWith('wp ')) {
         const cleaned = clean
-          .replace(/whatsapp'?t[ae]n|whatsapp|wp/gi, '')
-          .replace(/(mesaj\s*)?(yaz|gönder|yolla)\s*$/i, '')
+          .replace(/whatsap+p?'?t[ae]n|whatsap+p?|wp\b/gi, '')
+          .replace(/(mesaj\s*)?(yaz|gönder|yolla|at)\s*$/i, '')
+          .replace(/\s+/g, ' ')
           .trim();
         const parts = cleaned.split(/\s+/);
         if (parts.length >= 2) {
-          const targetName = parts[0];
+          const targetName = parts[0].replace(/['’]?(e|a|ye|ya)$/i, '');
           const msgBody = parts.slice(1).join(' ');
           const res = JSON.parse(window.VorionAndroid.findContact(targetName));
           if (res.found) {
@@ -1286,7 +1335,7 @@
     }
 
     if (!token) showLogin();
-    else pollStatus();
+    else { pollStatus(); syncPhoneContactsToPC(); }
     setInterval(pollStatus, 2500);
   </script>
 </body>

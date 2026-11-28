@@ -30,10 +30,9 @@ from actions.reminders import get_reminders, add_reminder
 from actions.browser   import browser_control
 from actions.shell     import shell_run
 from actions.whatsapp  import send_whatsapp_message, save_whatsapp_contact
-from actions.media     import play_media
+from actions.media     import play_media, control_media
 from actions.weather   import get_weather_summary
 from actions.screen_vision import analyze_screen
-from actions.youtube_stats import get_youtube_channel_report
 from paths import resource_dir
 
 try:
@@ -447,10 +446,9 @@ class VorionLive:
                 r = await loop.run_in_executor(None, lambda: play_media(
                     args.get("query", ""), args.get("provider", "auto"), bool(args.get("autoplay", True))))
                 result = r or "Medya oynatma başlatıldı."
-            elif name == "get_youtube_channel_report":
-                r = await loop.run_in_executor(None, lambda: get_youtube_channel_report(
-                    args.get("query", "overview"), args.get("handle", ""), int(args.get("video_limit", 6) or 6)))
-                result = r or "YouTube kanal raporu alındı."
+            elif name == "control_media":
+                r = await loop.run_in_executor(None, lambda: control_media(args.get("action", "play_pause")))
+                result = r or "Medya komutu uygulandı."
             elif name == "analyze_screen":
                 r = await loop.run_in_executor(None, lambda: analyze_screen(
                     args.get("query", "Ekranda ne var?"),

@@ -308,36 +308,21 @@ TOOL_DECLARATIONS = [
         }
     },
     {
-        "name": "get_youtube_channel_report",
+        "name": "control_media",
         "description": (
-            "YouTube kanalinin public istatistiklerini ve son videolarin performansini raporlar. "
-            "Kullanici kanal istatistiklerini, abone sayisini, son videolarini, buyume hizini "
-            "veya YouTube analizini sordugunda kullan. Bu arac Studio yerine public YouTube Data API verisini kullanir."
+            "Spotify, YouTube veya sistemde çalan şarkıyı duraklatır, başlatır/devam ettirir, "
+            "sonraki/önceki şarkıya geçer veya sesi ayarlar. Kullanıcı 'Spotify durdur', 'şarkıyı durdur', "
+            "'şarkıyı başlat', 'devam ettir', 'sonraki şarkı', 'önceki şarkı' dediğinde kullan."
         ),
         "parameters": {
             "type": "OBJECT",
             "properties": {
-                "query": {
+                "action": {
                     "type": "STRING",
-                    "description": (
-                        "Dogal dilde analiz istegi. Ornek: "
-                        "'YouTube istatistiklerim nasil', 'son videolarimi analiz et', "
-                        "'kanal buyumemi ozetle'"
-                    )
-                },
-                "handle": {
-                    "type": "STRING",
-                    "description": (
-                        "Opsiyonel kanal handle'i, kanal linki veya kanal ID'si. "
-                        "Bos birakilirsa ayarlardaki youtube_channel_handle kullanilir."
-                    )
-                },
-                "video_limit": {
-                    "type": "NUMBER",
-                    "description": "Analize dahil edilecek son video sayisi. Varsayilan 6."
+                    "description": "play_pause | pause | play | next | prev | stop | volume_up | volume_down | mute"
                 }
             },
-            "required": ["query"]
+            "required": ["action"]
         }
     },
     {

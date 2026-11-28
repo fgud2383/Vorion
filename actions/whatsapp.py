@@ -89,6 +89,39 @@ def _save_phone_book(phone_book: dict):
     )
 
 
+def sync_phone_contacts(contacts: list[dict]) -> int:
+    """Android telefon rehberini PC'deki phone_book.json ile senkronize eder."""
+    if not isinstance(contacts, list):
+        return 0
+    pb = _load_phone_book()
+    added = 0
+    for item in contacts[:800]:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name", "") or "").strip()
+        raw_phone = str(item.get("phone", "") or "").strip()
+        if not name or not raw_phone:
+            continue
+        try:
+            norm_phone = _normalize_phone(raw_phone)
+        except ValueError:
+            continue
+        k = _contact_key(name)
+        first_word = _normalize_lookup(name).split()[0] if _normalize_lookup(name).split() else ""
+        aliases = [name]
+        if first_word and first_word != _normalize_lookup(name):
+            aliases.append(first_word)
+        pb[k] = {
+            "display_name": name,
+            "phone": norm_phone,
+            "aliases": aliases,
+        }
+        added += 1
+    if added > 0:
+        _save_phone_book(pb)
+    return added
+
+
 def _contact_candidates() -> list[dict]:
     candidates = []
     for source_name, source in (("whatsapp", _load_contacts()), ("phone_book", _load_phone_book())):
