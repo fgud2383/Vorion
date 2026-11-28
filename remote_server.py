@@ -22,6 +22,7 @@ import re
 import secrets
 import shutil
 import socket
+import ssl
 import subprocess
 import threading
 import time
@@ -34,6 +35,7 @@ from urllib.parse import parse_qs, urlparse
 
 import psutil
 
+from actions import study_assistant as study
 from app_config import get_app_config_value, save_app_config
 from paths import data_path, resource_path
 
@@ -218,16 +220,22 @@ class VorionRemoteServer:
         self.on_status_change = None    # fn(info: dict)
         self.get_ui_state = None        # fn() -> str
 
-        self.username, self._pass_salt, self._pass_hash = self._load_credentials()
+        self.username, self._pass_salt, self._pass_hash, self._sync_topic = self._load_credentials()
 
-    def _load_credentials(self) -> tuple[str, str, str]:
+    def _load_credentials(self) -> tuple[str, str, str, str]:
         u = str(get_app_config_value("remote_username", "") or "").strip()
         s = str(get_app_config_value("remote_pass_salt", "") or "").strip()
         h = str(get_app_config_value("remote_pass_hash", "") or "").strip()
-        return u, s, h
+        t = str(get_app_config_value("remote_sync_topic", "") or "").strip()
+        return u, s, h, t
 
     def has_credentials(self) -> bool:
         return bool(self.username and self._pass_salt and self._pass_hash)
+
+    @staticmethod
+    def _derive_sync_topic(username: str, password: str) -> str:
+        raw = f"vorion_sync_v1:{username.strip().lower()}:{password.strip()}".encode("utf-8")
+        return "vorion-sync-" + hashlib.sha256(raw).hexdigest()[:28]
 
     @staticmethod
     def _hash_password(password: str, salt_b64: str) -> str:
@@ -244,18 +252,42 @@ class VorionRemoteServer:
             return False, "Şifre en az 4 karakter olmalıdır."
         salt_b64 = base64.b64encode(os.urandom(16)).decode("ascii")
         pass_hash = self._hash_password(p, salt_b64)
+        sync_topic = self._derive_sync_topic(u, p)
         save_app_config({
             "remote_username": u,
             "remote_pass_salt": salt_b64,
             "remote_pass_hash": pass_hash,
+            "remote_sync_topic": sync_topic,
         })
         self.username = u
         self._pass_salt = salt_b64
         self._pass_hash = pass_hash
+        self._sync_topic = sync_topic
         with self._lock:
             self._tokens.clear()
+        if self._running and self._public_url:
+            threading.Thread(target=self._publish_discovery_url, args=(self._public_url,), daemon=True).start()
         self._notify_status()
         return True, f"Hesap kaydedildi ({u})."
+
+    def _publish_discovery_url(self, url: str) -> bool:
+        if not self._sync_topic or not url:
+            return False
+        endpoint = f"https://ntfy.sh/{self._sync_topic}"
+        data = url.encode("utf-8")
+        for ctx in (None, ssl._create_unverified_context()):
+            try:
+                req = urllib.request.Request(
+                    endpoint,
+                    data=data,
+                    method="POST",
+                    headers={"User-Agent": "VORION-Sync/1.0"},
+                )
+                urllib.request.urlopen(req, timeout=12, context=ctx).read()
+                return True
+            except Exception:
+                continue
+        return False
 
     def verify_credentials(self, username: str, password: str) -> bool:
         if not self.has_credentials():
@@ -432,7 +464,7 @@ class VorionRemoteServer:
 
             def _read_json(self) -> dict:
                 length = int(self.headers.get("Content-Length", "0") or 0)
-                if length <= 0 or length > 1_000_000:
+                if length <= 0 or length > 26_000_000:
                     return {}
                 try:
                     return json.loads(self.rfile.read(length).decode("utf-8"))
@@ -554,8 +586,43 @@ class VorionRemoteServer:
                     self.wfile.write(wav_data)
                     return
 
+                if path == "/api/file":
+                    qs = parse_qs(parsed.query)
+                    tok = (qs.get("token") or [""])[0]
+                    fid = (qs.get("id") or [""])[0]
+                    if not (server_ref._verify_auth(self.headers) or server_ref._verify_token_str(tok)):
+                        self._send_json(401, {"error": "Yetkisiz erişim"})
+                        return
+                    rec, fpath = study.get_file_record(fid)
+                    if not rec or not fpath:
+                        self._send_json(404, {"error": "Dosya bulunamadı"})
+                        return
+                    raw = fpath.read_bytes()
+                    self.send_response(200)
+                    self._cors_headers()
+                    self.send_header("Content-Type", rec.get("mime") or "application/octet-stream")
+                    self.send_header("Content-Length", str(len(raw)))
+                    self.end_headers()
+                    self.wfile.write(raw)
+                    return
+
                 if not server_ref._verify_auth(self.headers):
                     self._send_json(401, {"error": "Yetkisiz erişim"})
+                    return
+
+                if path == "/api/library":
+                    self._send_json(200, {
+                        "notebooks": study.list_notebooks(),
+                        "files": study.list_files(),
+                        "chats": study.list_chats(),
+                    })
+                    return
+
+                if path == "/api/chat":
+                    qs = parse_qs(parsed.query)
+                    cid = (qs.get("id") or [""])[0]
+                    ch = study.get_chat(cid)
+                    self._send_json(200 if ch else 404, ch or {"error": "Sohbet bulunamadı"})
                     return
 
                 if path == "/api/status":
@@ -642,6 +709,56 @@ class VorionRemoteServer:
                     self._send_json(200 if ok else 400, {"ok": ok, "message": msg})
                     return
 
+                if path == "/api/notebooks":
+                    nb = study.create_notebook(str(body.get("title", "")))
+                    self._send_json(200, {"ok": True, "notebook": nb})
+                    return
+
+                if path == "/api/chats":
+                    ch = study.create_chat(str(body.get("title", "Yeni Sohbet")))
+                    self._send_json(200, {"ok": True, "chat": ch})
+                    return
+
+                if path == "/api/upload":
+                    fname = str(body.get("filename", "not.txt"))
+                    b64 = str(body.get("content_b64", ""))
+                    nb_id = str(body.get("notebook_id", "default"))
+                    auto_mode = str(body.get("auto_mode", "")).strip()
+                    if not b64:
+                        self._send_json(400, {"ok": False, "error": "Dosya içeriği boş."})
+                        return
+                    try:
+                        raw = base64.b64decode(b64)
+                        rec = study.save_uploaded_file(fname, raw, notebook_id=nb_id)
+                        analysis = ""
+                        if auto_mode in ("summarize", "teach", "quiz"):
+                            analysis = study.analyze_study_file(rec["id"], mode=auto_mode)
+                        self._send_json(200, {"ok": True, "file": rec, "analysis": analysis})
+                    except Exception as exc:
+                        self._send_json(400, {"ok": False, "error": str(exc)})
+                    return
+
+                if path == "/api/study":
+                    mode = str(body.get("mode", "summarize")).strip()
+                    fid = str(body.get("file_id", "")).strip()
+                    question = str(body.get("question", "")).strip()
+                    text = str(body.get("text", "")).strip()
+                    chat_id = str(body.get("chat_id", "")).strip()
+                    if fid:
+                        result = study.analyze_study_file(fid, mode=mode, question=question)
+                    else:
+                        result = study.teach_or_summarize_text(text or question, mode=mode)
+                    if chat_id:
+                        study.append_chat_message(chat_id, "user", question or f"[{mode.upper()}] {text[:80]}")
+                        study.append_chat_message(chat_id, "vorion", result)
+                    self._send_json(200, {"ok": True, "result": result})
+                    return
+
+                if path == "/api/delete_file":
+                    ok = study.delete_file(str(body.get("file_id", "")))
+                    self._send_json(200, {"ok": ok})
+                    return
+
                 self._send_json(404, {"error": "Bulunamadı"})
 
         try:
@@ -710,11 +827,26 @@ class VorionRemoteServer:
                     m = _TRYCF_RE.search(line)
                     if m and not self._public_url:
                         self._public_url = m.group(0)
-                        self._tunnel_status = "🌐 Uzaktan Erişim Aktif (4G/5G)"
+                        published = self._publish_discovery_url(self._public_url)
+                        self._tunnel_status = (
+                            "🌐 Hazır — Telefondan Kullanıcı Adı & Şifre ile Gir"
+                            if published
+                            else "🌐 Uzaktan Tünel Aktif"
+                        )
                         self._notify_status()
+                        threading.Thread(target=self._heartbeat_discovery, daemon=True).start()
         except Exception as exc:
             self._tunnel_status = f"Tünel hatası: {exc}"
             self._notify_status()
+
+    def _heartbeat_discovery(self):
+        while self._running and self._public_url:
+            for _ in range(900):  # 15 dakikada bir ntfy önbelleğini tazele
+                if not self._running:
+                    return
+                time.sleep(1)
+            if self._running and self._public_url:
+                self._publish_discovery_url(self._public_url)
 
     def stop(self):
         self._running = False

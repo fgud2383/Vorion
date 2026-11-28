@@ -380,16 +380,83 @@
       outline: none;
     }
     .type-input:focus { border-color: var(--amber); }
+    /* Gemini-Style Slide-Out Left Drawer */
+    .drawer-backdrop {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.68); z-index: 40;
+    }
+    .drawer-backdrop.hidden { display: none; }
+    .drawer {
+      position: fixed; top: 0; left: 0; bottom: 0; width: 280px; max-width: 82vw;
+      background: #0A0C10; border-right: 1px solid var(--border);
+      z-index: 45; display: flex; flex-direction: column; padding: 14px 12px;
+      transform: translateX(-105%); transition: transform 0.2s ease;
+      overflow-y: auto;
+    }
+    .drawer.open { transform: translateX(0); }
+    .drawer-hdr {
+      display: flex; justify-content: space-between; align-items: center;
+      padding-bottom: 10px; border-bottom: 1px solid var(--divider); margin-bottom: 10px;
+    }
+    .d-item {
+      width: 100%; text-align: left; background: transparent; border: none;
+      color: var(--text); font-size: 13px; font-weight: 600;
+      padding: 9px 10px; border-radius: 9px; cursor: pointer; display: flex; align-items: center; gap: 10px;
+    }
+    .d-item:active, .d-item.active { background: #171B24; color: var(--amber); }
+    .d-sec {
+      font-size: 11px; color: var(--muted); font-weight: 700; margin: 12px 8px 4px;
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .study-panel {
+      background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+      padding: 12px; display: flex; flex-direction: column; gap: 8px;
+    }
+    .study-panel.hidden { display: none; }
+    .file-card {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+      padding: 9px 10px; display: flex; flex-direction: column; gap: 6px;
+    }
+    .file-btns { display: flex; gap: 5px; flex-wrap: wrap; }
+    .attach-btn {
+      background: var(--card); border: 1px solid var(--border); color: var(--amber);
+      border-radius: 10px; padding: 0 11px; font-size: 17px; cursor: pointer;
+    }
   </style>
 </head>
 <body>
+  <!-- Gemini-Style Left Sidebar Drawer -->
+  <div class="drawer-backdrop hidden" id="drawerBackdrop" onclick="closeDrawer()"></div>
+  <aside class="drawer" id="sideDrawer">
+    <div class="drawer-hdr">
+      <span class="brand" style="font-size:14px;">V.O.R.I.O.N</span>
+      <button onclick="closeDrawer()" style="background:none;border:none;color:var(--muted);font-size:18px;cursor:pointer;">✕</button>
+    </div>
+    <button class="d-item" onclick="startNewChat()"><span>✏</span><span>Yeni Sohbet</span></button>
+    <button class="d-item" onclick="openStudyTab('library')"><span>⊞</span><span>Kitaplık (Dosyalar)</span></button>
+    <button class="d-item" onclick="openStudyTab('images')"><span>🖼</span><span>Resimler</span></button>
+    <button class="d-item" onclick="openStudyTab('study')"><span>🎓</span><span>Ders & Özet</span></button>
+    <button class="d-item" onclick="closeStudyTab()"><span>🏠</span><span>Ana Ekran (PC Kontrol)</span></button>
+
+    <div class="d-sec">
+      <span>Not defterleri</span>
+      <button onclick="promptNewNotebook()" style="background:none;border:none;color:var(--amber);font-size:11px;font-weight:700;cursor:pointer;">+ Yeni</button>
+    </div>
+    <div id="drawerNotebooks"></div>
+
+    <div class="d-sec"><span>Tümü (Sohbetler)</span></div>
+    <div id="drawerChats"></div>
+  </aside>
+
   <div id="app">
     <header>
-      <div class="brand">V.O.R.I.O.N</div>
-      <div style="display:flex;align-items:center;gap:6px;">
-        <button id="audioToggleBtn" onclick="togglePhoneAudio()" style="background:var(--card);border:1px solid var(--border);color:var(--amber);border-radius:999px;padding:4px 9px;font-size:11px;font-weight:700;cursor:pointer;">🔊 Ses Açık</button>
+      <div style="display:flex;align-items:center;gap:8px;">
+        <button onclick="openDrawer()" style="background:var(--card);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:4px 9px;font-size:15px;cursor:pointer;">☰</button>
+        <div class="brand" style="font-size:14px;">V.O.R.I.O.N</div>
+      </div>
+      <div style="display:flex;align-items:center;gap:5px;">
+        <button id="audioToggleBtn" onclick="togglePhoneAudio()" style="background:var(--card);border:1px solid var(--border);color:var(--amber);border-radius:999px;padding:4px 8px;font-size:11px;font-weight:700;cursor:pointer;">🔊 Ses</button>
         <div class="status-pill"><span class="dot" id="connDot"></span><span id="connText">Bağlı</span></div>
-        <button onclick="doLogout()" title="Çıkış Yap" style="background:var(--card);border:1px solid var(--border);color:var(--muted);border-radius:999px;padding:4px 8px;font-size:11px;cursor:pointer;">Çıkış</button>
+        <button onclick="doLogout()" title="Çıkış Yap" style="background:var(--card);border:1px solid var(--border);color:var(--muted);border-radius:999px;padding:4px 7px;font-size:10px;cursor:pointer;">Çıkış</button>
       </div>
     </header>
 
@@ -417,24 +484,31 @@
         <button class="act-btn" onclick="quickAction('lock_pc')"><span class="act-ico">🔒</span>PC Kilitle</button>
       </section>
 
-      <div class="grid-title">Canlı Sohbet & Sonuçlar</div>
+      <div class="grid-title" id="studyHeader" style="display:none;justify-content:space-between;align-items:center;">
+        <span id="studyTitle">Kitaplık & Ders</span>
+        <button onclick="closeStudyTab()" style="background:none;border:none;color:var(--muted);font-size:12px;cursor:pointer;">✕ Kapat</button>
+      </div>
+      <section class="study-panel hidden" id="studyPanel"></section>
+
+      <div class="grid-title">Canlı Sohbet & Ders Çıktıları</div>
       <section class="chat-box" id="chatBox">
-        <div class="msg sys">Bilgisayarındaki V.O.R.I.O.N ile canlı bağlantı kuruldu.</div>
+        <div class="msg sys">Bilgisayarındaki V.O.R.I.O.N ile canlı bağlantı kuruldu. Dosya yüklemek için 📎 ikonuna basabilirsin.</div>
       </section>
     </main>
 
     <form class="cmd-bar" id="cmdForm">
-      <input class="cmd-input" id="cmdInput" type="text" placeholder="PC'ye komut yaz (örn. İndirilenleri aç)..." autocomplete="off" />
+      <input type="file" id="fileUploadInput" class="hidden" style="display:none;" accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,.md,.docx,.py,.cpp,.json,.csv" />
+      <button class="attach-btn" type="button" onclick="document.getElementById('fileUploadInput').click()" title="Dosya / Not Yükle">📎</button>
+      <input class="cmd-input" id="cmdInput" type="text" placeholder="Konuş, soru sor veya not yapıştır..." autocomplete="off" />
       <button class="send-btn" type="submit">Gönder</button>
     </form>
   </div>
 
-  <!-- Account Login Modal (Kullanıcı Adı + Şifre + Android APK için Sunucu Linki) -->
+  <!-- 100% Linkless Account Login Modal (Sadece Kullanıcı Adı + Şifre) -->
   <div class="overlay hidden" id="loginOverlay">
     <div class="modal-card">
       <h2>V.O.R.I.O.N</h2>
-      <p>Kişisel hesabınla bilgisayarına bağlanmak için bilgilerini gir.</p>
-      <input class="pin-input hidden" id="serverInput" type="url" placeholder="https://xxxx.trycloudflare.com" style="letter-spacing:normal;font-size:13px;font-weight:500;" />
+      <p>Kişisel hesabınla bilgisayarına otomatik bağlanmak için kullanıcı adını ve şifreni gir.</p>
       <input class="pin-input" id="userInput" type="text" autocomplete="username" placeholder="Kullanıcı Adı" style="letter-spacing:normal;font-size:15px;font-weight:600;" />
       <input class="pin-input" id="passInput" type="password" autocomplete="current-password" placeholder="Şifre" style="letter-spacing:0.15em;font-size:16px;" />
       <button class="primary-btn" id="loginBtn">Giriş Yap</button>
@@ -549,17 +623,41 @@
       p.play().catch(() => {});
     }
 
+    let activeNotebookId = 'default';
+    let activeChatId = '';
+    let libraryCache = { notebooks: [], files: [], chats: [] };
+
+    async function deriveSyncTopic(username, password) {
+      const text = 'vorion_sync_v1:' + username.trim().toLowerCase() + ':' + password.trim();
+      const buf = new TextEncoder().encode(text);
+      const hashBuf = await crypto.subtle.digest('SHA-256', buf);
+      const hex = Array.from(new Uint8Array(hashBuf)).map(b => b.toString(16).padStart(2, '0')).join('');
+      return 'vorion-sync-' + hex.slice(0, 28);
+    }
+
+    async function discoverServerUrl(username, password) {
+      const topic = await deriveSyncTopic(username, password);
+      const res = await fetch('https://ntfy.sh/' + topic + '/json?poll=1&since=all');
+      const txt = await res.text();
+      const lines = txt.split('\n').filter(Boolean);
+      let latest = '';
+      for (const l of lines) {
+        try {
+          const obj = JSON.parse(l);
+          if (obj.event === 'message' && typeof obj.message === 'string' && obj.message.startsWith('http')) {
+            latest = obj.message.trim().replace(/\/+$/, '');
+          }
+        } catch (e) {}
+      }
+      return latest;
+    }
+
     function showLogin(msg = '') {
       document.getElementById('loginErr').textContent = msg;
       document.getElementById('loginOverlay').classList.remove('hidden');
-      const srvInp = document.getElementById('serverInput');
-      if (isNativeApp) {
-        srvInp.classList.remove('hidden');
-        if (serverBase) srvInp.value = serverBase;
-      }
       const savedUser = localStorage.getItem('vorion_user') || '';
       if (savedUser) document.getElementById('userInput').value = savedUser;
-      setTimeout(() => (isNativeApp && !serverBase ? srvInp : (savedUser ? document.getElementById('passInput') : document.getElementById('userInput'))).focus(), 100);
+      setTimeout(() => (savedUser ? document.getElementById('passInput') : document.getElementById('userInput')).focus(), 100);
     }
 
     function hideLogin() {
@@ -587,22 +685,26 @@
 
     async function doLogin() {
       unlockPhoneAudio();
-      if (isNativeApp) {
-        const rawSrv = document.getElementById('serverInput').value.trim().replace(/\/+$/, '');
-        if (!rawSrv || !rawSrv.startsWith('http')) {
-          document.getElementById('loginErr').textContent = 'PC\'deki VORION Ayarlar ekranındaki https:// linkini yapıştırın.';
-          return;
-        }
-        serverBase = rawSrv;
-        localStorage.setItem('vorion_server', serverBase);
-      }
       const username = document.getElementById('userInput').value.trim();
       const password = document.getElementById('passInput').value.trim();
+      const errEl = document.getElementById('loginErr');
       if (!username || !password) {
-        document.getElementById('loginErr').textContent = 'Kullanıcı adı ve şifre girin.';
+        errEl.textContent = 'Kullanıcı adı ve şifre girin.';
         return;
       }
       try {
+        if (isNativeApp) {
+          errEl.style.color = '#FFC857';
+          errEl.textContent = 'Bilgisayarın otomatik bulunuyor...';
+          const discovered = await discoverServerUrl(username, password);
+          errEl.style.color = 'var(--red)';
+          if (!discovered) {
+            errEl.textContent = 'Bilgisayar bulunamadı. PC\'de VORION Ayarlar > Uzaktan Erişimi Başlat açık mı?';
+            return;
+          }
+          serverBase = discovered;
+          localStorage.setItem('vorion_server', serverBase);
+        }
         const res = await fetch(apiUrl('/api/auth'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -610,7 +712,7 @@
         });
         const data = await res.json();
         if (!res.ok || !data.ok) {
-          document.getElementById('loginErr').textContent = data.error || 'Kullanıcı adı veya şifre hatalı.';
+          errEl.textContent = data.error || 'Kullanıcı adı veya şifre hatalı.';
           return;
         }
         token = data.token;
@@ -619,10 +721,225 @@
         document.getElementById('passInput').value = '';
         hideLogin();
         pollStatus();
+        loadLibrary();
       } catch (e) {
-        document.getElementById('loginErr').textContent = 'Bağlantı hatası.';
+        errEl.style.color = 'var(--red)';
+        errEl.textContent = 'Bilgisayara ulaşılamadı. PC\'de VORION açık mı?';
       }
     }
+
+    // Drawer & Study / Library / File Upload
+    function openDrawer() {
+      document.getElementById('drawerBackdrop').classList.remove('hidden');
+      document.getElementById('sideDrawer').classList.add('open');
+      loadLibrary();
+    }
+    function closeDrawer() {
+      document.getElementById('drawerBackdrop').classList.add('hidden');
+      document.getElementById('sideDrawer').classList.remove('open');
+    }
+
+    async function loadLibrary() {
+      if (!token) return;
+      try {
+        const res = await apiFetch('/api/library');
+        libraryCache = await res.json();
+        renderDrawerLists();
+      } catch (e) {}
+    }
+
+    function renderDrawerLists() {
+      const nbBox = document.getElementById('drawerNotebooks');
+      nbBox.innerHTML = '';
+      for (const nb of (libraryCache.notebooks || [])) {
+        const b = document.createElement('button');
+        b.className = 'd-item' + (nb.id === activeNotebookId ? ' active' : '');
+        b.innerHTML = '<span>📓</span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + nb.title + ' (' + (nb.file_count || 0) + ')</span>';
+        b.onclick = () => { activeNotebookId = nb.id; openStudyTab('notebook'); };
+        nbBox.appendChild(b);
+      }
+      const chBox = document.getElementById('drawerChats');
+      chBox.innerHTML = '';
+      for (const ch of (libraryCache.chats || []).slice(0, 12)) {
+        const b = document.createElement('button');
+        b.className = 'd-item' + (ch.id === activeChatId ? ' active' : '');
+        b.innerHTML = '<span>💬</span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + ch.title + '</span>';
+        b.onclick = () => openPastChat(ch.id);
+        chBox.appendChild(b);
+      }
+    }
+
+    async function promptNewNotebook() {
+      const title = prompt('Yeni not defteri adı (ör. Fizik, Matematik):');
+      if (!title || !title.trim()) return;
+      try {
+        const res = await apiFetch('/api/notebooks', { method: 'POST', body: JSON.stringify({ title: title.trim() }) });
+        const d = await res.json();
+        if (d.notebook) {
+          activeNotebookId = d.notebook.id;
+          await loadLibrary();
+          openStudyTab('notebook');
+        }
+      } catch (e) {}
+    }
+
+    async function startNewChat() {
+      closeDrawer();
+      closeStudyTab();
+      try {
+        const res = await apiFetch('/api/chats', { method: 'POST', body: JSON.stringify({ title: 'Yeni Sohbet' }) });
+        const d = await res.json();
+        if (d.chat) activeChatId = d.chat.id;
+      } catch (e) {}
+      document.getElementById('chatBox').innerHTML = '<div class="msg sys">Yeni sohbet başlatıldı.</div>';
+    }
+
+    async function openPastChat(chatId) {
+      closeDrawer();
+      closeStudyTab();
+      try {
+        const res = await apiFetch('/api/chat?id=' + encodeURIComponent(chatId));
+        const ch = await res.json();
+        activeChatId = chatId;
+        const box = document.getElementById('chatBox');
+        box.innerHTML = '';
+        for (const m of (ch.messages || [])) {
+          appendMsg((m.sender === 'user' ? 'Siz: ' : 'VORION: ') + m.text);
+        }
+      } catch (e) {}
+    }
+
+    function openStudyTab(mode) {
+      closeDrawer();
+      const hdr = document.getElementById('studyHeader');
+      const panel = document.getElementById('studyPanel');
+      hdr.style.display = 'flex';
+      panel.classList.remove('hidden');
+
+      let files = libraryCache.files || [];
+      let title = '⊞ Kitaplık · Tüm Dosyalar';
+      if (mode === 'images') {
+        files = files.filter(f => f.is_image);
+        title = '🖼 Resimler';
+      } else if (mode === 'notebook') {
+        const nb = (libraryCache.notebooks || []).find(n => n.id === activeNotebookId);
+        files = files.filter(f => f.notebook_id === activeNotebookId);
+        title = '📓 ' + (nb ? nb.title : 'Not Defteri');
+      } else if (mode === 'study') {
+        title = '🎓 Ders & Özet Asistanı';
+      }
+      document.getElementById('studyTitle').textContent = title;
+
+      panel.innerHTML = '';
+      if (mode === 'study') {
+        const div = document.createElement('div');
+        div.innerHTML = '<div style="font-size:12px;color:var(--muted);margin-bottom:8px;">Konu yaz veya alttaki 📎 ile PDF/fotoğraf/not yükle:</div>'
+          + '<div class="file-btns">'
+          + '<button class="rbtn active" onclick="document.getElementById(\'fileUploadInput\').click()">📎 Dosya / Not Yükle</button>'
+          + '<button class="rbtn" onclick="quickStudyTopic(\'teach\')">🎓 Konu Anlat</button>'
+          + '<button class="rbtn" onclick="quickStudyTopic(\'summarize\')">📝 Not Özetle</button>'
+          + '<button class="rbtn" onclick="quickStudyTopic(\'quiz\')">🎯 Quiz Üret</button>'
+          + '</div>';
+        panel.appendChild(div);
+      }
+
+      if (!files.length) {
+        const empty = document.createElement('div');
+        empty.style.cssText = 'font-size:12px;color:var(--muted);padding:8px 2px;';
+        empty.textContent = 'Henüz dosya yok. Alttaki 📎 butonuyla fotoğraf, PDF veya not yükleyebilirsin.';
+        panel.appendChild(empty);
+      } else {
+        for (const f of files.slice(0, 15)) {
+          const card = document.createElement('div');
+          card.className = 'file-card';
+          card.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:700;">'
+            + '<span>' + (f.is_image ? '🖼 ' : '📄 ') + f.name + '</span>'
+            + '<span style="font-size:10px;color:var(--muted);">' + (f.uploaded_at || '') + '</span></div>'
+            + '<div class="file-btns">'
+            + '<button class="rbtn active" onclick="runStudyFile(\'' + f.id + '\',\'summarize\')">📝 Özet Çıkar</button>'
+            + '<button class="rbtn" onclick="runStudyFile(\'' + f.id + '\',\'teach\')">🎓 Ders Anlat</button>'
+            + '<button class="rbtn" onclick="runStudyFile(\'' + f.id + '\',\'quiz\')">🎯 Quiz</button>'
+            + '</div>';
+          panel.appendChild(card);
+        }
+      }
+    }
+
+    function closeStudyTab() {
+      document.getElementById('studyHeader').style.display = 'none';
+      document.getElementById('studyPanel').classList.add('hidden');
+    }
+
+    async function runStudyFile(fileId, mode) {
+      unlockPhoneAudio();
+      const labels = { summarize: '📝 Özet çıkarılıyor...', teach: '🎓 Ders anlatımı hazırlanıyor...', quiz: '🎯 Sınav soruları hazırlanıyor...' };
+      appendMsg('SYS: ' + (labels[mode] || 'Analiz ediliyor...'));
+      try {
+        const res = await apiFetch('/api/study', {
+          method: 'POST',
+          body: JSON.stringify({ file_id: fileId, mode, chat_id: activeChatId }),
+        });
+        const d = await res.json();
+        if (d.result) {
+          appendMsg('VORION: ' + d.result);
+          speakTextFallback(d.result.slice(0, 400));
+        }
+      } catch (e) {}
+    }
+
+    async function quickStudyTopic(mode) {
+      const txt = prompt(mode === 'summarize' ? 'Özetlenecek notu yapıştır:' : 'Anlatılacak / test üretilecek konuyu yaz:');
+      if (!txt || !txt.trim()) return;
+      appendMsg('Siz: ' + txt);
+      appendMsg('SYS: Hazırlanıyor...');
+      try {
+        const res = await apiFetch('/api/study', {
+          method: 'POST',
+          body: JSON.stringify({ text: txt.trim(), mode, chat_id: activeChatId }),
+        });
+        const d = await res.json();
+        if (d.result) {
+          appendMsg('VORION: ' + d.result);
+          speakTextFallback(d.result.slice(0, 400));
+        }
+      } catch (e) {}
+    }
+
+    document.getElementById('fileUploadInput').addEventListener('change', async (ev) => {
+      const file = ev.target.files && ev.target.files[0];
+      ev.target.value = '';
+      if (!file) return;
+      appendMsg('SYS: "' + file.name + '" yükleniyor ve özet çıkarılıyor...');
+      const reader = new FileReader();
+      reader.onload = async () => {
+        try {
+          const b64 = String(reader.result || '').split(',')[1] || '';
+          const res = await apiFetch('/api/upload', {
+            method: 'POST',
+            body: JSON.stringify({
+              filename: file.name,
+              content_b64: b64,
+              notebook_id: activeNotebookId,
+              auto_mode: 'summarize',
+            }),
+          });
+          const d = await res.json();
+          if (d.ok) {
+            appendMsg('SYS: ✓ "' + file.name + '" Kitaplığa kaydedildi.');
+            if (d.analysis) {
+              appendMsg('VORION: ' + d.analysis);
+              speakTextFallback(d.analysis.slice(0, 350));
+            }
+            loadLibrary();
+          } else {
+            appendMsg('ERR: ' + (d.error || 'Yükleme başarısız.'));
+          }
+        } catch (e) {
+          appendMsg('ERR: Dosya yüklenemedi.');
+        }
+      };
+      reader.readAsDataURL(file);
+    });
 
     document.getElementById('loginBtn').addEventListener('click', doLogin);
     document.getElementById('passInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') doLogin(); });

@@ -24,6 +24,7 @@ import psutil
 from PIL import Image, ImageTk
 
 from actions.weather import get_weather_summary
+from actions import study_assistant as study
 from app_config import get_app_config_value, has_gemini_api_key, load_app_config, save_app_config
 from memory.memory_manager import delete_memory, load_memory, update_memory
 from memory.secret_memory import delete_secret, get_secret, list_secret_keys, save_secret
@@ -518,6 +519,7 @@ class VorionUI:
 
         self._views: dict[str, tk.Frame] = {}
         self._build_hud_view()
+        self._build_study_view()
         self._build_memory_view()
         self._build_tools_view()
         self._build_settings_view()
@@ -635,6 +637,7 @@ class VorionUI:
         self._nav_btns: dict[str, tuple[tk.Button, tk.Frame]] = {}
         nav_items = [
             ("hud",      "Ana Ekran"),
+            ("study",    "Ders & Notlar"),
             ("memory",   "Hafıza & Kasa"),
             ("tools",    "Araçlar"),
             ("settings", "Ayarlar"),
@@ -663,7 +666,9 @@ class VorionUI:
                 frame.pack(fill="both", expand=True)
             else:
                 frame.pack_forget()
-        if nav_id == "memory":
+        if nav_id == "study":
+            self._refresh_study_sidebar()
+        elif nav_id == "memory":
             self._refresh_memory_lists()
         elif nav_id == "settings":
             self._refresh_settings_status()
@@ -1079,6 +1084,350 @@ class VorionUI:
         self._input_entry.bind("<FocusOut>", self._on_cmd_focus_out)
         self._input_entry.bind("<Return>", self._on_input_submit)
         self._input_entry.bind("<KP_Enter>", self._on_input_submit)
+
+    # ── VIEW 1B: DERS, NOT DEFTERLERİ & KİTAPLIK (Gemini Tarzı Yan Menü) ─────
+    def _build_study_view(self):
+        v = tk.Frame(self._content_host, bg=C_BG)
+        self._views["study"] = v
+
+        self._study_mode = "study"   # study | library | images
+        self._study_nb_id = "default"
+        self._study_chat_id = ""
+        self._study_selected_file = ""
+
+        # Main 2-column layout: Left Gemini Sidebar + Right Workspace
+        body = tk.Frame(v, bg=C_BG)
+        body.pack(fill="both", expand=True, padx=16, pady=14)
+        body.grid_rowconfigure(0, weight=1)
+        body.grid_columnconfigure(0, minsize=272, weight=0)
+        body.grid_columnconfigure(1, weight=1)
+
+        # Left Gemini-style Sidebar
+        sb = tk.Frame(body, bg=C_PANEL, highlightbackground=C_BORDER, highlightthickness=1, width=272)
+        sb.grid(row=0, column=0, sticky="nsew", padx=(0, 14))
+        sb.grid_propagate(False)
+        sb_in = tk.Frame(sb, bg=C_PANEL)
+        sb_in.pack(fill="both", expand=True, padx=12, pady=12)
+
+        def _sb_btn(parent, text, cmd, accent=False):
+            b = tk.Button(
+                parent, text=text, command=cmd, anchor="w",
+                fg=C_PRI if accent else C_TEXT, bg=C_PANEL,
+                activeforeground=C_PRI, activebackground=C_HOVER,
+                font=font_body_bold(9), borderwidth=0, cursor="hand2", padx=10, pady=6,
+            )
+            b.pack(fill="x", pady=1)
+            return b
+
+        _sb_btn(sb_in, "✏   Yeni Sohbet", self._study_new_chat, accent=True)
+        _sb_btn(sb_in, "⊞   Kitaplık (Tüm Dosyalar)", lambda: self._set_study_section("library"))
+        _sb_btn(sb_in, "🖼   Resimler", lambda: self._set_study_section("images"))
+        _sb_btn(sb_in, "🎓   Ders & Özet Asistanı", lambda: self._set_study_section("study"))
+
+        tk.Frame(sb_in, bg=C_DIVIDER, height=1).pack(fill="x", pady=(10, 8))
+
+        # Not defterleri
+        nb_hdr = tk.Frame(sb_in, bg=C_PANEL)
+        nb_hdr.pack(fill="x", pady=(0, 4))
+        tk.Label(nb_hdr, text="Not defterleri", fg=C_SUBTEXT, bg=C_PANEL, font=font_body_bold(8)).pack(side="left", padx=4)
+        tk.Button(
+            nb_hdr, text="+ Yeni", command=self._study_prompt_new_notebook,
+            fg=C_PRI, bg=C_PANEL, activeforeground=C_GOLD, activebackground=C_HOVER,
+            font=font_body_bold(8), borderwidth=0, cursor="hand2", padx=6,
+        ).pack(side="right")
+
+        self._nb_new_frame = tk.Frame(sb_in, bg=C_PANEL)
+        self._nb_new_var = tk.StringVar()
+        nb_ent = tk.Entry(
+            self._nb_new_frame, textvariable=self._nb_new_var, fg=C_TEXT, bg=C_CARD,
+            insertbackground=C_PRI, borderwidth=0, font=font_body(8),
+            highlightthickness=1, highlightbackground=C_PRI,
+        )
+        nb_ent.pack(side="left", fill="x", expand=True, ipady=3, padx=(0, 4))
+        nb_ent.bind("<Return>", lambda _e: self._study_create_notebook())
+        tk.Button(
+            self._nb_new_frame, text="Ekle", command=self._study_create_notebook,
+            fg="#050608", bg=C_PRI, font=font_body_bold(8), borderwidth=0, cursor="hand2", padx=8, pady=3,
+        ).pack(side="right")
+
+        self._sb_notebooks_box = tk.Frame(sb_in, bg=C_PANEL)
+        self._sb_notebooks_box.pack(fill="x", pady=(2, 8))
+
+        tk.Frame(sb_in, bg=C_DIVIDER, height=1).pack(fill="x", pady=(4, 8))
+        tk.Label(sb_in, text="Tümü (Sohbet Geçmişi)", fg=C_SUBTEXT, bg=C_PANEL, font=font_body_bold(8), anchor="w").pack(fill="x", padx=4, pady=(0, 4))
+
+        self._sb_chats_box = tk.Frame(sb_in, bg=C_PANEL)
+        self._sb_chats_box.pack(fill="both", expand=True)
+
+        # Right Workspace
+        ws = tk.Frame(body, bg=C_CARD, highlightbackground=C_BORDER, highlightthickness=1)
+        ws.grid(row=0, column=1, sticky="nsew")
+        ws_in = tk.Frame(ws, bg=C_CARD)
+        ws_in.pack(fill="both", expand=True, padx=18, pady=14)
+
+        # Top Action Bar
+        top_bar = tk.Frame(ws_in, bg=C_CARD)
+        top_bar.pack(fill="x", pady=(0, 10))
+        self._study_title_lbl = tk.Label(top_bar, text="🎓 Ders & Özet Asistanı · Genel Not Defteri", fg=C_TEXT, bg=C_CARD, font=font_display(13))
+        self._study_title_lbl.pack(side="left")
+
+        btn_grp = tk.Frame(top_bar, bg=C_CARD)
+        btn_grp.pack(side="right")
+        tk.Button(
+            btn_grp, text="📎 Dosya / Not Yükle", command=self._study_upload_dialog,
+            fg="#050608", bg=C_PRI, activeforeground="#050608", activebackground=C_GOLD,
+            font=font_body_bold(9), borderwidth=0, cursor="hand2", padx=12, pady=5,
+        ).pack(side="left", padx=(0, 6))
+        for lbl, mode in (("📝 Özet Çıkar", "summarize"), ("🎓 Ders Anlat", "teach"), ("🎯 Quiz Üret", "quiz")):
+            tk.Button(
+                btn_grp, text=lbl, command=lambda m=mode: self._study_run_action(m),
+                fg=C_TEXT, bg=C_PANEL, activeforeground=C_PRI, activebackground=C_HOVER,
+                font=font_body_bold(8), borderwidth=0, cursor="hand2",
+                highlightthickness=1, highlightbackground=C_BORDER, padx=10, pady=5,
+            ).pack(side="left", padx=3)
+
+        # Uploaded Files Strip
+        self._study_files_strip = tk.Frame(ws_in, bg=C_PANEL, highlightbackground=C_DIVIDER, highlightthickness=1)
+        self._study_files_strip.pack(fill="x", pady=(0, 10))
+
+        # Output / Study Conversation Area
+        out_wrap = tk.Frame(ws_in, bg="#080A0F", highlightbackground=C_BORDER, highlightthickness=1)
+        out_wrap.pack(fill="both", expand=True, pady=(0, 10))
+        out_scroll = tk.Scrollbar(
+            out_wrap, orient="vertical", bg=C_HOVER, troughcolor="#080A0F",
+            activebackground=C_PRI, highlightthickness=0, borderwidth=0, width=8,
+        )
+        self._study_output = tk.Text(
+            out_wrap, fg=C_TEXT, bg="#080A0F", insertbackground=C_PRI,
+            borderwidth=0, wrap="word", font=font_body(10), padx=14, pady=12,
+            yscrollcommand=out_scroll.set,
+        )
+        out_scroll.configure(command=self._study_output.yview)
+        out_scroll.pack(side="right", fill="y")
+        self._study_output.pack(side="left", fill="both", expand=True)
+        self._study_output.tag_config("user", foreground=C_GOLD, font=font_body_bold(10))
+        self._study_output.tag_config("ai", foreground=C_TEXT, font=font_body(10))
+        self._study_output.tag_config("sys", foreground=C_SUBTEXT, font=font_body(9))
+        self._study_output.insert(
+            tk.END,
+            "Hoş geldin! Yukarıdan PDF, fotoğraf, Word (.docx) veya metin notu yükleyip '📝 Özet Çıkar', '🎓 Ders Anlat' ya da '🎯 Quiz Üret' butonlarına basabilir; ya da aşağıya direkt konunu/notunu yazabilirsin.\n",
+            "sys",
+        )
+        self._study_output.configure(state="disabled")
+
+        # Bottom Question / Note Paste Input
+        in_row = tk.Frame(ws_in, bg=C_CARD)
+        in_row.pack(fill="x")
+        self._study_q_var = tk.StringVar()
+        q_ent = tk.Entry(
+            in_row, textvariable=self._study_q_var, fg=C_TEXT, bg=C_PANEL,
+            insertbackground=C_PRI, borderwidth=0, font=font_body(10),
+            highlightthickness=1, highlightbackground=C_BORDER, highlightcolor=C_PRI,
+        )
+        q_ent.pack(side="left", fill="x", expand=True, ipady=7, padx=(0, 8))
+        q_ent.bind("<Return>", lambda _e: self._study_run_action("ask"))
+        tk.Button(
+            in_row, text="Sor / Özetle ↵", command=lambda: self._study_run_action("ask"),
+            fg="#050608", bg=C_PRI, activeforeground="#050608", activebackground=C_GOLD,
+            font=font_body_bold(9), borderwidth=0, cursor="hand2", padx=14, pady=7,
+        ).pack(side="right")
+
+        self._refresh_study_sidebar()
+
+    def _study_prompt_new_notebook(self):
+        if self._nb_new_frame.winfo_ismapped():
+            self._nb_new_frame.pack_forget()
+        else:
+            self._nb_new_frame.pack(fill="x", pady=(2, 6), before=self._sb_notebooks_box)
+
+    def _study_create_notebook(self):
+        title = self._nb_new_var.get().strip()
+        if not title:
+            return
+        nb = study.create_notebook(title)
+        self._nb_new_var.set("")
+        self._nb_new_frame.pack_forget()
+        self._study_nb_id = nb["id"]
+        self._study_mode = "study"
+        self._refresh_study_sidebar()
+
+    def _study_new_chat(self):
+        ch = study.create_chat("Yeni Sohbet")
+        self._study_chat_id = ch["id"]
+        self._study_output.configure(state="normal")
+        self._study_output.delete("1.0", tk.END)
+        self._study_output.insert(tk.END, "Yeni sohbet başlatıldı. Bir dosya yükle veya konunu yaz.\n", "sys")
+        self._study_output.configure(state="disabled")
+        self._refresh_study_sidebar()
+
+    def _set_study_section(self, mode: str, nb_id: str | None = None):
+        self._study_mode = mode
+        if nb_id is not None:
+            self._study_nb_id = nb_id
+        self._refresh_study_sidebar()
+
+    def _study_open_chat(self, chat_id: str):
+        ch = study.get_chat(chat_id)
+        if not ch:
+            return
+        self._study_chat_id = chat_id
+        self._study_output.configure(state="normal")
+        self._study_output.delete("1.0", tk.END)
+        for m in ch.get("messages", []):
+            tag = "user" if m.get("sender") == "user" else "ai"
+            prefix = "Sen: " if tag == "user" else "V.O.R.I.O.N:\n"
+            self._study_output.insert(tk.END, f"{prefix}{m.get('text', '')}\n\n", tag)
+        self._study_output.see(tk.END)
+        self._study_output.configure(state="disabled")
+
+    def _refresh_study_sidebar(self):
+        if not hasattr(self, "_sb_notebooks_box"):
+            return
+        # Notebooks
+        for w in self._sb_notebooks_box.winfo_children():
+            w.destroy()
+        nbs = study.list_notebooks()
+        active_nb_title = "Genel Not Defteri"
+        for nb in nbs[:8]:
+            active = (self._study_mode == "study" and nb["id"] == self._study_nb_id)
+            if nb["id"] == self._study_nb_id:
+                active_nb_title = nb["title"]
+            tk.Button(
+                self._sb_notebooks_box,
+                text=f"📓  {nb['title']} ({nb.get('file_count', 0)})",
+                command=lambda nid=nb["id"]: self._set_study_section("study", nid),
+                anchor="w", fg=C_PRI if active else C_SUBTEXT,
+                bg=C_HOVER if active else C_PANEL,
+                activeforeground=C_PRI, activebackground=C_HOVER,
+                font=font_body_bold(8) if active else font_body(8),
+                borderwidth=0, cursor="hand2", padx=8, pady=4,
+            ).pack(fill="x", pady=1)
+
+        # Past Chats
+        for w in self._sb_chats_box.winfo_children():
+            w.destroy()
+        chats = study.list_chats()
+        if not chats:
+            tk.Label(self._sb_chats_box, text="Henüz kayıtlı sohbet yok.", fg=C_MID, bg=C_PANEL, font=font_body(8)).pack(pady=8)
+        else:
+            for ch in chats[:10]:
+                active = (ch["id"] == self._study_chat_id)
+                tk.Button(
+                    self._sb_chats_box,
+                    text=f"💬  {ch['title']}",
+                    command=lambda cid=ch["id"]: self._study_open_chat(cid),
+                    anchor="w", fg=C_TEXT if active else C_SUBTEXT,
+                    bg=C_HOVER if active else C_PANEL,
+                    activeforeground=C_PRI, activebackground=C_HOVER,
+                    font=font_body(8), borderwidth=0, cursor="hand2", padx=8, pady=4,
+                ).pack(fill="x", pady=1)
+
+        # Title
+        if self._study_mode == "library":
+            self._study_title_lbl.configure(text="⊞ Kitaplık · Tüm Yüklenen Dosyalar")
+            files = study.list_files()
+        elif self._study_mode == "images":
+            self._study_title_lbl.configure(text="🖼 Resimler · Yüklenen Fotoğraflar")
+            files = study.list_files(only_images=True)
+        else:
+            self._study_title_lbl.configure(text=f"🎓 Ders & Özet · {active_nb_title}")
+            files = study.list_files(notebook_id=self._study_nb_id)
+
+        # Files strip
+        for w in self._study_files_strip.winfo_children():
+            w.destroy()
+        if not files:
+            tk.Label(
+                self._study_files_strip,
+                text="Bu bölümde dosya yok. '📎 Dosya / Not Yükle' ile PDF, resim, Word veya not ekle.",
+                fg=C_MID, bg=C_PANEL, font=font_body(8),
+            ).pack(anchor="w", padx=10, pady=8)
+            self._study_selected_file = ""
+        else:
+            if not any(f["id"] == self._study_selected_file for f in files):
+                self._study_selected_file = files[0]["id"]
+            row = tk.Frame(self._study_files_strip, bg=C_PANEL)
+            row.pack(fill="x", padx=8, pady=6)
+            for f in files[:6]:
+                sel = (f["id"] == self._study_selected_file)
+                chip = tk.Frame(row, bg=C_HOVER if sel else C_CARD, highlightbackground=C_PRI if sel else C_BORDER, highlightthickness=1)
+                chip.pack(side="left", padx=(0, 6))
+                short = f["name"] if len(f["name"]) <= 20 else f["name"][:17] + "..."
+                tk.Button(
+                    chip, text=("🖼 " if f.get("is_image") else "📄 ") + short,
+                    command=lambda fid=f["id"]: self._study_select_file(fid),
+                    fg=C_PRI if sel else C_TEXT, bg=C_HOVER if sel else C_CARD,
+                    font=font_body_bold(8), borderwidth=0, cursor="hand2", padx=6, pady=3,
+                ).pack(side="left")
+                tk.Button(
+                    chip, text="✕", command=lambda fid=f["id"]: self._study_delete_file(fid),
+                    fg=C_MID, bg=C_HOVER if sel else C_CARD, activeforeground=C_RED,
+                    font=font_body_bold(7), borderwidth=0, cursor="hand2", padx=4,
+                ).pack(side="right")
+
+    def _study_select_file(self, file_id: str):
+        self._study_selected_file = file_id
+        self._refresh_study_sidebar()
+
+    def _study_delete_file(self, file_id: str):
+        study.delete_file(file_id)
+        if self._study_selected_file == file_id:
+            self._study_selected_file = ""
+        self._refresh_study_sidebar()
+
+    def _study_upload_dialog(self):
+        from tkinter import filedialog
+        path = filedialog.askopenfilename(
+            title="VORION'a Dosya / Not Yükle",
+            filetypes=[
+                ("Desteklenen Dosyalar", "*.pdf *.png *.jpg *.jpeg *.webp *.txt *.md *.docx *.py *.cpp *.json *.csv"),
+                ("Tüm Dosyalar", "*.*"),
+            ],
+        )
+        if not path:
+            return
+        try:
+            p = Path(path)
+            rec = study.save_uploaded_file(p.name, p.read_bytes(), notebook_id=self._study_nb_id)
+            self._study_selected_file = rec["id"]
+            self._refresh_study_sidebar()
+            self._append_study_text("sys", f"✓ '{rec['name']}' yüklendi. Şimdi '📝 Özet Çıkar', '🎓 Ders Anlat' veya '🎯 Quiz Üret' diyebilirsin.")
+        except Exception as exc:
+            self._append_study_text("sys", f"Yükleme hatası: {exc}")
+
+    def _append_study_text(self, tag: str, text: str):
+        def _do():
+            self._study_output.configure(state="normal")
+            self._study_output.insert(tk.END, text + "\n\n", tag)
+            self._study_output.see(tk.END)
+            self._study_output.configure(state="disabled")
+        self.root.after(0, _do)
+
+    def _study_run_action(self, mode: str):
+        q = self._study_q_var.get().strip()
+        if mode == "ask" and not q and not self._study_selected_file:
+            return
+        if q:
+            self._study_q_var.set("")
+        fid = self._study_selected_file
+        if not self._study_chat_id:
+            ch = study.create_chat(q[:40] if q else "Ders & Özet")
+            self._study_chat_id = ch["id"]
+
+        label_map = {"summarize": "📝 Özet çıkarılıyor...", "teach": "🎓 Ders anlatımı hazırlanıyor...", "quiz": "🎯 Sınav soruları hazırlanıyor...", "ask": f"Sen: {q}"}
+        self._append_study_text("user", label_map.get(mode, q))
+
+        def _worker():
+            if fid and (mode in ("summarize", "teach", "quiz") or (mode == "ask" and q)):
+                res = study.analyze_study_file(fid, mode=mode, question=q)
+            else:
+                res = study.teach_or_summarize_text(q, mode="teach" if mode == "ask" else mode)
+            study.append_chat_message(self._study_chat_id, "user", q or mode)
+            study.append_chat_message(self._study_chat_id, "vorion", res)
+            self._append_study_text("ai", f"V.O.R.I.O.N:\n{res}")
+            self.root.after(0, self._refresh_study_sidebar)
+
+        threading.Thread(target=_worker, daemon=True).start()
 
     # ── VIEW 2: HAFIZA & ŞİFRELİ KASA ────────────────────────────────────────
     def _build_memory_view(self):
@@ -1522,32 +1871,20 @@ class VorionUI:
         self._rm_acc_msg.pack(fill="x", pady=(0, 8))
 
         rm_btns = tk.Frame(rm_in, bg=C_CARD)
-        rm_btns.pack(fill="x", pady=(0, 8))
+        rm_btns.pack(fill="x", pady=(0, 4))
         self._remote_toggle_btn = tk.Button(
-            rm_btns, text="▶  Mobil Erişimi Başlat (Uzaktan Tünel)", command=self._click_remote_toggle,
+            rm_btns, text="▶  Uzaktan Erişimi Başlat (Linksiz)", command=self._click_remote_toggle,
             fg="#050608", bg=C_PRI, activeforeground="#050608", activebackground=C_GOLD,
             font=font_body_bold(9), borderwidth=0, cursor="hand2", padx=12, pady=6,
         )
         self._remote_toggle_btn.pack(side="left", fill="x", expand=True)
 
-        url_row = tk.Frame(rm_in, bg=C_CARD)
-        url_row.pack(fill="x")
-        self._remote_url_var = tk.StringVar(value="Başlatıldığında uzaktan HTTPS bağlantısı burada görünecek...")
-        self._remote_url_entry = tk.Entry(
-            url_row, textvariable=self._remote_url_var, state="readonly",
-            fg=C_TEXT, readonlybackground=C_PANEL, borderwidth=0, font=font_body(9),
-            highlightthickness=1, highlightbackground=C_BORDER,
+        self._remote_hint_lbl = tk.Label(
+            rm_in,
+            text="Link kopyalaman gerekmez — telefon uygulamasından sadece kullanıcı adı ve şifrenle giriş yap.",
+            fg=C_MID, bg=C_CARD, font=font_body(8), anchor="w", justify="left",
         )
-        self._remote_url_entry.pack(side="left", fill="x", expand=True, ipady=5, padx=(0, 6))
-        tk.Button(
-            url_row, text="📋 Kopyala", command=self._copy_remote_url,
-            fg=C_TEXT, bg=C_PANEL, activeforeground="#050608", activebackground=C_PRI,
-            font=font_body_bold(8), borderwidth=0, cursor="hand2",
-            highlightthickness=1, highlightbackground=C_BORDER, padx=10, pady=5,
-        ).pack(side="right")
-
-        self._remote_lan_lbl = tk.Label(rm_in, text="Yerel Wi-Fi: --", fg=C_MID, bg=C_CARD, font=font_body(8), anchor="w")
-        self._remote_lan_lbl.pack(fill="x", pady=(6, 0))
+        self._remote_hint_lbl.pack(fill="x", pady=(4, 0))
 
         # Debug Console
         r_card, r_in = self._make_card(right_stack, padx=18, pady=14)
@@ -2211,16 +2548,14 @@ class VorionUI:
             )
             if self._remote_running:
                 self._remote_toggle_btn.configure(
-                    text="⏹  Mobil Erişimi Durdur", fg=C_RED, bg="#1B0D10",
+                    text="⏹  Uzaktan Erişimi Durdur", fg=C_RED, bg="#1B0D10",
                     activeforeground="#FFFFFF", activebackground=C_RED,
                 )
             else:
                 self._remote_toggle_btn.configure(
-                    text="▶  Mobil Erişimi Başlat (Uzaktan Tünel)", fg="#050608", bg=C_PRI,
+                    text="▶  Uzaktan Erişimi Başlat (Linksiz)", fg="#050608", bg=C_PRI,
                     activeforeground="#050608", activebackground=C_GOLD,
                 )
-            self._remote_url_var.set(pub or lan or "Başlatıldığında uzaktan HTTPS bağlantısı burada görünecek...")
-            self._remote_lan_lbl.configure(text=f"Yerel Wi-Fi: {lan}" if lan else "Yerel Wi-Fi: --")
         try:
             self.root.after(0, _apply)
         except Exception:
