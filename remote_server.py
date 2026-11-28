@@ -205,7 +205,10 @@ class VorionRemoteServer:
         self._tunnel_status = "Kapalı"
         self._lock = threading.Lock()
 
-        self._tokens: set[str] = set()
+        self._tokens: dict[str, float] = {}   # token -> expires_at (monotonic)
+        self._token_ttl_sec = 24 * 3600       # 24 saat oturum ömrü
+        self._failed_auth: dict[str, list[float]] = {}  # ip -> fail timestamps
+        self._locked_ips: dict[str, float] = {}         # ip -> unlock_at (monotonic)
         self._logs: deque[dict] = deque(maxlen=120)
         self._log_seq = 0
 
@@ -238,9 +241,9 @@ class VorionRemoteServer:
         return "vorion-sync-" + hashlib.sha256(raw).hexdigest()[:28]
 
     @staticmethod
-    def _hash_password(password: str, salt_b64: str) -> str:
+    def _hash_password(password: str, salt_b64: str, iterations: int = 210_000) -> str:
         salt = base64.b64decode(salt_b64.encode("ascii"))
-        dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, 120_000)
+        dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iterations)
         return base64.b64encode(dk).decode("ascii")
 
     def set_credentials(self, username: str, password: str) -> tuple[bool, str]:
@@ -251,12 +254,14 @@ class VorionRemoteServer:
         if len(p) < 4:
             return False, "Şifre en az 4 karakter olmalıdır."
         salt_b64 = base64.b64encode(os.urandom(16)).decode("ascii")
-        pass_hash = self._hash_password(p, salt_b64)
+        iters = 210_000
+        pass_hash = self._hash_password(p, salt_b64, iterations=iters)
         sync_topic = self._derive_sync_topic(u, p)
         save_app_config({
             "remote_username": u,
             "remote_pass_salt": salt_b64,
             "remote_pass_hash": pass_hash,
+            "remote_pass_iters": iters,
             "remote_sync_topic": sync_topic,
         })
         self.username = u
@@ -265,6 +270,8 @@ class VorionRemoteServer:
         self._sync_topic = sync_topic
         with self._lock:
             self._tokens.clear()
+            self._failed_auth.clear()
+            self._locked_ips.clear()
         if self._running and self._public_url:
             threading.Thread(target=self._publish_discovery_url, args=(self._public_url,), daemon=True).start()
         self._notify_status()
@@ -296,10 +303,41 @@ class VorionRemoteServer:
         if not hmac.compare_digest(u, self.username.lower()):
             return False
         try:
-            cand = self._hash_password((password or "").strip(), self._pass_salt)
+            stored_iters = int(get_app_config_value("remote_pass_iters", 120_000) or 120_000)
+            cand = self._hash_password((password or "").strip(), self._pass_salt, iterations=stored_iters)
             return hmac.compare_digest(cand, self._pass_hash)
         except Exception:
             return False
+
+    def _check_rate_limit(self, ip: str) -> tuple[bool, int]:
+        now = time.monotonic()
+        with self._lock:
+            unlock_at = self._locked_ips.get(ip, 0.0)
+            if unlock_at > now:
+                return False, int(unlock_at - now) + 1
+            if unlock_at:
+                self._locked_ips.pop(ip, None)
+            return True, 0
+
+    def _record_auth_failure(self, ip: str):
+        now = time.monotonic()
+        locked = False
+        with self._lock:
+            hist = [t for t in self._failed_auth.get(ip, []) if now - t < 600.0]
+            hist.append(now)
+            self._failed_auth[ip] = hist
+            if len(hist) >= 5:
+                self._locked_ips[ip] = now + 300.0  # 5 dakika kilit
+                self._failed_auth[ip] = []
+                locked = True
+        if locked:
+            # push_log kendi kilidini alır; deadlock olmaması için kilit dışında çağrılır
+            self.push_log(f"SYS: ⚠️ Güvenlik: {ip} adresinden 5 hatalı giriş denemesi — 5 dk engellendi.")
+
+    def _clear_auth_failures(self, ip: str):
+        with self._lock:
+            self._failed_auth.pop(ip, None)
+            self._locked_ips.pop(ip, None)
 
     def push_audio_chunk(self, pcm_bytes: bytes):
         if not pcm_bytes or not self._running:
@@ -360,8 +398,23 @@ class VorionRemoteServer:
         tok = (tok or "").strip()
         if not tok:
             return False
+        now = time.monotonic()
         with self._lock:
-            return tok in self._tokens
+            # Süresi dolmuş tokenları temizle
+            expired = [k for k, exp in self._tokens.items() if exp <= now]
+            for k in expired:
+                self._tokens.pop(k, None)
+            for valid_tok in self._tokens:
+                if hmac.compare_digest(tok, valid_tok):
+                    return True
+            return False
+
+    def _revoke_token(self, tok: str):
+        tok = (tok or "").strip()
+        if not tok:
+            return
+        with self._lock:
+            self._tokens.pop(tok, None)
 
     def _verify_auth(self, headers) -> bool:
         auth = (headers.get("Authorization") or "").strip()
@@ -446,6 +499,19 @@ class VorionRemoteServer:
                 self.send_header("Access-Control-Allow-Origin", "*")
                 self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type")
                 self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("X-Frame-Options", "DENY")
+                self.send_header("Referrer-Policy", "no-referrer")
+                self.send_header("Permissions-Policy", "geolocation=(), payment=(), usb=()")
+
+            def _client_ip(self) -> str:
+                cf_ip = (self.headers.get("CF-Connecting-IP") or "").strip()
+                if cf_ip:
+                    return cf_ip
+                xff = (self.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+                if xff:
+                    return xff
+                return str(self.client_address[0] if self.client_address else "unknown")
 
             def do_OPTIONS(self):
                 self.send_response(204)
@@ -671,18 +737,32 @@ class VorionRemoteServer:
                 body = self._read_json()
 
                 if path == "/api/auth":
+                    client_ip = self._client_ip()
+                    allowed, wait_sec = server_ref._check_rate_limit(client_ip)
+                    if not allowed:
+                        self._send_json(429, {"ok": False, "error": f"Çok fazla hatalı deneme. {wait_sec} saniye sonra tekrar deneyin."})
+                        return
                     if not server_ref.has_credentials():
-                        self._send_json(403, {"ok": False, "error": "Önce bilgisayardaki VORION Ayarlar'dan kullanıcı adı ve şifre oluşturun."})
+                        self._send_json(403, {"ok": False, "error": "Önce bilgisayardaki VORION Mobil Erişim sekmesinden kullanıcı adı ve şifre oluşturun."})
                         return
                     u_in = str(body.get("username", "")).strip()
                     p_in = str(body.get("password", "")).strip()
                     if server_ref.verify_credentials(u_in, p_in):
-                        tok = secrets.token_urlsafe(24)
+                        server_ref._clear_auth_failures(client_ip)
+                        tok = secrets.token_urlsafe(32)
                         with server_ref._lock:
-                            server_ref._tokens.add(tok)
+                            server_ref._tokens[tok] = time.monotonic() + server_ref._token_ttl_sec
                         self._send_json(200, {"ok": True, "token": tok, "username": server_ref.username})
                     else:
+                        server_ref._record_auth_failure(client_ip)
                         self._send_json(401, {"ok": False, "error": "Kullanıcı adı veya şifre hatalı."})
+                    return
+
+                if path == "/api/logout":
+                    auth = (self.headers.get("Authorization") or "").strip()
+                    if auth.lower().startswith("bearer "):
+                        server_ref._revoke_token(auth[7:].strip())
+                    self._send_json(200, {"ok": True})
                     return
 
                 if not server_ref._verify_auth(self.headers):

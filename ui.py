@@ -2291,8 +2291,30 @@ class VorionUI:
             threading.Thread(target=self.on_pause_toggle, args=(self.paused,), daemon=True).start()
 
     def _shutdown(self):
-        self.sound.stop_all()
-        self.root.after(180, os._exit, 0)
+        if getattr(self, "_shutting_down", False):
+            return
+        self._shutting_down = True
+        try:
+            self.sound.set_enabled(False)
+            self.sound.stop_all()
+        except Exception:
+            pass
+        try:
+            self.root.withdraw()
+        except Exception:
+            pass
+        cb = getattr(self, "on_shutdown", None)
+        if cb:
+            try:
+                cb()
+            except Exception:
+                pass
+        try:
+            self.root.quit()
+            self.root.destroy()
+        except Exception:
+            pass
+        os._exit(0)
 
     def _sync_sound_state(self):
         enabled = self._sfx_on and not self.paused
@@ -2401,7 +2423,11 @@ class VorionUI:
         self.root.after(0, self.sound.play_error)
 
     def wake_up(self):
+        if getattr(self, "_shutting_down", False):
+            return
         def _do():
+            if getattr(self, "_shutting_down", False):
+                return
             try:
                 self.root.deiconify()
                 self.root.attributes("-topmost", True)

@@ -646,7 +646,30 @@ class VorionLive:
                     await asyncio.sleep(5)
 
 
+def _acquire_single_instance_mutex():
+    """Aynı anda birden fazla VORION penceresi/örneği açılmasını engeller."""
+    if os.name != "nt":
+        return None
+    try:
+        import ctypes
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.CreateMutexW(None, False, "Local\\VORION_ROBOTICS_SINGLE_INSTANCE")
+        ERROR_ALREADY_EXISTS = 183
+        if kernel32.GetLastError() == ERROR_ALREADY_EXISTS:
+            if handle:
+                kernel32.CloseHandle(handle)
+            return False
+        return handle
+    except Exception:
+        return None
+
+
 def main():
+    _mutex_handle = _acquire_single_instance_mutex()
+    if _mutex_handle is False:
+        print("[VORION] Zaten çalışan bir örnek mevcut, çıkılıyor.")
+        os._exit(0)
+
     ui = VorionUI()
 
     mascot = None
@@ -657,9 +680,38 @@ def main():
         except Exception as exc:
             print(f"[Vori] Maskot başlatılamadı: {exc}")
 
+    vorion_ref: list[VorionLive] = []
+
+    def _on_clean_shutdown():
+        try:
+            if vorion_ref:
+                v = vorion_ref[0]
+                try:
+                    v._webcam_streamer.stop()
+                except Exception:
+                    pass
+                try:
+                    v._stop_music()
+                except Exception:
+                    pass
+                try:
+                    v._remote_server.stop()
+                except Exception:
+                    pass
+        except Exception:
+            pass
+        try:
+            if mascot is not None:
+                mascot.destroy()
+        except Exception:
+            pass
+
+    ui.on_shutdown = _on_clean_shutdown
+
     def runner():
         ui.wait_for_api_key()
         vorion = VorionLive(ui, mascot=mascot)
+        vorion_ref.append(vorion)
         try:
             asyncio.run(vorion.run())
         except KeyboardInterrupt:

@@ -1,13 +1,96 @@
 # Efe Güdürü tarafından yapılmıştır
 from __future__ import annotations
 
+import base64
+import ctypes
 import json
+import os
+from ctypes import wintypes
 
 from paths import data_path
 
 
 CONFIG_DIR = data_path("config")
 CONFIG_PATH = CONFIG_DIR / "api_keys.json"
+
+_SENSITIVE_KEYS = frozenset({
+    "gemini_api_key",
+    "youtube_api_key",
+    "remote_sync_topic",
+})
+_DPAPI_PREFIX = "dpapi:v1:"
+
+
+class _DATA_BLOB(ctypes.Structure):
+    _fields_ = [
+        ("cbData", wintypes.DWORD),
+        ("pbData", ctypes.POINTER(ctypes.c_char)),
+    ]
+
+
+def _dpapi_protect(plaintext: str) -> str:
+    """Windows DPAPI ile veriyi yalnızca mevcut Windows kullanıcısının çözebileceği şekilde şifreler."""
+    if not plaintext or os.name != "nt":
+        return plaintext
+    if plaintext.startswith(_DPAPI_PREFIX):
+        return plaintext
+    try:
+        raw = plaintext.encode("utf-8")
+        buf = ctypes.create_string_buffer(raw, len(raw))
+        blob_in = _DATA_BLOB(len(raw), buf)
+        blob_out = _DATA_BLOB()
+        crypt32 = ctypes.windll.crypt32
+        kernel32 = ctypes.windll.kernel32
+        # CRYPTPROTECT_UI_FORBIDDEN = 0x1
+        if crypt32.CryptProtectData(
+            ctypes.byref(blob_in),
+            "VORION_SECRET",
+            None,
+            None,
+            None,
+            0x1,
+            ctypes.byref(blob_out),
+        ):
+            try:
+                enc = ctypes.string_at(blob_out.pbData, blob_out.cbData)
+                return _DPAPI_PREFIX + base64.b64encode(enc).decode("ascii")
+            finally:
+                kernel32.LocalFree(blob_out.pbData)
+    except Exception:
+        pass
+    return plaintext
+
+
+def _dpapi_unprotect(value: str) -> str:
+    """DPAPI ile şifrelenmiş veriyi yalnızca aynı Windows kullanıcısı oturumunda çözer."""
+    if not value or not isinstance(value, str) or not value.startswith(_DPAPI_PREFIX):
+        return value
+    if os.name != "nt":
+        return ""
+    try:
+        enc = base64.b64decode(value[len(_DPAPI_PREFIX):].encode("ascii"))
+        buf = ctypes.create_string_buffer(enc, len(enc))
+        blob_in = _DATA_BLOB(len(enc), buf)
+        blob_out = _DATA_BLOB()
+        crypt32 = ctypes.windll.crypt32
+        kernel32 = ctypes.windll.kernel32
+        if crypt32.CryptUnprotectData(
+            ctypes.byref(blob_in),
+            None,
+            None,
+            None,
+            None,
+            0x1,
+            ctypes.byref(blob_out),
+        ):
+            try:
+                dec = ctypes.string_at(blob_out.pbData, blob_out.cbData)
+                return dec.decode("utf-8")
+            finally:
+                kernel32.LocalFree(blob_out.pbData)
+    except Exception:
+        return ""
+    return ""
 
 
 DEFAULT_CONFIG = {
@@ -21,12 +104,26 @@ DEFAULT_CONFIG = {
 
 def load_app_config() -> dict:
     config = dict(DEFAULT_CONFIG)
+    needs_migration = False
     try:
         raw = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
         if isinstance(raw, dict):
-            config.update(raw)
+            for k, v in raw.items():
+                if k in _SENSITIVE_KEYS and isinstance(v, str) and v.strip():
+                    if v.startswith(_DPAPI_PREFIX):
+                        config[k] = _dpapi_unprotect(v)
+                    else:
+                        config[k] = v
+                        needs_migration = True
+                else:
+                    config[k] = v
     except Exception:
         pass
+    if needs_migration and os.name == "nt":
+        try:
+            save_app_config({})
+        except Exception:
+            pass
     return config
 
 
@@ -36,11 +133,18 @@ def save_app_config(updates: dict) -> dict:
         if value is None:
             continue
         config[key] = value
+    to_write = dict(config)
+    for k in _SENSITIVE_KEYS:
+        val = to_write.get(k)
+        if isinstance(val, str) and val.strip():
+            to_write[k] = _dpapi_protect(val)
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-    CONFIG_PATH.write_text(
-        json.dumps(config, indent=4, ensure_ascii=False),
+    tmp_path = CONFIG_PATH.with_suffix(".tmp")
+    tmp_path.write_text(
+        json.dumps(to_write, indent=4, ensure_ascii=False),
         encoding="utf-8",
     )
+    tmp_path.replace(CONFIG_PATH)
     return config
 
 
