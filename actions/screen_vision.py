@@ -26,9 +26,9 @@ except ImportError:
 
 
 VISION_MODELS = (
-    "models/gemini-2.0-flash",
-    "models/gemini-2.5-flash-lite",
     "models/gemini-2.5-flash",
+    "models/gemini-2.5-flash-lite",
+    "models/gemini-2.0-flash",
 )
 VISION_MAX_DIMENSION = 1800
 VISION_MAX_INLINE_BYTES = 5_500_000
@@ -177,6 +177,15 @@ def _is_quota_vision_error(exc: Exception) -> bool:
     return any(marker in message for marker in quota_markers)
 
 
+def _is_model_unavailable_error(exc: Exception) -> bool:
+    message = str(exc or "").lower()
+    markers = (
+        "404", "not found", "not_found", "deprecated",
+        "no longer available", "is not supported", "unsupported",
+    )
+    return any(marker in message for marker in markers)
+
+
 def _friendly_vision_error(exc: Exception) -> str:
     if _is_quota_vision_error(exc):
         return "Gemini vision isteği kota veya hız limitine takıldı. Biraz bekleyip tekrar dene ya da API planını kontrol et."
@@ -213,6 +222,8 @@ def _analyze_with_gemini(query: str, image_path: Path, window_title: str) -> str
                 raise RuntimeError("Gemini geçerli bir ekran analizi metni döndürmedi.")
             except Exception as exc:
                 last_error = exc
+                if _is_model_unavailable_error(exc):
+                    break  # bu model kullanılamıyor, sonraki modele geç
                 if attempt < len(retry_delays) and _is_transient_vision_error(exc):
                     time.sleep(delay)
                     continue
@@ -224,14 +235,29 @@ def _analyze_with_gemini(query: str, image_path: Path, window_title: str) -> str
     raise RuntimeError(_friendly_vision_error(last_error))
 
 
-def analyze_screen(query: str, target: str = "active_window") -> str:
+def analyze_screen(
+    query: str,
+    target: str = "active_window",
+    before_capture=None,
+    after_capture=None,
+) -> str:
     if not HAS_MSS:
         return (
             "Ekran analizi için 'mss' kütüphanesi gerekiyor. "
             "Terminalde şunu çalıştır: pip install mss"
         )
 
-    ok, result, window_title = _capture_active_window()
+    try:
+        if before_capture:
+            before_capture()
+        ok, result, window_title = _capture_active_window()
+    finally:
+        if after_capture:
+            try:
+                after_capture()
+            except Exception:
+                pass
+
     if not ok:
         return f"Ekran görüntüsü alınamadı: {result}"
 

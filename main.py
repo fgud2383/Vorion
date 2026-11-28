@@ -179,6 +179,29 @@ class VorionLive:
         self.ui.on_webcam_toggle        = self._on_webcam_toggle_ui
         self._paused                    = False
 
+        # Mobil PWA & Uzaktan Tünel Sunucusu
+        from remote_server import VorionRemoteServer
+        self._remote_server = VorionRemoteServer(port=8765)
+        self._remote_server.on_command       = self._on_text_command
+        self._remote_server.get_ui_state     = lambda: self.ui._vorion_state
+        self._remote_server.on_status_change = self.ui.update_remote_info
+        self.ui.on_log_mirror                = self._remote_server.push_log
+        self.ui.on_remote_toggle             = self._on_remote_toggle
+        self.ui.on_remote_save_account       = self._remote_server.set_credentials
+        self.ui.update_remote_info(self._remote_server.get_info())
+
+    def _on_remote_toggle(self, enable: bool):
+        if enable:
+            if not self._remote_server.has_credentials():
+                self.ui.write_log("SYS: Mobil erişim için önce Ayarlar'dan Kullanıcı Adı ve Şifre belirleyin.")
+                self.ui.update_remote_info(self._remote_server.get_info())
+                return
+            self._remote_server.start(with_tunnel=True)
+            self.ui.write_log("SYS: Mobil uzaktan erişim başlatılıyor...")
+        else:
+            self._remote_server.stop()
+            self.ui.write_log("SYS: Mobil uzaktan erişim durduruldu.")
+
     def _set_ui_and_mascot_state(self, state: str, message: str = ""):
         self.ui.set_state(state)
         if self.mascot is not None:
@@ -263,11 +286,13 @@ class VorionLive:
         text = str(result or "").strip().lower()
         if not text:
             return False
+        if text.startswith("[aktif pencere:"):
+            return False
         error_markers = (
-            "hata", "error", "alinamadi", "alınamadı", "bulunamadi", "bulunamadı",
+            "hata:", "error:", "alinamadi", "alınamadı", "bulunamadi", "bulunamadı",
             "acilamadi", "açılamadı", "tamamlanamadi", "tamamlanamadı",
             "gecersiz", "geçersiz", "izin gerekiyor", "izin gerekli",
-            "baglanti", "bağlantı", "gerekli.",
+            "gerekli.", "başarısız oldu", "basarisiz oldu",
         )
         return any(marker in text for marker in error_markers)
 
@@ -428,7 +453,11 @@ class VorionLive:
                 result = r or "YouTube kanal raporu alındı."
             elif name == "analyze_screen":
                 r = await loop.run_in_executor(None, lambda: analyze_screen(
-                    args.get("query", "Ekranda ne var?"), args.get("target", "active_window")))
+                    args.get("query", "Ekranda ne var?"),
+                    args.get("target", "active_window"),
+                    before_capture=self.ui.hide_for_screenshot,
+                    after_capture=self.ui.restore_after_screenshot,
+                ))
                 result = r or "Ekran analizi tamamlandı."
             elif name == "send_whatsapp_message":
                 r = await loop.run_in_executor(None, lambda: send_whatsapp_message(
@@ -513,6 +542,7 @@ class VorionLive:
                 async for response in self.session.receive():
                     if response.data:
                         self.audio_in_queue.put_nowait(response.data)
+                        self._remote_server.push_audio_chunk(response.data)
 
                     if response.server_content:
                         sc = response.server_content
@@ -532,6 +562,7 @@ class VorionLive:
 
                         if sc.turn_complete:
                             self.audio_in_queue.put_nowait(None)
+                            self._remote_server.finalize_audio_turn(sample_rate=RECV_SAMPLE_RATE)
                             full_in = " ".join(in_buf).strip()
                             if full_in:
                                 self.ui.write_log(f"Siz: {full_in}")

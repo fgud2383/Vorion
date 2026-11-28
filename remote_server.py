@@ -1,0 +1,742 @@
+"""
+V.O.R.I.O.N — Mobil PWA Uzaktan Kontrol Sunucusu & Cloudflare Tünel Yöneticisi
+
+Telefonun (Android / iPhone) kilometrelerce uzaktan 4G/5G üzerinden bilgisayardaki
+VORION'a güvenli (6 haneli PIN + token) bağlanmasını sağlar:
+  - Yerel HTTP sunucusu (sadece Python standart kütüphanesi)
+  - Otomatik Cloudflare Quick Tunnel (https://xxxx.trycloudflare.com, ücretsiz, port yönlendirme yok)
+  - Doğrudan hızlı PC komutları ("İndirilenleri aç", "Masaüstünü aç", "PC Kilitle", canlı ekran görüntüsü)
+  - Tüm doğal dil komutlarını VORION çekirdeğine yönlendirme
+"""
+
+from __future__ import annotations
+
+import base64
+import ctypes
+import hashlib
+import hmac
+import io
+import json
+import os
+import re
+import secrets
+import shutil
+import socket
+import subprocess
+import threading
+import time
+import urllib.request
+import wave
+from collections import deque
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+import psutil
+
+from app_config import get_app_config_value, save_app_config
+from paths import data_path, resource_path
+
+_CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+_CLOUDFLARED_URL = "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe"
+_TRYCF_RE = re.compile(r"https://[a-z0-9\-]+\.trycloudflare\.com", re.IGNORECASE)
+
+
+def _get_lan_ip() -> str:
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("8.8.8.8", 80))
+        ip = s.getsockname()[0]
+        s.close()
+        return ip
+    except Exception:
+        return "127.0.0.1"
+
+
+def _get_active_window_title() -> str:
+    try:
+        hwnd = ctypes.windll.user32.GetForegroundWindow()
+        length = ctypes.windll.user32.GetWindowTextLengthW(hwnd)
+        if length <= 0:
+            return ""
+        buf = ctypes.create_unicode_buffer(length + 1)
+        ctypes.windll.user32.GetWindowTextW(hwnd, buf, length + 1)
+        return buf.value.strip()
+    except Exception:
+        return ""
+
+
+def _capture_jpeg_bytes(max_w: int = 1280, quality: int = 72) -> bytes | None:
+    try:
+        from PIL import Image
+
+        img = None
+        try:
+            import mss
+            with mss.mss() as sct:
+                mon = sct.monitors[1]
+                shot = sct.grab(mon)
+                img = Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
+        except Exception:
+            from PIL import ImageGrab
+            img = ImageGrab.grab().convert("RGB")
+        if img is None:
+            return None
+        if img.width > max_w:
+            ratio = max_w / img.width
+            img = img.resize((max_w, int(img.height * ratio)), Image.Resampling.LANCZOS)
+        buf = io.BytesIO()
+        img.save(buf, format="JPEG", quality=quality, optimize=True)
+        return buf.getvalue()
+    except Exception:
+        return None
+
+
+def _open_known_folder(folder_key: str) -> tuple[bool, str]:
+    home = Path.home()
+    mapping = {
+        "downloads": (home / "Downloads", "İndirilenler klasörü bilgisayarda açıldı."),
+        "desktop":   (home / "Desktop",   "Masaüstü klasörü bilgisayarda açıldı."),
+        "documents": (home / "Documents", "Belgeler klasörü bilgisayarda açıldı."),
+        "pictures":  (home / "Pictures",  "Resimler klasörü bilgisayarda açıldı."),
+    }
+    target, ok_msg = mapping.get(folder_key, (home, "Kullanıcı klasörü açıldı."))
+    if not target.exists():
+        # OneDrive masaüstü/belgeler fallback
+        one = os.environ.get("OneDrive") or os.environ.get("OneDriveConsumer")
+        if one:
+            alt = Path(one) / target.name
+            if alt.exists():
+                target = alt
+    try:
+        os.startfile(str(target))
+        return True, ok_msg
+    except Exception as exc:
+        return False, f"Klasör açılamadı: {exc}"
+
+
+def _execute_remote_input(payload: dict) -> tuple[bool, str]:
+    """AnyDesk benzeri uzaktan fare, kaydırma, tuş ve Türkçe metin kontrolü."""
+    kind = str(payload.get("type", "") or "").strip().lower()
+    try:
+        import pyautogui
+        pyautogui.FAILSAFE = False
+    except Exception as exc:
+        return False, f"pyautogui kullanılamıyor: {exc}"
+
+    try:
+        sw, sh = pyautogui.size()
+        if kind in ("click", "dblclick", "rightclick", "move"):
+            nx = max(0.0, min(1.0, float(payload.get("x", 0.5))))
+            ny = max(0.0, min(1.0, float(payload.get("y", 0.5))))
+            px = int(nx * max(1, sw - 1))
+            py = int(ny * max(1, sh - 1))
+            if kind == "move":
+                pyautogui.moveTo(px, py)
+            elif kind == "click":
+                pyautogui.click(px, py)
+            elif kind == "dblclick":
+                pyautogui.doubleClick(px, py)
+            elif kind == "rightclick":
+                pyautogui.rightClick(px, py)
+            return True, f"{kind} ({px}, {py})"
+
+        if kind == "scroll":
+            dy = int(payload.get("dy", -360))
+            pyautogui.scroll(dy)
+            return True, f"scroll {dy}"
+
+        if kind == "key":
+            raw_key = str(payload.get("key", "") or "").strip().lower()
+            if not raw_key:
+                return False, "Boş tuş"
+            if "+" in raw_key:
+                parts = [p.strip() for p in raw_key.split("+") if p.strip()]
+                pyautogui.hotkey(*parts)
+            else:
+                pyautogui.press(raw_key)
+            return True, f"key {raw_key}"
+
+        if kind == "text":
+            txt = str(payload.get("text", "") or "")
+            if not txt:
+                return False, "Boş metin"
+            # Türkçe karakterlerin (ğüşıöç) bozulmaması için pano üzerinden yapıştır
+            try:
+                import pyperclip
+                prev = ""
+                try:
+                    prev = pyperclip.paste()
+                except Exception:
+                    pass
+                pyperclip.copy(txt)
+                time.sleep(0.04)
+                pyautogui.hotkey("ctrl", "v")
+                time.sleep(0.04)
+                if payload.get("enter"):
+                    pyautogui.press("enter")
+                try:
+                    if prev:
+                        pyperclip.copy(prev)
+                except Exception:
+                    pass
+            except Exception:
+                pyautogui.write(txt, interval=0.02)
+                if payload.get("enter"):
+                    pyautogui.press("enter")
+            return True, "Metin yazıldı"
+
+        return False, f"Bilinmeyen giriş türü: {kind}"
+    except Exception as exc:
+        return False, f"Giriş hatası: {exc}"
+
+
+class VorionRemoteServer:
+    def __init__(self, port: int = 8765):
+        self.port = int(port)
+        self._httpd: ThreadingHTTPServer | None = None
+        self._server_thread: threading.Thread | None = None
+        self._tunnel_proc: subprocess.Popen | None = None
+        self._tunnel_thread: threading.Thread | None = None
+        self._running = False
+        self._public_url = ""
+        self._tunnel_status = "Kapalı"
+        self._lock = threading.Lock()
+
+        self._tokens: set[str] = set()
+        self._logs: deque[dict] = deque(maxlen=120)
+        self._log_seq = 0
+
+        # Telefona gerçek Gemini Live ses aktarımı (24 kHz PCM -> WAV)
+        self._pcm_chunks: list[bytes] = []
+        self._pcm_bytes = 0
+        self._audio_seq = 0
+        self._latest_wav: bytes = b""
+
+        # Callbacks wired by main.py / ui.py
+        self.on_command = None          # fn(text: str)
+        self.on_status_change = None    # fn(info: dict)
+        self.get_ui_state = None        # fn() -> str
+
+        self.username, self._pass_salt, self._pass_hash = self._load_credentials()
+
+    def _load_credentials(self) -> tuple[str, str, str]:
+        u = str(get_app_config_value("remote_username", "") or "").strip()
+        s = str(get_app_config_value("remote_pass_salt", "") or "").strip()
+        h = str(get_app_config_value("remote_pass_hash", "") or "").strip()
+        return u, s, h
+
+    def has_credentials(self) -> bool:
+        return bool(self.username and self._pass_salt and self._pass_hash)
+
+    @staticmethod
+    def _hash_password(password: str, salt_b64: str) -> str:
+        salt = base64.b64decode(salt_b64.encode("ascii"))
+        dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, 120_000)
+        return base64.b64encode(dk).decode("ascii")
+
+    def set_credentials(self, username: str, password: str) -> tuple[bool, str]:
+        u = (username or "").strip()
+        p = (password or "").strip()
+        if len(u) < 2:
+            return False, "Kullanıcı adı en az 2 karakter olmalıdır."
+        if len(p) < 4:
+            return False, "Şifre en az 4 karakter olmalıdır."
+        salt_b64 = base64.b64encode(os.urandom(16)).decode("ascii")
+        pass_hash = self._hash_password(p, salt_b64)
+        save_app_config({
+            "remote_username": u,
+            "remote_pass_salt": salt_b64,
+            "remote_pass_hash": pass_hash,
+        })
+        self.username = u
+        self._pass_salt = salt_b64
+        self._pass_hash = pass_hash
+        with self._lock:
+            self._tokens.clear()
+        self._notify_status()
+        return True, f"Hesap kaydedildi ({u})."
+
+    def verify_credentials(self, username: str, password: str) -> bool:
+        if not self.has_credentials():
+            return False
+        u = (username or "").strip().lower()
+        if not hmac.compare_digest(u, self.username.lower()):
+            return False
+        try:
+            cand = self._hash_password((password or "").strip(), self._pass_salt)
+            return hmac.compare_digest(cand, self._pass_hash)
+        except Exception:
+            return False
+
+    def push_audio_chunk(self, pcm_bytes: bytes):
+        if not pcm_bytes or not self._running:
+            return
+        with self._lock:
+            # Maksimum ~4.5 MB (~95 saniye 24kHz mono 16-bit PCM)
+            if self._pcm_bytes < 4_500_000:
+                self._pcm_chunks.append(pcm_bytes)
+                self._pcm_bytes += len(pcm_bytes)
+
+    def finalize_audio_turn(self, sample_rate: int = 24000):
+        with self._lock:
+            if not self._pcm_chunks:
+                return
+            pcm = b"".join(self._pcm_chunks)
+            self._pcm_chunks.clear()
+            self._pcm_bytes = 0
+        try:
+            buf = io.BytesIO()
+            with wave.open(buf, "wb") as wf:
+                wf.setnchannels(1)
+                wf.setsampwidth(2)
+                wf.setframerate(sample_rate)
+                wf.writeframes(pcm)
+            wav_bytes = buf.getvalue()
+            with self._lock:
+                self._audio_seq += 1
+                self._latest_wav = wav_bytes
+        except Exception:
+            pass
+
+    def push_log(self, text: str):
+        clean = str(text or "").strip()
+        if not clean:
+            return
+        with self._lock:
+            self._log_seq += 1
+            self._logs.append({"id": self._log_seq, "text": clean, "ts": time.strftime("%H:%M")})
+
+    def get_info(self) -> dict:
+        return {
+            "running": self._running,
+            "local_url": f"http://{_get_lan_ip()}:{self.port}" if self._running else "",
+            "public_url": self._public_url,
+            "tunnel_status": self._tunnel_status,
+            "username": self.username,
+            "has_account": self.has_credentials(),
+        }
+
+    def _notify_status(self):
+        if self.on_status_change:
+            try:
+                self.on_status_change(self.get_info())
+            except Exception:
+                pass
+
+    def _verify_token_str(self, tok: str) -> bool:
+        tok = (tok or "").strip()
+        if not tok:
+            return False
+        with self._lock:
+            return tok in self._tokens
+
+    def _verify_auth(self, headers) -> bool:
+        auth = (headers.get("Authorization") or "").strip()
+        if auth.lower().startswith("bearer "):
+            if self._verify_token_str(auth[7:].strip()):
+                return True
+        return False
+
+    def _handle_natural_command(self, text: str) -> str:
+        low = text.lower()
+        self.push_log(f"Mobil: {text}")
+
+        # Hızlı doğrudan Windows klasör/sistem komutları (anında çalışır)
+        if any(k in low for k in ("indirilenler", "downloads")) and any(v in low for v in ("aç", "ac", "göster", "goster")):
+            _, msg = _open_known_folder("downloads")
+            self.push_log(f"VORION: {msg}")
+            return msg
+        if any(k in low for k in ("masaüstü", "masaustu", "desktop")) and any(v in low for v in ("aç", "ac", "göster", "goster")):
+            _, msg = _open_known_folder("desktop")
+            self.push_log(f"VORION: {msg}")
+            return msg
+        if any(k in low for k in ("belgeler", "documents")) and any(v in low for v in ("aç", "ac", "göster", "goster")):
+            _, msg = _open_known_folder("documents")
+            self.push_log(f"VORION: {msg}")
+            return msg
+        if any(k in low for k in ("bilgisayarı kilitle", "ekranı kilitle", "pc kilitle", "kilitle")):
+            try:
+                ctypes.windll.user32.LockWorkStation()
+                msg = "Bilgisayar kilitlendi."
+            except Exception as exc:
+                msg = f"Kilitlenemedi: {exc}"
+            self.push_log(f"VORION: {msg}")
+            return msg
+
+        # Diğer tüm komutları doğrudan VORION'un ana yapay zeka akışına ilet
+        if self.on_command:
+            threading.Thread(target=self.on_command, args=(text,), daemon=True).start()
+            return "Komut bilgisayardaki VORION'a iletildi."
+        return "VORION oturumu şu an aktif değil."
+
+    def _handle_quick_action(self, action: str) -> str:
+        if action == "open_downloads":
+            _, msg = _open_known_folder("downloads")
+            return msg
+        if action == "open_desktop":
+            _, msg = _open_known_folder("desktop")
+            return msg
+        if action == "open_documents":
+            _, msg = _open_known_folder("documents")
+            return msg
+        if action == "lock_pc":
+            try:
+                ctypes.windll.user32.LockWorkStation()
+                return "Bilgisayar ekranı kilitlendi."
+            except Exception as exc:
+                return f"Kilitlenemedi: {exc}"
+        if action == "analyze_screen":
+            if self.on_command:
+                threading.Thread(
+                    target=self.on_command,
+                    args=("Ekranımı analiz et, şu an ekranda ne görüyorsun?",),
+                    daemon=True,
+                ).start()
+                return "Ekran analizi başlatıldı, sonuç sohbete düşecek."
+            return "VORION oturumu hazır değil."
+        return f"Bilinmeyen işlem: {action}"
+
+    # ── HTTP Server ──────────────────────────────────────────────────────────
+    def start(self, with_tunnel: bool = True) -> dict:
+        if self._running:
+            if with_tunnel and not self._public_url and not self._tunnel_proc:
+                self._start_tunnel_async()
+            return self.get_info()
+
+        server_ref = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, fmt, *args):
+                pass  # Sessiz HTTP logu
+
+            def _cors_headers(self):
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type")
+                self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+
+            def do_OPTIONS(self):
+                self.send_response(204)
+                self._cors_headers()
+                self.end_headers()
+
+            def _send_json(self, code: int, payload: dict):
+                raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+                self.send_response(code)
+                self._cors_headers()
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(raw)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def _read_json(self) -> dict:
+                length = int(self.headers.get("Content-Length", "0") or 0)
+                if length <= 0 or length > 1_000_000:
+                    return {}
+                try:
+                    return json.loads(self.rfile.read(length).decode("utf-8"))
+                except Exception:
+                    return {}
+
+            def do_GET(self):
+                parsed = urlparse(self.path)
+                path = parsed.path
+
+                if path in ("/", "/index.html"):
+                    html_file = resource_path("mobile_ui", "index.html")
+                    if not html_file.exists():
+                        self._send_json(404, {"error": "mobile_ui/index.html bulunamadı"})
+                        return
+                    raw = html_file.read_bytes()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/html; charset=utf-8")
+                    self.send_header("Content-Length", str(len(raw)))
+                    self.end_headers()
+                    self.wfile.write(raw)
+                    return
+
+                if path == "/manifest.json":
+                    manifest = {
+                        "name": "V.O.R.I.O.N Mobil",
+                        "short_name": "VORION",
+                        "start_url": "/",
+                        "display": "standalone",
+                        "background_color": "#050608",
+                        "theme_color": "#050608",
+                        "icons": [{"src": "/icon.png", "sizes": "512x512", "type": "image/png"}],
+                    }
+                    self._send_json(200, manifest)
+                    return
+
+                if path == "/icon.png":
+                    icon_file = resource_path("Icon", "vorion.png")
+                    if icon_file.exists():
+                        raw = icon_file.read_bytes()
+                        self.send_response(200)
+                        self.send_header("Content-Type", "image/png")
+                        self.send_header("Content-Length", str(len(raw)))
+                        self.end_headers()
+                        self.wfile.write(raw)
+                        return
+                    self.send_response(404)
+                    self.end_headers()
+                    return
+
+                if path == "/api/auth_info":
+                    self._send_json(200, {"configured": server_ref.has_credentials()})
+                    return
+
+                if path == "/api/stream":
+                    qs = parse_qs(parsed.query)
+                    tok = (qs.get("token") or [""])[0]
+                    if not (server_ref._verify_auth(self.headers) or server_ref._verify_token_str(tok)):
+                        self._send_json(401, {"error": "Yetkisiz erişim"})
+                        return
+                    try:
+                        fps = max(1, min(8, int((qs.get("fps") or ["4"])[0])))
+                    except ValueError:
+                        fps = 4
+                    try:
+                        quality = max(30, min(85, int((qs.get("q") or ["55"])[0])))
+                    except ValueError:
+                        quality = 55
+                    try:
+                        max_w = max(640, min(1440, int((qs.get("w") or ["1024"])[0])))
+                    except ValueError:
+                        max_w = 1024
+
+                    self.send_response(200)
+                    self._cors_headers()
+                    self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
+                    self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
+                    self.send_header("Pragma", "no-cache")
+                    self.end_headers()
+
+                    interval = 1.0 / fps
+                    while server_ref._running:
+                        t0 = time.time()
+                        jpg = _capture_jpeg_bytes(max_w=max_w, quality=quality)
+                        if jpg:
+                            try:
+                                header = (
+                                    b"--frame\r\n"
+                                    b"Content-Type: image/jpeg\r\n"
+                                    + f"Content-Length: {len(jpg)}\r\n\r\n".encode("ascii")
+                                )
+                                self.wfile.write(header + jpg + b"\r\n")
+                                self.wfile.flush()
+                            except Exception:
+                                break
+                        elapsed = time.time() - t0
+                        if elapsed < interval:
+                            time.sleep(interval - elapsed)
+                    return
+
+                if path == "/api/audio":
+                    qs = parse_qs(parsed.query)
+                    tok = (qs.get("token") or [""])[0]
+                    if not (server_ref._verify_auth(self.headers) or server_ref._verify_token_str(tok)):
+                        self._send_json(401, {"error": "Yetkisiz erişim"})
+                        return
+                    with server_ref._lock:
+                        wav_data = server_ref._latest_wav
+                    if not wav_data:
+                        self.send_response(204)
+                        self.end_headers()
+                        return
+                    self.send_response(200)
+                    self._cors_headers()
+                    self.send_header("Content-Type", "audio/wav")
+                    self.send_header("Content-Length", str(len(wav_data)))
+                    self.send_header("Cache-Control", "no-store")
+                    self.end_headers()
+                    self.wfile.write(wav_data)
+                    return
+
+                if not server_ref._verify_auth(self.headers):
+                    self._send_json(401, {"error": "Yetkisiz erişim"})
+                    return
+
+                if path == "/api/status":
+                    since = 0
+                    if "since=" in parsed.query:
+                        try:
+                            since = int(parsed.query.split("since=", 1)[1].split("&")[0])
+                        except ValueError:
+                            since = 0
+                    with server_ref._lock:
+                        logs = [x for x in server_ref._logs if x["id"] > since]
+                        audio_id = server_ref._audio_seq
+                    batt = psutil.sensors_battery()
+                    disk_root = os.environ.get("SystemDrive", "C:") + "\\"
+                    st = server_ref.get_ui_state() if server_ref.get_ui_state else "AKTİF"
+                    self._send_json(200, {
+                        "state": st,
+                        "username": server_ref.username,
+                        "cpu": psutil.cpu_percent(),
+                        "ram": psutil.virtual_memory().percent,
+                        "disk": psutil.disk_usage(disk_root).percent,
+                        "battery": batt.percent if batt else 100.0,
+                        "active_window": _get_active_window_title(),
+                        "latest_audio_id": audio_id,
+                        "logs": logs,
+                    })
+                    return
+
+                if path == "/api/screenshot":
+                    jpg = _capture_jpeg_bytes()
+                    if not jpg:
+                        self._send_json(500, {"error": "Ekran görüntüsü alınamadı"})
+                        return
+                    self.send_response(200)
+                    self.send_header("Content-Type", "image/jpeg")
+                    self.send_header("Content-Length", str(len(jpg)))
+                    self.send_header("Cache-Control", "no-store")
+                    self.end_headers()
+                    self.wfile.write(jpg)
+                    return
+
+                self._send_json(404, {"error": "Bulunamadı"})
+
+            def do_POST(self):
+                path = urlparse(self.path).path
+                body = self._read_json()
+
+                if path == "/api/auth":
+                    if not server_ref.has_credentials():
+                        self._send_json(403, {"ok": False, "error": "Önce bilgisayardaki VORION Ayarlar'dan kullanıcı adı ve şifre oluşturun."})
+                        return
+                    u_in = str(body.get("username", "")).strip()
+                    p_in = str(body.get("password", "")).strip()
+                    if server_ref.verify_credentials(u_in, p_in):
+                        tok = secrets.token_urlsafe(24)
+                        with server_ref._lock:
+                            server_ref._tokens.add(tok)
+                        self._send_json(200, {"ok": True, "token": tok, "username": server_ref.username})
+                    else:
+                        self._send_json(401, {"ok": False, "error": "Kullanıcı adı veya şifre hatalı."})
+                    return
+
+                if not server_ref._verify_auth(self.headers):
+                    self._send_json(401, {"error": "Yetkisiz erişim"})
+                    return
+
+                if path == "/api/command":
+                    text = str(body.get("text", "")).strip()
+                    if not text:
+                        self._send_json(400, {"error": "Boş komut"})
+                        return
+                    reply = server_ref._handle_natural_command(text)
+                    self._send_json(200, {"ok": True, "reply": reply})
+                    return
+
+                if path == "/api/quick_action":
+                    action = str(body.get("action", "")).strip()
+                    msg = server_ref._handle_quick_action(action)
+                    self._send_json(200, {"ok": True, "message": msg})
+                    return
+
+                if path == "/api/input":
+                    ok, msg = _execute_remote_input(body)
+                    self._send_json(200 if ok else 400, {"ok": ok, "message": msg})
+                    return
+
+                self._send_json(404, {"error": "Bulunamadı"})
+
+        try:
+            self._httpd = ThreadingHTTPServer(("0.0.0.0", self.port), Handler)
+            self._running = True
+            self._tunnel_status = "Yerel Ağ Aktif"
+            self._server_thread = threading.Thread(target=self._httpd.serve_forever, daemon=True)
+            self._server_thread.start()
+            if with_tunnel:
+                self._start_tunnel_async()
+            self._notify_status()
+        except Exception as exc:
+            self._running = False
+            self._tunnel_status = f"Başlatılamadı: {exc}"
+            self._notify_status()
+        return self.get_info()
+
+    # ── Cloudflare Quick Tunnel ──────────────────────────────────────────────
+    def _find_or_download_cloudflared(self) -> Path | None:
+        found = shutil.which("cloudflared")
+        if found:
+            return Path(found)
+        local_bin = data_path("bin", "cloudflared.exe")
+        if local_bin.exists() and local_bin.stat().st_size > 1_000_000:
+            return local_bin
+        self._tunnel_status = "Cloudflare tüneli indiriliyor (~35 MB)..."
+        self._notify_status()
+        try:
+            local_bin.parent.mkdir(parents=True, exist_ok=True)
+            tmp = local_bin.with_suffix(".tmp")
+            req = urllib.request.Request(_CLOUDFLARED_URL, headers={"User-Agent": "VORION-Remote/1.0"})
+            with urllib.request.urlopen(req, timeout=60) as resp, open(tmp, "wb") as out:
+                shutil.copyfileobj(resp, out)
+            tmp.replace(local_bin)
+            return local_bin
+        except Exception as exc:
+            self._tunnel_status = f"Tünel indirilemedi (Yerel Wi-Fi açık): {exc}"
+            self._notify_status()
+            return None
+
+    def _start_tunnel_async(self):
+        self._tunnel_thread = threading.Thread(target=self._run_tunnel, daemon=True)
+        self._tunnel_thread.start()
+
+    def _run_tunnel(self):
+        cf_bin = self._find_or_download_cloudflared()
+        if not cf_bin:
+            return
+        self._tunnel_status = "Uzaktan tünel bağlanıyor..."
+        self._notify_status()
+        try:
+            proc = subprocess.Popen(
+                [str(cf_bin), "tunnel", "--url", f"http://127.0.0.1:{self.port}", "--no-autoupdate"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                creationflags=_CREATE_NO_WINDOW,
+            )
+            self._tunnel_proc = proc
+            if proc.stdout:
+                for line in proc.stdout:
+                    if not self._running:
+                        break
+                    m = _TRYCF_RE.search(line)
+                    if m and not self._public_url:
+                        self._public_url = m.group(0)
+                        self._tunnel_status = "🌐 Uzaktan Erişim Aktif (4G/5G)"
+                        self._notify_status()
+        except Exception as exc:
+            self._tunnel_status = f"Tünel hatası: {exc}"
+            self._notify_status()
+
+    def stop(self):
+        self._running = False
+        self._public_url = ""
+        self._tunnel_status = "Kapalı"
+        proc = self._tunnel_proc
+        self._tunnel_proc = None
+        if proc and proc.poll() is None:
+            try:
+                proc.terminate()
+                proc.wait(timeout=2)
+            except Exception:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+        httpd = self._httpd
+        self._httpd = None
+        if httpd:
+            try:
+                httpd.shutdown()
+                httpd.server_close()
+            except Exception:
+                pass
+        self._notify_status()

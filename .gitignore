@@ -9,5 +9,10 @@ __pycache__/
 config/api_keys.json
 memory/memory.json
 memory/phone_book.json
-echo dist/>> .gitignore
-echo build/>> .gitignore
+memory/secrets.json
+memory/quick_notes.json
+memory/ui_reminders.json
+dist/
+build/
+android_app/.gradle/
+android_app/app/build/

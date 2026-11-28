@@ -7,7 +7,7 @@ ROOT = Path(SPECPATH)
 # NOT: config/ ve memory/ klasorleri komple eklenmez; yoksa api_keys.json ve
 # kisisel hafiza .exe'nin icine girip paylasilirdi. Sadece ornek ayar dosyasi eklenir.
 datas = []
-for folder in ("Icon", "SFX", "Fonts", "core"):
+for folder in ("Icon", "SFX", "Fonts", "core", "mobile_ui"):
     p = ROOT / folder
     if p.exists():
         datas.append((str(p), folder))
@@ -25,6 +25,7 @@ a = Analysis(
     hiddenimports=[
         "mascot_overlay",
         "wakeup_listener",
+        "remote_server",
         "PIL._tkinter_finder",
         "pyaudio",
         "cv2",

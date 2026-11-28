@@ -52,3 +52,24 @@ Name: "{userstartup}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilen
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  DataDir: String;
+begin
+  if CurUninstallStep = usPostUninstall then
+  begin
+    DataDir := ExpandConstant('{localappdata}\VORION');
+    if DirExists(DataDir) and (not UninstallSilent) then
+    begin
+      if MsgBox(
+        'Kayitli API anahtarlari, ayarlar ve hafiza verileri (%LOCALAPPDATA%\VORION) de silinsin mi?',
+        mbConfirmation, MB_YESNO
+      ) = IDYES then
+      begin
+        DelTree(DataDir, True, True, True);
+      end;
+    end;
+  end;
+end;

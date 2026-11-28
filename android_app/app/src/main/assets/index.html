@@ -1,0 +1,839 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#050608" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="V.O.R.I.O.N" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="apple-touch-icon" href="/icon.png" />
+  <title>V.O.R.I.O.N Mobil</title>
+  <style>
+    :root {
+      --bg: #050608;
+      --panel: #0A0C10;
+      --card: #0D1016;
+      --border: #1D212B;
+      --divider: #141821;
+      --amber: #F5A11C;
+      --gold: #FFC857;
+      --text: #F3F4F6;
+      --muted: #8B93A5;
+      --green: #22C55E;
+      --red: #EF4444;
+      --purple: #A855F7;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      overflow: hidden;
+    }
+    #app {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      max-width: 540px;
+      margin: 0 auto;
+      background: var(--bg);
+    }
+    /* Header */
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg);
+      flex-shrink: 0;
+    }
+    .brand {
+      font-weight: 800;
+      letter-spacing: 0.14em;
+      font-size: 16px;
+      color: var(--text);
+    }
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      color: var(--amber);
+    }
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 8px var(--green);
+    }
+    /* Telemetry strip */
+    .telemetry {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+      padding: 10px 14px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--divider);
+      flex-shrink: 0;
+    }
+    .stat {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 7px 8px;
+      text-align: center;
+    }
+    .stat-lbl { font-size: 10px; color: var(--muted); }
+    .stat-val { font-size: 13px; font-weight: 700; color: var(--text); margin-top: 2px; font-variant-numeric: tabular-nums; }
+    /* Main scroll area */
+    main {
+      flex: 1;
+      overflow-y: auto;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    /* Orb + Voice Hero */
+    .hero {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 18px 14px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+    .orb-btn {
+      width: 112px;
+      height: 112px;
+      border-radius: 50%;
+      border: 2px solid var(--amber);
+      background: radial-gradient(circle, #FFF8EB 0%, rgba(245,161,28,0.85) 26%, rgba(245,161,28,0.18) 62%, rgba(10,12,16,0.9) 100%);
+      box-shadow: 0 0 32px rgba(245,161,28,0.28), inset 0 0 18px rgba(255,200,87,0.35);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: transform 0.15s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+      color: #050608;
+      font-size: 28px;
+      font-weight: 700;
+    }
+    .orb-btn:active { transform: scale(0.95); }
+    .orb-btn.listening {
+      border-color: var(--green);
+      box-shadow: 0 0 40px rgba(34,197,94,0.55);
+      animation: pulse 1.1s infinite ease-in-out;
+    }
+    @keyframes pulse {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.06); }
+    }
+    .hero-hint { font-size: 12px; color: var(--muted); text-align: center; }
+    .hero-win { font-size: 11px; color: var(--amber); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    /* Quick Actions Grid */
+    .grid-title { font-size: 11px; font-weight: 700; color: var(--amber); text-transform: uppercase; letter-spacing: 0.08em; }
+    .actions {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+    .act-btn {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 11px 6px;
+      color: var(--text);
+      font-size: 11px;
+      font-weight: 600;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 5px;
+      cursor: pointer;
+    }
+    .act-btn:active { background: #171B24; border-color: var(--amber); color: var(--amber); }
+    .act-ico { font-size: 18px; }
+    /* Chat Stream */
+    .chat-box {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      min-height: 150px;
+    }
+    .msg {
+      padding: 8px 10px;
+      border-radius: 10px;
+      font-size: 13px;
+      line-height: 1.4;
+      word-break: break-word;
+    }
+    .msg.you { background: #151924; border: 1px solid var(--border); color: var(--text); align-self: flex-end; max-width: 88%; }
+    .msg.ai  { background: #16120A; border: 1px solid rgba(245,161,28,0.35); color: var(--gold); align-self: flex-start; max-width: 92%; }
+    .msg.sys { background: transparent; color: var(--muted); font-size: 11px; text-align: center; padding: 2px; }
+    .msg.err { background: #1B0D10; border: 1px solid rgba(239,68,68,0.4); color: var(--red); font-size: 12px; }
+    /* Command Bar */
+    .cmd-bar {
+      display: flex;
+      gap: 8px;
+      padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+      background: #07090D;
+      border-top: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .cmd-input {
+      flex: 1;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 11px 12px;
+      color: var(--text);
+      font-size: 14px;
+      outline: none;
+    }
+    .cmd-input:focus { border-color: var(--amber); }
+    .send-btn {
+      background: var(--amber);
+      color: #050608;
+      border: none;
+      border-radius: 10px;
+      padding: 0 16px;
+      font-weight: 700;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .send-btn:active { background: var(--gold); }
+    /* Modals (Login & Screenshot) */
+    .overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(5,6,8,0.96);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 50;
+    }
+    .overlay.hidden { display: none; }
+    .modal-card {
+      width: 100%;
+      max-width: 360px;
+      background: var(--card);
+      border: 1px solid var(--amber);
+      border-radius: 16px;
+      padding: 24px 20px;
+      text-align: center;
+    }
+    .modal-card h2 { font-size: 18px; letter-spacing: 0.12em; color: var(--amber); }
+    .modal-card p { font-size: 12px; color: var(--muted); margin: 8px 0 18px; line-height: 1.5; }
+    .pin-input {
+      width: 100%;
+      text-align: center;
+      letter-spacing: 0.35em;
+      font-size: 22px;
+      font-weight: 700;
+      padding: 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      color: var(--text);
+      outline: none;
+      margin-bottom: 12px;
+    }
+    .pin-input:focus { border-color: var(--amber); }
+    .primary-btn {
+      width: 100%;
+      background: var(--amber);
+      color: #050608;
+      border: none;
+      border-radius: 10px;
+      padding: 12px;
+      font-weight: 700;
+      font-size: 14px;
+      cursor: pointer;
+    }
+    .err-txt { color: var(--red); font-size: 12px; margin-top: 8px; min-height: 16px; }
+    .screen-modal {
+      width: 100%;
+      height: 100%;
+      max-width: 900px;
+      background: #050608;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .screen-hdr {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--border);
+      background: var(--panel);
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--amber);
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .live-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      color: var(--green);
+      font-size: 11px;
+    }
+    .live-dot {
+      width: 7px; height: 7px; border-radius: 50%;
+      background: var(--green); box-shadow: 0 0 8px var(--green);
+      animation: pulse 1.2s infinite;
+    }
+    .screen-stage {
+      position: relative;
+      flex: 1;
+      background: #000;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      touch-action: manipulation;
+    }
+    .screen-img {
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+      display: block;
+      user-select: none;
+      -webkit-user-drag: none;
+      cursor: crosshair;
+    }
+    .tap-ripple {
+      position: absolute;
+      width: 26px;
+      height: 26px;
+      margin-left: -13px;
+      margin-top: -13px;
+      border-radius: 50%;
+      border: 2px solid var(--amber);
+      background: rgba(245,161,28,0.28);
+      pointer-events: none;
+      animation: rippleOut 0.45s ease-out forwards;
+    }
+    @keyframes rippleOut {
+      from { transform: scale(0.4); opacity: 1; }
+      to   { transform: scale(1.7); opacity: 0; }
+    }
+    .remote-dock {
+      background: var(--panel);
+      border-top: 1px solid var(--border);
+      padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      flex-shrink: 0;
+    }
+    .mode-row, .key-row {
+      display: flex;
+      gap: 5px;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .mode-row::-webkit-scrollbar, .key-row::-webkit-scrollbar { display: none; }
+    .rbtn {
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 10px;
+      font-size: 11px;
+      font-weight: 600;
+      white-space: nowrap;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .rbtn:active { background: #1B202C; border-color: var(--amber); color: var(--amber); }
+    .rbtn.active { background: var(--amber); color: #050608; border-color: var(--amber); }
+    .type-row { display: flex; gap: 6px; }
+    .type-input {
+      flex: 1;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      color: var(--text);
+      font-size: 13px;
+      outline: none;
+    }
+    .type-input:focus { border-color: var(--amber); }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <header>
+      <div class="brand">V.O.R.I.O.N</div>
+      <div style="display:flex;align-items:center;gap:6px;">
+        <button id="audioToggleBtn" onclick="togglePhoneAudio()" style="background:var(--card);border:1px solid var(--border);color:var(--amber);border-radius:999px;padding:4px 9px;font-size:11px;font-weight:700;cursor:pointer;">🔊 Ses Açık</button>
+        <div class="status-pill"><span class="dot" id="connDot"></span><span id="connText">Bağlı</span></div>
+        <button onclick="doLogout()" title="Çıkış Yap" style="background:var(--card);border:1px solid var(--border);color:var(--muted);border-radius:999px;padding:4px 8px;font-size:11px;cursor:pointer;">Çıkış</button>
+      </div>
+    </header>
+
+    <section class="telemetry">
+      <div class="stat"><div class="stat-lbl">CPU</div><div class="stat-val" id="sCpu">--%</div></div>
+      <div class="stat"><div class="stat-lbl">RAM</div><div class="stat-val" id="sRam">--%</div></div>
+      <div class="stat"><div class="stat-lbl">DİSK</div><div class="stat-val" id="sDisk">--%</div></div>
+      <div class="stat"><div class="stat-lbl">PİL</div><div class="stat-val" id="sBatt">--%</div></div>
+    </section>
+
+    <main id="mainScroll">
+      <section class="hero">
+        <button class="orb-btn" id="voiceBtn" title="Konuşmak için dokun">🎤</button>
+        <div class="hero-hint" id="voiceHint">Konuşmak için çekirdeğe dokun (örn. "İndirilenleri aç")</div>
+        <div class="hero-win" id="activeWin">PC Aktif Pencere: --</div>
+      </section>
+
+      <div class="grid-title">Uzaktan PC Komutları</div>
+      <section class="actions">
+        <button class="act-btn" onclick="quickAction('open_downloads')"><span class="act-ico">📂</span>İndirilenler</button>
+        <button class="act-btn" onclick="quickAction('open_desktop')"><span class="act-ico">🖥</span>Masaüstü</button>
+        <button class="act-btn" onclick="quickAction('open_documents')"><span class="act-ico">📄</span>Belgeler</button>
+        <button class="act-btn" onclick="openScreenshot()"><span class="act-ico">🖥</span>Canlı Kontrol</button>
+        <button class="act-btn" onclick="quickAction('analyze_screen')"><span class="act-ico">🔍</span>Ekran Analiz</button>
+        <button class="act-btn" onclick="quickAction('lock_pc')"><span class="act-ico">🔒</span>PC Kilitle</button>
+      </section>
+
+      <div class="grid-title">Canlı Sohbet & Sonuçlar</div>
+      <section class="chat-box" id="chatBox">
+        <div class="msg sys">Bilgisayarındaki V.O.R.I.O.N ile canlı bağlantı kuruldu.</div>
+      </section>
+    </main>
+
+    <form class="cmd-bar" id="cmdForm">
+      <input class="cmd-input" id="cmdInput" type="text" placeholder="PC'ye komut yaz (örn. İndirilenleri aç)..." autocomplete="off" />
+      <button class="send-btn" type="submit">Gönder</button>
+    </form>
+  </div>
+
+  <!-- Account Login Modal (Kullanıcı Adı + Şifre + Android APK için Sunucu Linki) -->
+  <div class="overlay hidden" id="loginOverlay">
+    <div class="modal-card">
+      <h2>V.O.R.I.O.N</h2>
+      <p>Kişisel hesabınla bilgisayarına bağlanmak için bilgilerini gir.</p>
+      <input class="pin-input hidden" id="serverInput" type="url" placeholder="https://xxxx.trycloudflare.com" style="letter-spacing:normal;font-size:13px;font-weight:500;" />
+      <input class="pin-input" id="userInput" type="text" autocomplete="username" placeholder="Kullanıcı Adı" style="letter-spacing:normal;font-size:15px;font-weight:600;" />
+      <input class="pin-input" id="passInput" type="password" autocomplete="current-password" placeholder="Şifre" style="letter-spacing:0.15em;font-size:16px;" />
+      <button class="primary-btn" id="loginBtn">Giriş Yap</button>
+      <div class="err-txt" id="loginErr"></div>
+    </div>
+  </div>
+  <audio id="vorionAudioPlayer" playsinline></audio>
+
+  <!-- Live AnyDesk-Style Remote Desktop Modal -->
+  <div class="overlay hidden" id="screenOverlay" style="padding:0;">
+    <div class="screen-modal">
+      <div class="screen-hdr">
+        <div class="live-badge"><span class="live-dot"></span><span>CANLI MASAÜSTÜ KONTROLÜ</span></div>
+        <div style="display:flex;gap:6px;align-items:center;">
+          <button class="rbtn" id="qualBtn" onclick="toggleStreamQuality()" style="padding:4px 8px;">Akıcı</button>
+          <button class="rbtn" onclick="closeScreenshot()" style="padding:4px 9px;color:#EF4444;">✕ Kapat</button>
+        </div>
+      </div>
+
+      <div class="screen-stage" id="screenStage">
+        <img class="screen-img" id="screenImg" alt="PC Canlı Ekranı" />
+      </div>
+
+      <div class="remote-dock">
+        <!-- Mouse Click Mode + Scroll -->
+        <div class="mode-row">
+          <button class="rbtn active" id="mClick" onclick="setClickMode('click')">👆 Sol Tık</button>
+          <button class="rbtn" id="mDbl" onclick="setClickMode('dblclick')">👆×2 Çift Tık</button>
+          <button class="rbtn" id="mRight" onclick="setClickMode('rightclick')">🖱 Sağ Tık</button>
+          <button class="rbtn" onclick="sendScroll(420)">▲ Yukarı</button>
+          <button class="rbtn" onclick="sendScroll(-420)">▼ Aşağı</button>
+          <button class="rbtn" onclick="sendKey('volumeup')">🔊+</button>
+          <button class="rbtn" onclick="sendKey('volumedown')">🔉-</button>
+          <button class="rbtn" onclick="sendKey('playpause')">⏯</button>
+        </div>
+
+        <!-- Virtual Keyboard & Shortcuts -->
+        <div class="key-row">
+          <button class="rbtn" onclick="sendKey('enter')">Enter ↵</button>
+          <button class="rbtn" onclick="sendKey('backspace')">⌫ Sil</button>
+          <button class="rbtn" onclick="sendKey('escape')">ESC</button>
+          <button class="rbtn" onclick="sendKey('tab')">Tab</button>
+          <button class="rbtn" onclick="sendKey('space')">Boşluk</button>
+          <button class="rbtn" onclick="sendKey('win')">⊞ Win</button>
+          <button class="rbtn" onclick="sendKey('alt+tab')">Alt+Tab</button>
+          <button class="rbtn" onclick="sendKey('alt+f4')">Alt+F4</button>
+          <button class="rbtn" onclick="sendKey('ctrl+c')">Ctrl+C</button>
+          <button class="rbtn" onclick="sendKey('ctrl+v')">Ctrl+V</button>
+          <button class="rbtn" onclick="sendKey('ctrl+z')">Ctrl+Z</button>
+          <button class="rbtn" onclick="sendKey('left')">◀</button>
+          <button class="rbtn" onclick="sendKey('up')">▲</button>
+          <button class="rbtn" onclick="sendKey('down')">▼</button>
+          <button class="rbtn" onclick="sendKey('right')">▶</button>
+        </div>
+
+        <!-- Direct Turkish Text Typing onto PC -->
+        <form class="type-row" id="pcTypeForm">
+          <input class="type-input" id="pcTypeInput" type="text" placeholder="PC'de aktif alana metin yaz..." autocomplete="off" />
+          <button class="send-btn" type="submit" style="padding:0 12px;font-size:12px;">Yaz ↵</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const isNativeApp = location.hostname === 'appassets.androidplatform.net' || location.protocol === 'file:';
+    let serverBase = isNativeApp ? (localStorage.getItem('vorion_server') || '').replace(/\/+$/, '') : '';
+    let token = localStorage.getItem('vorion_token') || '';
+    let lastLogId = 0;
+    let lastAudioId = -1;
+    let phoneAudioEnabled = true;
+
+    function apiUrl(path) {
+      return (serverBase || '') + path;
+    }
+
+    function togglePhoneAudio() {
+      phoneAudioEnabled = !phoneAudioEnabled;
+      const btn = document.getElementById('audioToggleBtn');
+      btn.textContent = phoneAudioEnabled ? '🔊 Ses Açık' : '🔇 Sessiz';
+      btn.style.color = phoneAudioEnabled ? 'var(--amber)' : 'var(--muted)';
+      if (!phoneAudioEnabled) {
+        const p = document.getElementById('vorionAudioPlayer');
+        p.pause();
+        if (window.speechSynthesis) window.speechSynthesis.cancel();
+      }
+    }
+
+    function unlockPhoneAudio() {
+      try {
+        const p = document.getElementById('vorionAudioPlayer');
+        p.muted = false;
+        if (window.speechSynthesis) window.speechSynthesis.resume();
+      } catch (e) {}
+    }
+
+    function speakTextFallback(text) {
+      if (!phoneAudioEnabled || !window.speechSynthesis || !text) return;
+      try {
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(text);
+        u.lang = 'tr-TR';
+        u.rate = 1.05;
+        window.speechSynthesis.speak(u);
+      } catch (e) {}
+    }
+
+    function playRemoteAudio(audioId) {
+      if (!phoneAudioEnabled || !token) return;
+      const p = document.getElementById('vorionAudioPlayer');
+      p.src = apiUrl('/api/audio?token=' + encodeURIComponent(token) + '&id=' + audioId + '&t=' + Date.now());
+      p.play().catch(() => {});
+    }
+
+    function showLogin(msg = '') {
+      document.getElementById('loginErr').textContent = msg;
+      document.getElementById('loginOverlay').classList.remove('hidden');
+      const srvInp = document.getElementById('serverInput');
+      if (isNativeApp) {
+        srvInp.classList.remove('hidden');
+        if (serverBase) srvInp.value = serverBase;
+      }
+      const savedUser = localStorage.getItem('vorion_user') || '';
+      if (savedUser) document.getElementById('userInput').value = savedUser;
+      setTimeout(() => (isNativeApp && !serverBase ? srvInp : (savedUser ? document.getElementById('passInput') : document.getElementById('userInput'))).focus(), 100);
+    }
+
+    function hideLogin() {
+      document.getElementById('loginOverlay').classList.add('hidden');
+    }
+
+    function doLogout() {
+      token = '';
+      localStorage.removeItem('vorion_token');
+      showLogin('Oturum kapatıldı.');
+    }
+
+    async function apiFetch(url, opts = {}) {
+      const headers = Object.assign({ 'Content-Type': 'application/json' }, opts.headers || {});
+      if (token) headers['Authorization'] = 'Bearer ' + token;
+      const res = await fetch(apiUrl(url), Object.assign({}, opts, { headers }));
+      if (res.status === 401) {
+        token = '';
+        localStorage.removeItem('vorion_token');
+        showLogin('Oturum doğrulaması gerekli.');
+        throw new Error('unauthorized');
+      }
+      return res;
+    }
+
+    async function doLogin() {
+      unlockPhoneAudio();
+      if (isNativeApp) {
+        const rawSrv = document.getElementById('serverInput').value.trim().replace(/\/+$/, '');
+        if (!rawSrv || !rawSrv.startsWith('http')) {
+          document.getElementById('loginErr').textContent = 'PC\'deki VORION Ayarlar ekranındaki https:// linkini yapıştırın.';
+          return;
+        }
+        serverBase = rawSrv;
+        localStorage.setItem('vorion_server', serverBase);
+      }
+      const username = document.getElementById('userInput').value.trim();
+      const password = document.getElementById('passInput').value.trim();
+      if (!username || !password) {
+        document.getElementById('loginErr').textContent = 'Kullanıcı adı ve şifre girin.';
+        return;
+      }
+      try {
+        const res = await fetch(apiUrl('/api/auth'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username, password }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          document.getElementById('loginErr').textContent = data.error || 'Kullanıcı adı veya şifre hatalı.';
+          return;
+        }
+        token = data.token;
+        localStorage.setItem('vorion_token', token);
+        localStorage.setItem('vorion_user', data.username || username);
+        document.getElementById('passInput').value = '';
+        hideLogin();
+        pollStatus();
+      } catch (e) {
+        document.getElementById('loginErr').textContent = 'Bağlantı hatası.';
+      }
+    }
+
+    document.getElementById('loginBtn').addEventListener('click', doLogin);
+    document.getElementById('passInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') doLogin(); });
+
+    function appendMsg(text) {
+      const box = document.getElementById('chatBox');
+      const div = document.createElement('div');
+      const tl = text.toLowerCase();
+      let cls = 'sys';
+      if (tl.startsWith('siz:') || tl.startsWith('mobil:')) cls = 'you';
+      else if (tl.startsWith('vorion:')) cls = 'ai';
+      else if (tl.startsWith('err:')) cls = 'err';
+      div.className = 'msg ' + cls;
+      div.textContent = text;
+      box.appendChild(div);
+      while (box.children.length > 50) box.removeChild(box.firstChild);
+      const main = document.getElementById('mainScroll');
+      main.scrollTop = main.scrollHeight;
+    }
+
+    async function sendCommand(text) {
+      unlockPhoneAudio();
+      const clean = (text || '').trim();
+      if (!clean) return;
+      try {
+        const res = await apiFetch('/api/command', {
+          method: 'POST',
+          body: JSON.stringify({ text: clean }),
+        });
+        const data = await res.json();
+        if (data.reply && !data.reply.includes('iletildi')) {
+          appendMsg('VORION: ' + data.reply);
+          speakTextFallback(data.reply);
+        }
+      } catch (e) {}
+    }
+
+    async function quickAction(action) {
+      unlockPhoneAudio();
+      try {
+        const res = await apiFetch('/api/quick_action', {
+          method: 'POST',
+          body: JSON.stringify({ action }),
+        });
+        const data = await res.json();
+        if (data.message) {
+          appendMsg('SYS: ' + data.message);
+          speakTextFallback(data.message);
+        }
+      } catch (e) {}
+    }
+
+    document.getElementById('cmdForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const inp = document.getElementById('cmdInput');
+      const txt = inp.value.trim();
+      if (!txt) return;
+      inp.value = '';
+      sendCommand(txt);
+    });
+
+    // Voice recognition (Web Speech API - Turkish)
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const voiceBtn = document.getElementById('voiceBtn');
+    const voiceHint = document.getElementById('voiceHint');
+    let rec = null;
+
+    if (SpeechRecognition) {
+      rec = new SpeechRecognition();
+      rec.lang = 'tr-TR';
+      rec.interimResults = false;
+      rec.maxAlternatives = 1;
+      rec.onstart = () => {
+        voiceBtn.classList.add('listening');
+        voiceHint.textContent = 'Dinliyorum... Konuşabilirsin';
+      };
+      rec.onend = () => {
+        voiceBtn.classList.remove('listening');
+        voiceHint.textContent = 'Konuşmak için çekirdeğe dokun';
+      };
+      rec.onresult = (ev) => {
+        const transcript = ev.results[0][0].transcript;
+        voiceHint.textContent = 'Gönderildi: "' + transcript + '"';
+        sendCommand(transcript);
+      };
+      rec.onerror = () => {
+        voiceBtn.classList.remove('listening');
+        voiceHint.textContent = 'Ses alınamadı, tekrar dokun veya aşağıdan yaz';
+      };
+      voiceBtn.addEventListener('click', () => {
+        try { rec.start(); } catch (e) {}
+      });
+    } else {
+      voiceBtn.addEventListener('click', () => {
+        voiceHint.textContent = 'Bu tarayıcı sesli girişi desteklemiyor, aşağıdan yazabilirsin.';
+        document.getElementById('cmdInput').focus();
+      });
+    }
+
+    // Live AnyDesk-Style Continuous Stream + Touch & Keyboard Control
+    let clickMode = 'click';
+    let highQuality = false;
+
+    function setClickMode(mode) {
+      clickMode = mode;
+      document.getElementById('mClick').classList.toggle('active', mode === 'click');
+      document.getElementById('mDbl').classList.toggle('active', mode === 'dblclick');
+      document.getElementById('mRight').classList.toggle('active', mode === 'rightclick');
+    }
+
+    function startLiveStream() {
+      const img = document.getElementById('screenImg');
+      const fps = highQuality ? 3 : 5;
+      const q = highQuality ? 72 : 48;
+      const w = highQuality ? 1280 : 960;
+      img.src = apiUrl('/api/stream?token=' + encodeURIComponent(token) + '&fps=' + fps + '&q=' + q + '&w=' + w + '&t=' + Date.now());
+    }
+
+    function toggleStreamQuality() {
+      highQuality = !highQuality;
+      document.getElementById('qualBtn').textContent = highQuality ? 'Net HD' : 'Akıcı';
+      startLiveStream();
+    }
+
+    function openScreenshot() {
+      document.getElementById('screenOverlay').classList.remove('hidden');
+      startLiveStream();
+    }
+
+    function closeScreenshot() {
+      document.getElementById('screenOverlay').classList.add('hidden');
+      document.getElementById('screenImg').src = '';
+    }
+
+    async function sendInput(payload) {
+      try {
+        await apiFetch('/api/input', { method: 'POST', body: JSON.stringify(payload) });
+      } catch (e) {}
+    }
+
+    function sendKey(key) { sendInput({ type: 'key', key }); }
+    function sendScroll(dy) { sendInput({ type: 'scroll', dy }); }
+
+    document.getElementById('screenImg').addEventListener('click', (ev) => {
+      const img = ev.currentTarget;
+      const rect = img.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const nx = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
+      const ny = Math.max(0, Math.min(1, (ev.clientY - rect.top) / rect.height));
+
+      // Visual tap ripple feedback
+      const stage = document.getElementById('screenStage');
+      const sRect = stage.getBoundingClientRect();
+      const rip = document.createElement('div');
+      rip.className = 'tap-ripple';
+      rip.style.left = (ev.clientX - sRect.left) + 'px';
+      rip.style.top = (ev.clientY - sRect.top) + 'px';
+      stage.appendChild(rip);
+      setTimeout(() => rip.remove(), 480);
+
+      sendInput({ type: clickMode, x: nx, y: ny });
+    });
+
+    document.getElementById('pcTypeForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const inp = document.getElementById('pcTypeInput');
+      const txt = inp.value;
+      if (!txt) return;
+      inp.value = '';
+      sendInput({ type: 'text', text: txt, enter: true });
+    });
+
+    async function pollStatus() {
+      if (!token) return;
+      try {
+        const res = await apiFetch('/api/status?since=' + lastLogId);
+        const data = await res.json();
+        document.getElementById('connDot').style.background = '#22C55E';
+        document.getElementById('connText').textContent = data.state || 'Bağlı';
+        document.getElementById('sCpu').textContent = Math.round(data.cpu || 0) + '%';
+        document.getElementById('sRam').textContent = Math.round(data.ram || 0) + '%';
+        document.getElementById('sDisk').textContent = Math.round(data.disk || 0) + '%';
+        document.getElementById('sBatt').textContent = Math.round(data.battery || 100) + '%';
+        document.getElementById('activeWin').textContent = 'PC Aktif Pencere: ' + (data.active_window || 'Masaüstü');
+        if (typeof data.latest_audio_id === 'number') {
+          if (lastAudioId === -1) {
+            lastAudioId = data.latest_audio_id;
+          } else if (data.latest_audio_id > lastAudioId) {
+            lastAudioId = data.latest_audio_id;
+            playRemoteAudio(lastAudioId);
+          }
+        }
+        if (Array.isArray(data.logs)) {
+          for (const item of data.logs) {
+            if (item.id > lastLogId) {
+              lastLogId = item.id;
+              appendMsg(item.text);
+            }
+          }
+        }
+      } catch (e) {
+        if (e.message !== 'unauthorized') {
+          document.getElementById('connDot').style.background = '#EF4444';
+          document.getElementById('connText').textContent = 'Yeniden bağlanıyor...';
+        }
+      }
+    }
+
+    if (!token) showLogin();
+    else pollStatus();
+    setInterval(pollStatus, 2500);
+  </script>
+</body>
+</html>

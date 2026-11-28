@@ -1,46 +1,55 @@
 """
-VORION AI — Minimalist HUD UI (Windows)
-Dairesel Saat & CPU Göstergeleri · Zamanlayıcı & Kronometre · Hızlı Notlar ·
-Hava & Sistem Telemetrisi · Vorion Turuncu/Altın Neural Core
+V.O.R.I.O.N — Modern 4-Tab Obsidian/Amber HUD UI (Windows)
+Ana Ekran (3 Sütunlu HUD + Harmonik Neural Core) · Hafıza & Şifreli Kasa ·
+Araçlar Kataloğu · Ayarlar & Debug Günlüğü
 """
 
 from __future__ import annotations
 
+import io
 import json
-import os
-import time
 import math
-import random
-import threading
+import os
 import platform
+import random
 import subprocess as _sp
+import threading
+import time
 import tkinter as tk
+import webbrowser
 from collections import deque
 from pathlib import Path
+
 import psutil
-
 from PIL import Image, ImageTk
-from app_config import has_gemini_api_key, load_app_config, save_app_config, get_app_config_value
-from actions.weather import get_weather_summary
-from paths import resource_dir, data_path
 
-BASE_DIR    = resource_dir()
-EMBLEM_PATH = BASE_DIR / "Icon" / "vorion.ico"
-NOTES_PATH  = data_path("memory", "quick_notes.json")
+from actions.weather import get_weather_summary
+from app_config import get_app_config_value, has_gemini_api_key, load_app_config, save_app_config
+from memory.memory_manager import delete_memory, load_memory, update_memory
+from memory.secret_memory import delete_secret, get_secret, list_secret_keys, save_secret
+from paths import data_path, resource_dir
+
+BASE_DIR       = resource_dir()
+EMBLEM_PATH    = BASE_DIR / "Icon" / "vorion.ico"
+NOTES_PATH     = data_path("memory", "quick_notes.json")
+REMINDERS_PATH = data_path("memory", "ui_reminders.json")
 
 SYSTEM_NAME = "V.O.R.I.O.N"
 MODEL_BADGE = "VORION NEURAL CORE"
 
-# ── Vorion Minimalist Dark HUD Paleti ────────────────────────────────────────
+# ── Vorion Obsidian & Amber Paleti ───────────────────────────────────────────
 C_BG      = "#050608"
 C_PANEL   = "#0A0C10"
 C_CARD    = "#0D1016"
-C_PRI     = "#F5A11C"   # Vorion Turuncu-Altın
+C_BORDER  = "#1D212B"
+C_DIVIDER = "#141821"
+C_HOVER   = "#171B24"
+C_PRI     = "#F5A11C"   # Vorion Amber
 C_GOLD    = "#FFC857"
 C_ORG     = "#FF7A00"
 C_MID     = "#525866"
 C_DIM     = "#1D212B"
-C_DIMMER  = "#12151C"
+C_DIMMER  = "#141821"
 C_TEXT    = "#F3F4F6"
 C_SUBTEXT = "#8B93A5"
 C_GREEN   = "#22C55E"
@@ -52,8 +61,8 @@ ORB_COLORS = {
     "LISTENING":    (245, 161, 28),
     "SPEAKING":     (34, 197, 94),
     "THINKING":     (168, 85, 247),
-    "MUTED":        (220, 38, 38),
-    "PAUSED":       (90, 96, 110),
+    "MUTED":        (239, 68, 68),
+    "PAUSED":       (100, 110, 128),
     "ERROR":        (239, 68, 68),
     "INITIALISING": (255, 200, 87),
 }
@@ -62,27 +71,90 @@ STATE_HEX_COLORS = {
     "LISTENING":    C_PRI,
     "SPEAKING":     C_GREEN,
     "THINKING":     C_PURPLE,
+    "MUTED":        C_RED,
+    "PAUSED":       C_SUBTEXT,
     "INITIALISING": C_GOLD,
     "ERROR":        C_RED,
 }
 
 STATE_TR = {
-    "LISTENING":    "DİNLİYOR",
-    "SPEAKING":     "KONUŞUYOR",
-    "THINKING":     "DÜŞÜNÜYOR",
-    "INITIALISING": "BAĞLANIYOR",
-    "PAUSED":       "DURAKLATILDI",
-    "ERROR":        "HATA",
+    "LISTENING":    "Dinliyor",
+    "SPEAKING":     "Konuşuyor",
+    "THINKING":     "Düşünüyor",
+    "MUTED":        "Mikrofon Kapalı",
+    "INITIALISING": "Bağlanıyor",
+    "PAUSED":       "Duraklatıldı",
+    "ERROR":        "Bağlantı Hatası",
 }
 
-W_TARGET  = 1540
-H_TARGET  = 920
-LEFT_W_T  = 310
-RIGHT_W_T = 330
-HDR_H     = 52
-FOOTER_H  = 58
+STATE_DESC = {
+    "LISTENING":    "Sesli komut veya yazılı giriş bekleniyor.",
+    "SPEAKING":     "Gemini Live sesli yanıtı aktarılıyor.",
+    "THINKING":     "İstek ve araç çağrısı işleniyor...",
+    "MUTED":        "Mikrofon susturuldu (F4 ile açabilirsin).",
+    "INITIALISING": "V.O.R.I.O.N çekirdeği hazırlanıyor...",
+    "PAUSED":       "Oturum duraklatıldı. Devam etmek için çekirdeğe tıkla.",
+    "ERROR":        "Bir hata oluştu. Ayarlar > Debug günlüğünü kontrol et.",
+}
 
+TR_DAYS = ("Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar")
+TR_MONTHS = (
+    "", "Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran",
+    "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık",
+)
+
+WEATHER_CITIES = ("İzmir", "İstanbul", "Ankara", "Antalya", "Bursa", "Eskişehir")
 VOICES = ["Charon", "Puck", "Aoede", "Kore", "Fenrir", "Leda", "Orus", "Zephyr"]
+
+QUICK_PROMPTS = [
+    ("Sistem bilgisi",     "Sistem durumumu özetle: CPU, RAM, disk ve pil."),
+    ("5 dk zamanlayıcı",   "__timer_300__"),
+    ("Hava durumu",        "Şu an hava durumu nasıl?"),
+    ("Ekranı analiz et",   "Ekranımı analiz et, şu an ekranda ne görüyorsun?"),
+    ("Hafızamda ne var?",  "Hakkımda hafızanda neler kayıtlı özetle."),
+]
+
+VORION_TOOLS = [
+    ("Ekran Analizi", "Görüş & Medya", "analyze_screen",
+     "Aktif ekran görüntüsünü yakalar ve Gemini Vision ile detaylı analiz eder.",
+     "Ekranımı analiz et, şu an ekranda ne görüyorsun?"),
+    ("Canlı Kamera", "Görüş & Medya", "toggle_webcam",
+     "Webcam canlı akışını başlatır veya durdurur; kameradaki nesneleri tanır.",
+     "__toggle_cam__"),
+    ("Medya Oynatıcı", "Görüş & Medya", "play_media",
+     "YouTube veya Spotify üzerinden müzik ve video arayıp oynatır.",
+     "YouTube'da odaklanmak için güzel bir müzik aç."),
+    ("YouTube Kanal Raporu", "Görüş & Medya", "get_youtube_channel_report",
+     "Kayıtlı YouTube kanalının abone, izlenme ve son video istatistiklerini getirir.",
+     "YouTube kanal istatistiklerimi özetle."),
+    ("Sistem Telemetri", "Sistem", "sys_info",
+     "CPU, RAM, disk doluluğu, pil seviyesi ve sistem çalışma bilgisini raporlar.",
+     "Sistem durumumu özetle: CPU, RAM, disk ve pil."),
+    ("Uygulama Başlatıcı", "Sistem", "open_app",
+     "Windows üzerinde yüklü uygulamaları sesli veya yazılı komutla açar.",
+     "Hesap makinesini aç."),
+    ("Hava Durumu", "Üretkenlik", "get_weather",
+     "Seçili şehir veya istenen konum için anlık sıcaklık, nem ve rüzgar bilgisini getirir.",
+     "Şu an hava durumu nasıl?"),
+    ("Google Takvim", "Üretkenlik", "add_calendar_event",
+     "Tarayıcıda Google Takvim'i açar ve etkinlik oluşturma ekranını hazırlar.",
+     "Google Takvimimi aç."),
+    ("Hatırlatıcılar", "Üretkenlik", "add_reminder",
+     "Microsoft To-Do veya yerel hatırlatıcı akışını yönetir.",
+     "Hatırlatıcılarımı aç."),
+    ("Kalıcı Hafıza", "Üretkenlik", "update_memory",
+     "Tercihlerini, projelerini ve kişisel bilgilerini oturumlar arası hatırlar.",
+     "Hakkımda hafızanda neler kayıtlı özetle."),
+    ("Şifreli Gizli Kasa", "Üretkenlik", "list_secret_memory_keys",
+     "PBKDF2 + Fernet AES ile parola korumalı kişisel kasa başlıklarını listeler.",
+     "Gizli hafızamda hangi başlıklar kayıtlı?"),
+    ("WhatsApp Otomasyonu", "İletişim", "send_whatsapp_message",
+     "Kayıtlı kişilere veya telefon numaralarına hızlı WhatsApp mesajı hazırlar.",
+     "__prefill_wa__"),
+]
+
+W_TARGET = 1500
+H_TARGET = 900
 
 FONT_BODY_FAMILY    = "Grift"
 FONT_DISPLAY_FAMILY = "Grift Extra Bold"
@@ -342,7 +414,6 @@ class VorionUI:
         self.root = tk.Tk()
         self.root.withdraw()
         self.root.title("V.O.R.I.O.N")
-        self.root.resizable(False, False)
         try:
             self.root.iconbitmap(str(EMBLEM_PATH))
         except Exception:
@@ -352,124 +423,108 @@ class VorionUI:
         sh = self.root.winfo_screenheight()
         self.W = min(sw - 48, W_TARGET)
         self.H = min(sh - 84, H_TARGET)
-        _geo = f"{self.W}x{self.H}+{(sw-self.W)//2}+{(sh-self.H)//2}"
-        self.root.geometry(_geo)
-        self.root.configure(bg=C_BG)
-
-        self._window_geometry = _geo
+        self._window_geometry = f"{self.W}x{self.H}+{(sw - self.W) // 2}+{(sh - self.H) // 2}"
         self._normal_size = (self.W, self.H)
+        self.root.geometry(self._window_geometry)
+        self.root.minsize(1160, 700)
+        self.root.configure(bg=C_BG)
         self._fullscreen = False
-        self._resize_job = None
 
-        self._set_layout_metrics(self.W, self.H)
-
-        # ── State ────────────────────────────────────────────────────────────
-        self.speaking        = False
-        self.user_speaking   = False
-        self.muted           = False
-        self.paused          = False
-        self.scale           = 1.0
-        self.target_scale    = 1.0
-        self.halo_a          = 70.0
-        self.target_halo     = 70.0
-        self.last_t          = time.time()
-        self.tick            = 0
-        self.rings_spin      = [0.0, 75.0, 160.0]
-        self.pulse_r         = []
-        self.status_blink    = True
-        self._vorion_state   = "INITIALISING"
+        # ── Core State ───────────────────────────────────────────────────────
+        self._active_nav = "hud"  # hud | memory | tools | settings
+        self.speaking = False
+        self.user_speaking = False
+        self.muted = False
+        self.paused = False
+        self._vorion_state = "INITIALISING"
         self._user_speaking_until = 0.0
-
-        # ── Zamanlayıcı & Kronometre ─────────────────────────────────────────
-        self._timer_mode      = "idle"   # idle | countdown | stopwatch
-        self._timer_end       = 0.0
-        self._timer_total     = 0.0
-        self._stopwatch_start = 0.0
-
-        # ── Hızlı Notlar ─────────────────────────────────────────────────────
-        self._quick_notes: list[str] = self._load_quick_notes()
-
-        # ── Webcam ───────────────────────────────────────────────────────────
-        self._webcam_active        = False
-        self._webcam_photo         = None
-        self._cam_label: "tk.Label | None" = None
-        self._cam_orb_shift        = 0.0
-        self._cam_orb_shift_target = 0.0
-        self._cam_orb_face         = 0.0
-        self._cam_orb_face_target  = 0.0
-
-        self._weather_card = {
-            "city": str(get_app_config_value("weather_location", "Izmir") or "Izmir"),
-            "primary": "--",
-            "details": ["Hava durumu yükleniyor..."],
-        }
+        self._started_at = time.time()
+        self._error_hold_until = 0.0
         self._panel_focus = ""
         self._panel_focus_until = 0.0
         self._brief_refresh_busy = False
-        self._started_at = time.time()
-        self._error_hold_until = 0.0
-        self._settings_open = False
-        self._settings_tab = "settings"
-        self._debug_entries = deque(maxlen=160)
+        self._msg_count = 0
 
-        self.setup_frame = None
-        self.api_entry = None
-        self.weather_entry = None
+        # ── Orb Animation State ──────────────────────────────────────────────
+        self.tick = 0
+        self._orb_phase = 0.0
+        self._orb_outer = 0.0
+        self._orb_mid = math.pi * 0.7
+        self._orb_inner = math.pi * 1.4
+        self._orb_rgb_cur = [255.0, 200.0, 87.0]
 
+        # ── Timer & Stopwatch ────────────────────────────────────────────────
+        self._timer_mode = "idle"
+        self._timer_end = 0.0
+        self._timer_total = 300.0
+        self._stopwatch_start = 0.0
+
+        # ── Notes & Reminders ────────────────────────────────────────────────
+        self._quick_notes: list[dict] = self._load_quick_notes()
+        self._reminders: list[dict] = self._load_reminders()
+        self._schedule_tab = "events"
+
+        # ── Webcam ───────────────────────────────────────────────────────────
+        self._webcam_active = False
+        self._webcam_photo = None
+
+        # ── Weather & Stats ──────────────────────────────────────────────────
+        city_cfg = str(get_app_config_value("weather_location", "İzmir") or "İzmir")
+        self._weather_card = {
+            "city": city_cfg,
+            "primary": "--",
+            "condition": "Yükleniyor...",
+            "details": ["Anlık hava verisi alınıyor..."],
+        }
+        self._stats = {
+            "cpu": 0.0, "ram": 0.0, "disk": 0.0,
+            "battery": 100.0, "charging": False,
+            "net_up": 0.0, "net_down": 0.0,
+        }
+        self._last_net = psutil.net_io_counters()
+        self._last_net_t = time.time()
+
+        # ── Callbacks (main.py contract) ─────────────────────────────────────
         self.on_text_command = None
         self.on_pause_toggle = None
         self.on_stop_command = None
         self.on_voice_change = None
         self.on_effects_state_change = None
         self.on_webcam_toggle = None
+        self.on_log_mirror = None
+        self.on_remote_toggle = None
+        self.on_remote_save_account = None
+        self._remote_running = False
+        self._remote_public_url = ""
 
         self._current_voice = self._load_voice()
+        self._sfx_on = True
+        self._effects_active = None
         self.sound = SoundManager()
 
-        self._stats      = {'cpu': 0.0, 'ram': 0.0, 'disk': 0.0,
-                            'battery': 100.0, 'net_up': 0.0, 'net_down': 0.0}
-        self._last_net   = psutil.net_io_counters()
-        self._last_net_t = time.time()
-
+        self._debug_entries = deque(maxlen=160)
         self.typing_queue = deque()
-        self.is_typing    = False
+        self.is_typing = False
 
-        # ── Canvas ───────────────────────────────────────────────────────────
-        self.bg = tk.Canvas(self.root, width=self.W, height=self.H,
-                            bg=C_BG, highlightthickness=0)
-        self.bg.place(x=0, y=0)
+        self.setup_frame = None
+        self._setup_overlay = None
+        self.api_entry = None
+        self.weather_entry = None
 
-        # ── Sağ Alt Sohbet Akışı ─────────────────────────────────────────────
-        self.log_frame = tk.Frame(self.root, bg="#090B10",
-                                  highlightbackground=C_DIM,
-                                  highlightthickness=1)
-        self.log_text = tk.Text(
-            self.log_frame, fg=C_TEXT, bg="#090B10",
-            insertbackground=C_PRI, borderwidth=0,
-            wrap="word", font=font_body(10), padx=10, pady=8)
-        self.log_text.pack(fill="both", expand=True)
-        self.log_text.configure(state="disabled")
-        self.log_text.tag_config("you", foreground="#F9FAFB")
-        self.log_text.tag_config("ai",  foreground=C_PRI)
-        self.log_text.tag_config("sys", foreground=C_GOLD)
-        self.log_text.tag_config("err", foreground=C_RED)
+        # ── Build UI Hierarchy ───────────────────────────────────────────────
+        self._build_header()
+        self._content_host = tk.Frame(self.root, bg=C_BG)
+        self._content_host.pack(fill="both", expand=True)
 
-        self._build_top_bar_controls()
-        self._build_timer_widgets()
-        self._build_notes_widgets()
-        self._build_bottom_bar()
-        self._build_settings_panel()
-        self._build_voice_selector(self._settings_body)
-        self._build_sfx_button(self._settings_body)
-        self._build_api_button(self._settings_body)
-        self._build_fx_slider(self._settings_body)
-        self._build_autostart_button(self._settings_body)
-        self._build_shortcut_button(self._settings_body)
-        self._layout_settings_controls()
-        self._place_layout_widgets()
+        self._views: dict[str, tk.Frame] = {}
+        self._build_hud_view()
+        self._build_memory_view()
+        self._build_tools_view()
+        self._build_settings_view()
 
-        self.bg.bind("<Button-1>", self._on_canvas_click)
+        self._switch_nav("hud")
 
+        # ── Global Shortcuts ─────────────────────────────────────────────────
         self.root.bind("<F4>",        lambda e: self._toggle_mute())
         self.root.bind("<Control-m>", lambda e: self._toggle_mute())
         self.root.bind("<Escape>",    lambda e: self._esc_action())
@@ -482,139 +537,33 @@ class VorionUI:
         if not self._api_key_ready:
             self._show_setup_ui()
 
-        self.root.bind("<Configure>", self._on_configure)
-
-        self._effects_active = None
         self._sync_sound_state()
         self._kick_brief_refresh()
+        threading.Thread(target=self._update_stats, daemon=True).start()
+
         self.root.update_idletasks()
-        self._draw()
-        self.root.update()
         self._animate()
         self.root.deiconify()
-        self.root.update()
-        self._draw()
         self._fullscreen = True
         self._enter_fullscreen()
         self.root.protocol("WM_DELETE_WINDOW", self._shutdown)
 
-    # ── Layout ───────────────────────────────────────────────────────────────
-    def _on_configure(self, event):
-        if event.widget is not self.root:
-            return
-        w, h = event.width, event.height
-        if w == self.W and h == self.H:
-            return
-        if not hasattr(self, "bg"):
-            return
-        if self._resize_job:
-            self.root.after_cancel(self._resize_job)
-        self._resize_job = self.root.after(80, lambda: self._resize_surface(w, h))
+    # ── Helpers ──────────────────────────────────────────────────────────────
+    @staticmethod
+    def _ac(r: float, g: float, b: float, a: float) -> str:
+        f = max(0.0, min(1.0, a / 255.0))
+        # Blend against C_PANEL (#0A0C10 = 10, 12, 16)
+        rr = int(10 + (r - 10) * f)
+        gg = int(12 + (g - 12) * f)
+        bb = int(16 + (b - 16) * f)
+        return f"#{max(0, min(255, rr)):02x}{max(0, min(255, gg)):02x}{max(0, min(255, bb)):02x}"
 
-    def _set_layout_metrics(self, width: int, height: int):
-        self.W = int(width)
-        self.H = int(height)
-        self.LEFT_W = min(LEFT_W_T, int(self.W * 0.23))
-        self.RIGHT_W = min(RIGHT_W_T, int(self.W * 0.24))
-        center_w = self.W - self.LEFT_W - self.RIGHT_W
-        orb_area_h = self.H - HDR_H - FOOTER_H
-        self.FCX = self.LEFT_W + center_w // 2
-        self.FCY = HDR_H + orb_area_h // 2
-        self.FACE = min(int(orb_area_h * 0.56), int(center_w * 0.56), 400)
-        self.CENTER_X0 = self.LEFT_W
-        self.CENTER_X1 = self.W - self.RIGHT_W
-        self.CTRL_Y = self.H - FOOTER_H
-
-    def _force_taskbar_visibility(self):
-        if platform.system() != "Windows":
-            return
-        try:
-            import ctypes
-            GWL_EXSTYLE = -20
-            WS_EX_APPWINDOW = 0x00040000
-            WS_EX_TOOLWINDOW = 0x00000080
-            hwnd = self.root.winfo_id()
-            hwnd = ctypes.windll.user32.GetAncestor(hwnd, 2) or hwnd
-            style = ctypes.windll.user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
-            style = (style & ~WS_EX_TOOLWINDOW) | WS_EX_APPWINDOW
-            ctypes.windll.user32.SetWindowLongW(hwnd, GWL_EXSTYLE, style)
-            self.root.withdraw()
-
-            def _restore():
-                self.root.deiconify()
-                self.root.lift()
-                try:
-                    self.root.attributes("-topmost", True)
-                    self.root.after(400, lambda: self.root.attributes("-topmost", False))
-                except Exception:
-                    pass
-                self.root.focus_force()
-
-            self.root.after(10, _restore)
-        except Exception:
-            pass
-
-    def _enter_fullscreen(self):
-        sw = self.root.winfo_screenwidth()
-        sh = self.root.winfo_screenheight()
-        self.root.resizable(True, True)
-        try:
-            self.root.state("zoomed")
-        except Exception:
-            pass
-        try:
-            self.root.attributes("-fullscreen", True)
-        except Exception:
-            pass
-        self.root.geometry(f"{sw}x{sh}+0+0")
-        self._resize_surface(sw, sh)
-        self.root.after(50, self._force_taskbar_visibility)
-
-    def _toggle_fullscreen(self):
-        self._fullscreen = not self._fullscreen
-        if self._fullscreen:
-            self._enter_fullscreen()
-        else:
-            try:
-                self.root.attributes("-fullscreen", False)
-            except Exception:
-                pass
-            try:
-                self.root.state("normal")
-            except Exception:
-                pass
-            self.root.resizable(False, False)
-            self.root.geometry(self._window_geometry)
-            self._resize_surface(*self._normal_size)
-
-    def _esc_action(self):
-        if self._fullscreen:
-            self._fullscreen = False
-            try:
-                self.root.attributes("-fullscreen", False)
-            except Exception:
-                pass
-            try:
-                self.root.state("normal")
-            except Exception:
-                pass
-            self.root.resizable(False, False)
-            self.root.geometry(self._window_geometry)
-            self._resize_surface(*self._normal_size)
-        else:
-            self._shutdown()
-
-    def _resize_surface(self, width: int, height: int):
-        self._set_layout_metrics(width, height)
-        self.bg.configure(width=self.W, height=self.H)
-        self.bg.place(x=0, y=0)
-        self._place_layout_widgets()
-        if self._webcam_active:
-            cam_w, cam_h, cam_x, cam_y, shift, face = self._calc_cam_layout()
-            self._cam_orb_shift_target = float(shift)
-            self._cam_orb_face_target  = float(face)
-            if self._cam_label is not None:
-                self._cam_label.place(x=cam_x, y=cam_y, width=cam_w, height=cam_h)
+    def _effective_state(self) -> str:
+        if self.paused:
+            return "PAUSED"
+        if self.muted and self._vorion_state == "LISTENING":
+            return "MUTED"
+        return self._vorion_state
 
     def _load_voice(self) -> str:
         try:
@@ -622,13 +571,1023 @@ class VorionUI:
         except Exception:
             return "Charon"
 
-    # ── Hızlı Notlar ─────────────────────────────────────────────────────────
-    def _load_quick_notes(self) -> list[str]:
+    @staticmethod
+    def _tr_date_str() -> str:
+        lt = time.localtime()
+        return f"{TR_DAYS[lt.tm_wday]} · {lt.tm_mday} {TR_MONTHS[lt.tm_mon]}"
+
+    def _make_card(self, parent, padx=14, pady=12):
+        outer = tk.Frame(parent, bg=C_CARD, highlightbackground=C_BORDER, highlightthickness=1)
+        inner = tk.Frame(outer, bg=C_CARD)
+        inner.pack(fill="both", expand=True, padx=padx, pady=pady)
+        return outer, inner
+
+    # ── 3-Zone Top Header ────────────────────────────────────────────────────
+    def _build_header(self):
+        hdr = tk.Frame(self.root, bg=C_BG, height=56)
+        hdr.pack(fill="x", side="top")
+        hdr.pack_propagate(False)
+
+        # Bottom divider
+        tk.Frame(self.root, bg=C_BORDER, height=1).pack(fill="x", side="top")
+
+        # Zone 1: Wordmark
+        left = tk.Frame(hdr, bg=C_BG)
+        left.pack(side="left", padx=(22, 0), fill="y")
+        brand = tk.Button(
+            left, text=SYSTEM_NAME, command=lambda: self._switch_nav("hud"),
+            fg=C_TEXT, bg=C_BG, activeforeground=C_PRI, activebackground=C_BG,
+            font=font_display(14), borderwidth=0, cursor="hand2",
+        )
+        brand.pack(side="left", pady=12)
+
+        # Zone 3: Right Primary Action + Window Controls
+        right = tk.Frame(hdr, bg=C_BG)
+        right.pack(side="right", padx=(0, 18), fill="y")
+
+        self._top_close_btn = tk.Button(
+            right, text="⏻", command=self._shutdown,
+            fg=C_RED, bg="#160B0E", activeforeground="#FFFFFF", activebackground=C_RED,
+            font=font_body_bold(10), borderwidth=0, cursor="hand2",
+            highlightthickness=1, highlightbackground="#3B1A22", width=3,
+        )
+        self._top_close_btn.pack(side="right", padx=(6, 0), pady=12)
+
+        self._top_fs_btn = tk.Button(
+            right, text="⛶", command=self._toggle_fullscreen,
+            fg=C_SUBTEXT, bg=C_CARD, activeforeground=C_PRI, activebackground=C_HOVER,
+            font=font_body_bold(10), borderwidth=0, cursor="hand2",
+            highlightthickness=1, highlightbackground=C_BORDER, width=3,
+        )
+        self._top_fs_btn.pack(side="right", padx=(6, 0), pady=12)
+
+        self._top_mic_btn = tk.Button(
+            right, text="●  Mikrofon Açık", command=self._toggle_mute,
+            fg="#050608", bg=C_PRI, activeforeground="#050608", activebackground=C_GOLD,
+            font=font_body_bold(9), borderwidth=0, cursor="hand2", padx=14, pady=5,
+        )
+        self._top_mic_btn.pack(side="right", pady=12)
+
+        # Zone 2: Center 4 Navigation Links
+        center = tk.Frame(hdr, bg=C_BG)
+        center.place(relx=0.5, rely=0.5, anchor="center")
+
+        self._nav_btns: dict[str, tuple[tk.Button, tk.Frame]] = {}
+        nav_items = [
+            ("hud",      "Ana Ekran"),
+            ("memory",   "Hafıza & Kasa"),
+            ("tools",    "Araçlar"),
+            ("settings", "Ayarlar"),
+        ]
+        for nav_id, label in nav_items:
+            wrap = tk.Frame(center, bg=C_BG)
+            wrap.pack(side="left", padx=12)
+            btn = tk.Button(
+                wrap, text=label, command=lambda nid=nav_id: self._switch_nav(nid),
+                fg=C_SUBTEXT, bg=C_BG, activeforeground=C_PRI, activebackground=C_BG,
+                font=font_body_bold(10), borderwidth=0, cursor="hand2", padx=6, pady=13,
+            )
+            btn.pack(side="top")
+            bar = tk.Frame(wrap, bg=C_BG, height=2)
+            bar.pack(fill="x", side="bottom")
+            self._nav_btns[nav_id] = (btn, bar)
+
+    def _switch_nav(self, nav_id: str):
+        self._active_nav = nav_id
+        for nid, (btn, bar) in self._nav_btns.items():
+            active = (nid == nav_id)
+            btn.configure(fg=C_PRI if active else C_SUBTEXT)
+            bar.configure(bg=C_PRI if active else C_BG)
+        for vid, frame in self._views.items():
+            if vid == nav_id:
+                frame.pack(fill="both", expand=True)
+            else:
+                frame.pack_forget()
+        if nav_id == "memory":
+            self._refresh_memory_lists()
+        elif nav_id == "settings":
+            self._refresh_settings_status()
+            self._render_debug_logs()
+
+    def _refresh_top_bar_buttons(self):
+        if self.muted:
+            self._top_mic_btn.configure(
+                text="✕  Mikrofon Kapalı", fg=C_RED, bg="#1B0D10",
+                activeforeground="#FFFFFF", activebackground=C_RED,
+                highlightthickness=1, highlightbackground="#5C1D28",
+            )
+        else:
+            self._top_mic_btn.configure(
+                text="●  Mikrofon Açık", fg="#050608", bg=C_PRI,
+                activeforeground="#050608", activebackground=C_GOLD,
+                highlightthickness=0,
+            )
+        if hasattr(self, "_cam_dock_btn"):
+            if self._webcam_active:
+                self._cam_dock_btn.configure(
+                    text="📷  Kamerayı Kapat (F6)", fg=C_GREEN, bg="#0E1E14",
+                    highlightbackground="#22C55E",
+                )
+            else:
+                self._cam_dock_btn.configure(
+                    text="📷  Kamera Akışı (F6)", fg=C_TEXT, bg=C_CARD,
+                    highlightbackground=C_BORDER,
+                )
+
+    # ── VIEW 1: ANA EKRAN (3-Column HUD + Bottom Command Bar) ────────────────
+    def _build_hud_view(self):
+        root_v = tk.Frame(self._content_host, bg=C_BG)
+        self._views["hud"] = root_v
+
+        # Bottom Command Bar (packed first with side="bottom" so it never clips)
+        self._build_bottom_command_bar(root_v)
+
+        # Main 3-column grid area
+        grid = tk.Frame(root_v, bg=C_BG)
+        grid.pack(fill="both", expand=True, padx=16, pady=14)
+        grid.grid_rowconfigure(0, weight=1)
+        grid.grid_columnconfigure(0, minsize=316, weight=0)
+        grid.grid_columnconfigure(1, weight=1)
+        grid.grid_columnconfigure(2, minsize=356, weight=0)
+
+        # ── LEFT COLUMN ──────────────────────────────────────────────────────
+        left_col = tk.Frame(grid, bg=C_BG, width=316)
+        left_col.grid(row=0, column=0, sticky="nsew", padx=(0, 14))
+        left_col.grid_propagate(False)
+
+        # 1. Yerel Zaman Card
+        self._card_time, t_in = self._make_card(left_col, padx=14, pady=12)
+        self._card_time.pack(fill="x", pady=(0, 12))
+        self._clock_canvas = tk.Canvas(t_in, width=78, height=78, bg=C_CARD, highlightthickness=0)
+        self._clock_canvas.pack(side="left", padx=(0, 12))
+        t_txt = tk.Frame(t_in, bg=C_CARD)
+        t_txt.pack(side="left", fill="both", expand=True)
+        tk.Label(t_txt, text="Yerel Zaman", fg=C_PRI, bg=C_CARD, font=font_body_bold(8), anchor="w").pack(fill="x")
+        self._date_lbl = tk.Label(t_txt, text=self._tr_date_str(), fg=C_TEXT, bg=C_CARD, font=font_display(11), anchor="w")
+        self._date_lbl.pack(fill="x", pady=(3, 1))
+        self._uptime_lbl = tk.Label(t_txt, text="Oturum · 00:00:00", fg=C_SUBTEXT, bg=C_CARD, font=font_body(8), anchor="w")
+        self._uptime_lbl.pack(fill="x")
+
+        # 2. Sistem Durumu Card
+        self._card_sys, s_in = self._make_card(left_col, padx=14, pady=12)
+        self._card_sys.pack(fill="x", pady=(0, 12))
+        s_hdr = tk.Frame(s_in, bg=C_CARD)
+        s_hdr.pack(fill="x")
+        tk.Label(s_hdr, text="Sistem Durumu", fg=C_PRI, bg=C_CARD, font=font_body_bold(9)).pack(side="left")
+        tk.Button(
+            s_hdr, text="↻", command=self._manual_refresh_stats,
+            fg=C_SUBTEXT, bg=C_CARD, activeforeground=C_PRI, activebackground=C_HOVER,
+            font=font_body_bold(10), borderwidth=0, cursor="hand2", padx=4,
+        ).pack(side="right")
+
+        s_body = tk.Frame(s_in, bg=C_CARD)
+        s_body.pack(fill="x", pady=(8, 0))
+        self._cpu_canvas = tk.Canvas(s_body, width=74, height=74, bg=C_CARD, highlightthickness=0)
+        self._cpu_canvas.pack(side="left", padx=(0, 12))
+
+        bars = tk.Frame(s_body, bg=C_CARD)
+        bars.pack(side="left", fill="both", expand=True)
+        self._ram_lbl = self._build_stat_bar(bars, "RAM", C_PRI)
+        self._disk_lbl = self._build_stat_bar(bars, "Disk", C_SUBTEXT)
+
+        batt_row = tk.Frame(bars, bg=C_CARD)
+        batt_row.pack(fill="x", pady=(4, 0))
+        tk.Label(batt_row, text="Pil", fg=C_SUBTEXT, bg=C_CARD, font=font_body(8)).pack(side="left")
+        self._batt_lbl = tk.Label(batt_row, text="%100", fg=C_GREEN, bg=C_CARD, font=font_body_bold(8))
+        self._batt_lbl.pack(side="right")
+
+        net_row = tk.Frame(s_in, bg=C_CARD)
+        net_row.pack(fill="x", pady=(8, 0))
+        tk.Frame(net_row, bg=C_DIVIDER, height=1).pack(fill="x", pady=(0, 6))
+        self._net_lbl = tk.Label(net_row, text="Ağ  ↓ 0 KB/s   ↑ 0 KB/s", fg=C_SUBTEXT, bg=C_CARD, font=font_body(8), anchor="w")
+        self._net_lbl.pack(fill="x")
+
+        # 3. Zamanlayıcı Card
+        self._card_timer, tm_in = self._make_card(left_col, padx=14, pady=12)
+        self._card_timer.pack(fill="x", pady=(0, 12))
+        tm_hdr = tk.Frame(tm_in, bg=C_CARD)
+        tm_hdr.pack(fill="x")
+        tk.Label(tm_hdr, text="Zamanlayıcı", fg=C_PRI, bg=C_CARD, font=font_body_bold(9)).pack(side="left")
+        tk.Button(
+            tm_hdr, text="↺ Sıfırla", command=self._reset_timer,
+            fg=C_SUBTEXT, bg=C_CARD, activeforeground=C_RED, activebackground=C_HOVER,
+            font=font_body(8), borderwidth=0, cursor="hand2",
+        ).pack(side="right")
+
+        tm_body = tk.Frame(tm_in, bg=C_CARD)
+        tm_body.pack(fill="x", pady=(8, 0))
+        self._timer_canvas = tk.Canvas(tm_body, width=72, height=72, bg=C_CARD, highlightthickness=0)
+        self._timer_canvas.pack(side="left", padx=(0, 10))
+
+        tm_btns = tk.Frame(tm_body, bg=C_CARD)
+        tm_btns.pack(side="left", fill="both", expand=True)
+        row_p = tk.Frame(tm_btns, bg=C_CARD)
+        row_p.pack(fill="x", pady=(0, 6))
+        for idx, (lbl, secs) in enumerate((("1 dk", 60), ("5 dk", 300), ("15 dk", 900))):
+            b = tk.Button(
+                row_p, text=lbl, command=lambda s=secs: self._start_countdown(s),
+                fg=C_TEXT, bg=C_PANEL, activeforeground="#050608", activebackground=C_PRI,
+                font=font_body_bold(8), borderwidth=0, cursor="hand2",
+                highlightthickness=1, highlightbackground=C_BORDER, pady=4,
+            )
+            b.pack(side="left", fill="x", expand=True, padx=(0, 4) if idx < 2 else 0)
+        self._tbtn_sw = tk.Button(
+            tm_btns, text="Kronometre Başlat", command=self._toggle_stopwatch,
+            fg=C_SUBTEXT, bg=C_PANEL, activeforeground=C_TEXT, activebackground=C_HOVER,
+            font=font_body_bold(8), borderwidth=0, cursor="hand2",
+            highlightthickness=1, highlightbackground=C_BORDER, pady=5,
+        )
+        self._tbtn_sw.pack(fill="x")
+
+        # 4. Hızlı Notlar Card
+        self._card_notes, n_in = self._make_card(left_col, padx=14, pady=12)
+        self._card_notes.pack(fill="both", expand=True)
+        n_hdr = tk.Frame(n_in, bg=C_CARD)
+        n_hdr.pack(fill="x")
+        tk.Label(n_hdr, text="Hızlı Notlar", fg=C_PRI, bg=C_CARD, font=font_body_bold(9)).pack(side="left")
+        self._notes_count_lbl = tk.Label(n_hdr, text="0 kayıt", fg=C_SUBTEXT, bg=C_CARD, font=font_body(8))
+        self._notes_count_lbl.pack(side="right")
+
+        n_form = tk.Frame(n_in, bg=C_CARD)
+        n_form.pack(fill="x", pady=(8, 8))
+        self._note_var = tk.StringVar()
+        self._note_entry = tk.Entry(
+            n_form, textvariable=self._note_var,
+            fg=C_MID, bg=C_PANEL, insertbackground=C_PRI,
+            borderwidth=0, font=font_body(9),
+            highlightthickness=1, highlightbackground=C_BORDER, highlightcolor=C_PRI,
+        )
+        self._note_entry.pack(side="left", fill="x", expand=True, ipady=4, padx=(0, 6))
+        self._note_entry.insert(0, "Not ekle...")
+        self._note_entry.bind("<FocusIn>", self._on_note_focus_in)
+        self._note_entry.bind("<FocusOut>", self._on_note_focus_out)
+        self._note_entry.bind("<Return>", self._on_note_submit)
+        tk.Button(
+            n_form, text="+", command=self._on_note_submit,
+            fg=C_PRI, bg=C_PANEL, activeforeground="#050608", activebackground=C_PRI,
+            font=font_body_bold(10), borderwidth=0, cursor="hand2",
+            highlightthickness=1, highlightbackground=C_BORDER, width=3,
+        ).pack(side="right", ipady=1)
+
+        self._notes_list_frame = tk.Frame(n_in, bg=C_CARD)
+        self._notes_list_frame.pack(fill="both", expand=True)
+        self._render_quick_notes()
+
+        # ── CENTER STAGE ─────────────────────────────────────────────────────
+        center_card = tk.Frame(grid, bg=C_PANEL, highlightbackground=C_BORDER, highlightthickness=1)
+        center_card.grid(row=0, column=1, sticky="nsew")
+
+        # Optional Webcam Preview Container (hidden by default)
+        self._cam_container = tk.Frame(center_card, bg=C_BG, highlightbackground=C_BORDER, highlightthickness=1)
+        cam_hdr = tk.Frame(self._cam_container, bg=C_BG)
+        cam_hdr.pack(fill="x", padx=10, pady=(6, 4))
+        tk.Label(cam_hdr, text="Kamera Canlı Akışı · F6", fg=C_PRI, bg=C_BG, font=font_body_bold(8)).pack(side="left")
+        tk.Button(
+            cam_hdr, text="✕ Kapat", command=self._toggle_webcam_ui,
+            fg=C_SUBTEXT, bg=C_BG, activeforeground=C_RED, activebackground=C_BG,
+            font=font_body_bold(8), borderwidth=0, cursor="hand2",
+        ).pack(side="right")
+        self._cam_label = tk.Label(self._cam_container, bg="#080A0F")
+        self._cam_label.pack(fill="both", expand=True, padx=6, pady=(0, 6))
+
+        # Action Dock + Quick Prompts (bottom of center card)
+        dock_wrap = tk.Frame(center_card, bg=C_PANEL)
+        dock_wrap.pack(side="bottom", fill="x", padx=18, pady=(0, 14))
+        tk.Frame(dock_wrap, bg=C_DIVIDER, height=1).pack(fill="x", pady=(0, 12))
+
+        dock_btns = tk.Frame(dock_wrap, bg=C_PANEL)
+        dock_btns.pack()
+        dock_style = dict(
+            fg=C_TEXT, bg=C_CARD, activeforeground=C_PRI, activebackground=C_HOVER,
+            font=font_body_bold(9), borderwidth=0, cursor="hand2",
+            highlightthickness=1, highlightbackground=C_BORDER, padx=12, pady=6,
+        )
+        self._pause_btn = tk.Button(dock_btns, text="⏸  Duraklat (F5)", command=self._toggle_pause, **dock_style)
+        self._pause_btn.pack(side="left", padx=4)
+
+        self._cam_dock_btn = tk.Button(dock_btns, text="📷  Kamera Akışı (F6)", command=self._toggle_webcam_ui, **dock_style)
+        self._cam_dock_btn.pack(side="left", padx=4)
+
+        self._screen_dock_btn = tk.Button(
+            dock_btns, text="🖥  Ekranı Analiz Et",
+            command=lambda: self._send_quick_command("Ekranımı analiz et, şu an ekranda ne görüyorsun?"),
+            **dock_style,
+        )
+        self._screen_dock_btn.pack(side="left", padx=4)
+
+        self._stop_dock_btn = tk.Button(
+            dock_btns, text="⏹  Sesi Kes", command=self._stop_speaking_click,
+            fg=C_GOLD, bg="#18140C", activeforeground="#050608", activebackground=C_GOLD,
+            font=font_body_bold(9), borderwidth=0, cursor="hand2",
+            highlightthickness=1, highlightbackground="#3A2D14", padx=12, pady=6,
+        )
+        self._stop_dock_btn.pack(side="left", padx=4)
+
+        # Quick Turkish Prompt Links
+        prompts_row = tk.Frame(dock_wrap, bg=C_PANEL)
+        prompts_row.pack(pady=(10, 0))
+        for idx, (label, payload) in enumerate(QUICK_PROMPTS):
+            tk.Button(
+                prompts_row, text=label,
+                command=lambda p=payload: self._handle_quick_prompt(p),
+                fg=C_SUBTEXT, bg=C_PANEL, activeforeground=C_PRI, activebackground=C_PANEL,
+                font=font_body(8), borderwidth=0, cursor="hand2", padx=6, pady=2,
+            ).pack(side="left")
+            if idx < len(QUICK_PROMPTS) - 1:
+                tk.Label(prompts_row, text="·", fg=C_MID, bg=C_PANEL, font=font_body(8)).pack(side="left")
+
+        # Center Orb & State Readout
+        orb_stage = tk.Frame(center_card, bg=C_PANEL)
+        orb_stage.pack(fill="both", expand=True)
+        orb_inner = tk.Frame(orb_stage, bg=C_PANEL)
+        orb_inner.place(relx=0.5, rely=0.5, anchor="center")
+
+        self._orb_canvas = tk.Canvas(orb_inner, width=296, height=296, bg=C_PANEL, highlightthickness=0, cursor="hand2")
+        self._orb_canvas.pack()
+        self._orb_canvas.bind("<Button-1>", lambda _e: self._toggle_pause())
+
+        state_row = tk.Frame(orb_inner, bg=C_PANEL)
+        state_row.pack(pady=(10, 0))
+        self._state_main_lbl = tk.Label(state_row, text="Bağlanıyor", fg=C_GOLD, bg=C_PANEL, font=font_display(13))
+        self._state_main_lbl.pack(side="left")
+        tk.Label(state_row, text="  ·  ", fg=C_MID, bg=C_PANEL, font=font_body(9)).pack(side="left")
+        self._voice_badge_lbl = tk.Label(state_row, text=f"Ses: {self._current_voice}", fg=C_SUBTEXT, bg=C_PANEL, font=font_body(9))
+        self._voice_badge_lbl.pack(side="left")
+
+        self._state_desc_lbl = tk.Label(
+            orb_inner, text=STATE_DESC["INITIALISING"],
+            fg=C_SUBTEXT, bg=C_PANEL, font=font_body(9),
+        )
+        self._state_desc_lbl.pack(pady=(4, 0))
+
+        # ── RIGHT COLUMN ─────────────────────────────────────────────────────
+        right_col = tk.Frame(grid, bg=C_BG, width=356)
+        right_col.grid(row=0, column=2, sticky="nsew", padx=(14, 0))
+        right_col.grid_propagate(False)
+
+        # 1. Weather Card
+        self._card_weather, w_in = self._make_card(right_col, padx=14, pady=12)
+        self._card_weather.pack(fill="x", pady=(0, 12))
+        w_top = tk.Frame(w_in, bg=C_CARD)
+        w_top.pack(fill="x")
+        self._w_temp_lbl = tk.Label(w_top, text="--°", fg=C_TEXT, bg=C_CARD, font=font_display(22))
+        self._w_temp_lbl.pack(side="left", padx=(0, 10))
+        w_mid = tk.Frame(w_top, bg=C_CARD)
+        w_mid.pack(side="left", fill="x", expand=True)
+        self._w_city_lbl = tk.Label(w_mid, text=self._weather_card["city"], fg=C_PRI, bg=C_CARD, font=font_display(11), anchor="w")
+        self._w_city_lbl.pack(fill="x")
+        self._w_cond_lbl = tk.Label(w_mid, text=self._weather_card["condition"], fg=C_SUBTEXT, bg=C_CARD, font=font_body(8), anchor="w")
+        self._w_cond_lbl.pack(fill="x")
+
+        w_ctrl = tk.Frame(w_top, bg=C_CARD)
+        w_ctrl.pack(side="right")
+        self._city_var = tk.StringVar(value=self._weather_card["city"] if self._weather_card["city"] in WEATHER_CITIES else WEATHER_CITIES[0])
+        city_menu = tk.OptionMenu(w_ctrl, self._city_var, *WEATHER_CITIES, command=self._on_city_change)
+        city_menu.config(
+            fg=C_SUBTEXT, bg=C_PANEL, activeforeground=C_PRI, activebackground=C_HOVER,
+            font=font_body(8), borderwidth=0, highlightthickness=1, highlightbackground=C_BORDER, width=8,
+        )
+        city_menu["menu"].config(fg=C_TEXT, bg=C_PANEL, font=font_body(8), activeforeground="#050608", activebackground=C_PRI)
+        city_menu.pack(side="left", padx=(0, 4))
+        tk.Button(
+            w_ctrl, text="↻", command=self._refresh_weather_click,
+            fg=C_SUBTEXT, bg=C_CARD, activeforeground=C_PRI, activebackground=C_HOVER,
+            font=font_body_bold(10), borderwidth=0, cursor="hand2",
+        ).pack(side="left")
+
+        tk.Frame(w_in, bg=C_DIVIDER, height=1).pack(fill="x", pady=(8, 6))
+        self._w_details_lbl = tk.Label(w_in, text="Hava verisi güncelleniyor...", fg=C_SUBTEXT, bg=C_CARD, font=font_body(8), anchor="w")
+        self._w_details_lbl.pack(fill="x")
+
+        # 2. Takvim & Anımsatıcılar Card
+        self._card_sched, sc_in = self._make_card(right_col, padx=14, pady=12)
+        self._card_sched.pack(fill="x", pady=(0, 12))
+        sc_tabs = tk.Frame(sc_in, bg=C_PANEL, padx=2, pady=2)
+        sc_tabs.pack(anchor="w")
+        self._tab_ev_btn = tk.Button(
+            sc_tabs, text="Takvim", command=lambda: self._set_schedule_tab("events"),
+            fg=C_PRI, bg=C_HOVER, font=font_body_bold(8), borderwidth=0, cursor="hand2", padx=10, pady=3,
+        )
+        self._tab_ev_btn.pack(side="left")
+        self._tab_rem_btn = tk.Button(
+            sc_tabs, text="Anımsatıcılar", command=lambda: self._set_schedule_tab("reminders"),
+            fg=C_SUBTEXT, bg=C_PANEL, font=font_body_bold(8), borderwidth=0, cursor="hand2", padx=10, pady=3,
+        )
+        self._tab_rem_btn.pack(side="left", padx=(2, 0))
+
+        self._sched_body = tk.Frame(sc_in, bg=C_CARD)
+        self._sched_body.pack(fill="x", pady=(10, 0))
+        self._render_schedule_body()
+
+        # 3. Sohbet Akışı Card
+        self._card_chat, ch_in = self._make_card(right_col, padx=14, pady=12)
+        self._card_chat.pack(fill="both", expand=True)
+        ch_hdr = tk.Frame(ch_in, bg=C_CARD)
+        ch_hdr.pack(fill="x", pady=(0, 8))
+        tk.Label(ch_hdr, text="Sohbet Akışı", fg=C_PRI, bg=C_CARD, font=font_body_bold(9)).pack(side="left")
+        tk.Button(
+            ch_hdr, text="Temizle", command=self._clear_chat_log,
+            fg=C_SUBTEXT, bg=C_CARD, activeforeground=C_RED, activebackground=C_HOVER,
+            font=font_body(8), borderwidth=0, cursor="hand2", padx=4,
+        ).pack(side="right")
+        self._chat_count_lbl = tk.Label(ch_hdr, text="0 ileti", fg=C_MID, bg=C_CARD, font=font_body(8))
+        self._chat_count_lbl.pack(side="right", padx=(0, 8))
+        tk.Frame(ch_in, bg=C_DIVIDER, height=1).pack(fill="x", pady=(0, 6))
+
+        log_wrap = tk.Frame(ch_in, bg=C_CARD)
+        log_wrap.pack(fill="both", expand=True)
+        self._log_scroll = tk.Scrollbar(
+            log_wrap, orient="vertical", bg=C_HOVER, troughcolor=C_CARD,
+            activebackground=C_PRI, highlightthickness=0, borderwidth=0, width=7,
+        )
+        self.log_text = tk.Text(
+            log_wrap, fg=C_TEXT, bg=C_CARD, insertbackground=C_PRI,
+            borderwidth=0, wrap="word", font=font_body(9), padx=4, pady=4,
+            yscrollcommand=self._log_scroll.set,
+        )
+        self._log_scroll.configure(command=self.log_text.yview)
+        self._log_scroll.pack(side="right", fill="y")
+        self.log_text.pack(side="left", fill="both", expand=True)
+        self.log_text.configure(state="disabled")
+        self.log_text.tag_config("ts",  foreground=C_MID, font=font_body(8))
+        self.log_text.tag_config("you", foreground="#F9FAFB")
+        self.log_text.tag_config("ai",  foreground=C_PRI)
+        self.log_text.tag_config("sys", foreground=C_GOLD)
+        self.log_text.tag_config("err", foreground=C_RED)
+
+    def _build_stat_bar(self, parent, label: str, color: str):
+        row = tk.Frame(parent, bg=C_CARD)
+        row.pack(fill="x", pady=(0, 5))
+        hdr = tk.Frame(row, bg=C_CARD)
+        hdr.pack(fill="x")
+        tk.Label(hdr, text=label, fg=C_SUBTEXT, bg=C_CARD, font=font_body(8)).pack(side="left")
+        val_lbl = tk.Label(hdr, text="%0", fg=C_TEXT, bg=C_CARD, font=font_body_bold(8))
+        val_lbl.pack(side="right")
+        bar_bg = tk.Canvas(row, height=5, bg=C_BORDER, highlightthickness=0)
+        bar_bg.pack(fill="x", pady=(2, 0))
+        return (val_lbl, bar_bg, color)
+
+    def _update_stat_bar(self, bundle, pct: float, suffix: str = ""):
+        val_lbl, canvas, base_col = bundle
+        pct = max(0.0, min(100.0, float(pct)))
+        val_lbl.configure(text=f"%{pct:.0f}{suffix}")
+        canvas.delete("all")
+        w = max(1, canvas.winfo_width())
+        col = C_RED if pct >= 85 else base_col
+        canvas.create_rectangle(0, 0, int(w * pct / 100.0), 5, fill=col, outline="")
+
+    def _build_bottom_command_bar(self, parent):
+        tk.Frame(parent, bg=C_BORDER, height=1).pack(fill="x", side="bottom")
+        bar = tk.Frame(parent, bg="#07090D", height=58)
+        bar.pack(fill="x", side="bottom")
+        bar.pack_propagate(False)
+
+        inner = tk.Frame(bar, bg="#07090D")
+        inner.pack(fill="both", expand=True, padx=18, pady=10)
+
+        # Right shortcut legend + brand link
+        right = tk.Frame(inner, bg="#07090D")
+        right.pack(side="right", padx=(14, 0))
+        tk.Label(
+            right, text="F4 Mikrofon · F5 Duraklat · F6 Kamera · ",
+            fg=C_SUBTEXT, bg="#07090D", font=font_body(8),
+        ).pack(side="left")
+        tk.Button(
+            right, text="Vorion Robotics ↗", command=self._open_instagram,
+            fg=C_PRI, bg="#07090D", activeforeground=C_GOLD, activebackground="#07090D",
+            font=font_body_bold(8), borderwidth=0, cursor="hand2",
+        ).pack(side="left")
+
+        # Send button
+        tk.Button(
+            inner, text="Gönder ↵", command=self._on_input_submit,
+            fg="#050608", bg=C_PRI, activeforeground="#050608", activebackground=C_GOLD,
+            font=font_body_bold(9), borderwidth=0, cursor="hand2", padx=16, pady=6,
+        ).pack(side="right", padx=(8, 0))
+
+        # Command Entry
+        self._input_var = tk.StringVar()
+        self._input_entry = tk.Entry(
+            inner, textvariable=self._input_var,
+            fg=C_MID, bg=C_CARD, insertbackground=C_PRI,
+            borderwidth=0, font=font_body(10),
+            highlightthickness=1, highlightbackground=C_BORDER, highlightcolor=C_PRI,
+        )
+        self._input_entry.pack(side="left", fill="both", expand=True, ipady=4)
+        self._input_entry.insert(0, "Konuş ya da komut yaz... (örn. sistem bilgisi, 5 dakika zamanlayıcı, ekranı analiz et)")
+        self._input_entry.bind("<FocusIn>", self._on_cmd_focus_in)
+        self._input_entry.bind("<FocusOut>", self._on_cmd_focus_out)
+        self._input_entry.bind("<Return>", self._on_input_submit)
+        self._input_entry.bind("<KP_Enter>", self._on_input_submit)
+
+    # ── VIEW 2: HAFIZA & ŞİFRELİ KASA ────────────────────────────────────────
+    def _build_memory_view(self):
+        v = tk.Frame(self._content_host, bg=C_BG)
+        self._views["memory"] = v
+
+        hdr = tk.Frame(v, bg=C_BG)
+        hdr.pack(fill="x", padx=28, pady=(20, 12))
+        tk.Label(hdr, text="Kalıcı Hafıza ve Şifreli Kasa", fg=C_TEXT, bg=C_BG, font=font_display(18)).pack(anchor="w")
+        tk.Label(
+            hdr,
+            text="Normal hafıza ve parola korumalı gizli kasa (PBKDF2 + Fernet AES) birbirinden ayrı yerel dosyalarda saklanır.",
+            fg=C_SUBTEXT, bg=C_BG, font=font_body(9),
+        ).pack(anchor="w", pady=(3, 0))
+        tk.Frame(v, bg=C_BORDER, height=1).pack(fill="x", padx=28)
+
+        cols = tk.Frame(v, bg=C_BG)
+        cols.pack(fill="both", expand=True, padx=28, pady=18)
+        cols.grid_rowconfigure(0, weight=1)
+        cols.grid_columnconfigure(0, weight=6)
+        cols.grid_columnconfigure(1, weight=5)
+
+        # Left: Kalıcı Hafıza
+        m_card, m_in = self._make_card(cols, padx=18, pady=16)
+        m_card.grid(row=0, column=0, sticky="nsew", padx=(0, 14))
+
+        mh = tk.Frame(m_in, bg=C_CARD)
+        mh.pack(fill="x", pady=(0, 10))
+        tk.Label(mh, text="Kalıcı Hafıza", fg=C_TEXT, bg=C_CARD, font=font_display(13)).pack(side="left")
+        tk.Button(
+            mh, text="↻ Yenile", command=self._refresh_memory_lists,
+            fg=C_SUBTEXT, bg=C_PANEL, activeforeground=C_PRI, activebackground=C_HOVER,
+            font=font_body_bold(8), borderwidth=0, cursor="hand2",
+            highlightthickness=1, highlightbackground=C_BORDER, padx=10, pady=3,
+        ).pack(side="right")
+
+        # Add memory form
+        mf = tk.Frame(m_in, bg=C_PANEL, highlightbackground=C_BORDER, highlightthickness=1)
+        mf.pack(fill="x", pady=(0, 12))
+        mf_in = tk.Frame(mf, bg=C_PANEL)
+        mf_in.pack(fill="x", padx=10, pady=8)
+        self._mem_cat_var = tk.StringVar(value="tercihler")
+        self._mem_key_var = tk.StringVar()
+        self._mem_val_var = tk.StringVar()
+        tk.Label(mf_in, text="Kategori", fg=C_SUBTEXT, bg=C_PANEL, font=font_body(8)).grid(row=0, column=0, sticky="w")
+        tk.Label(mf_in, text="Başlık", fg=C_SUBTEXT, bg=C_PANEL, font=font_body(8)).grid(row=0, column=1, sticky="w", padx=6)
+        tk.Label(mf_in, text="Değer", fg=C_SUBTEXT, bg=C_PANEL, font=font_body(8)).grid(row=0, column=2, sticky="w")
+        tk.Entry(mf_in, textvariable=self._mem_cat_var, width=12, fg=C_TEXT, bg=C_CARD, insertbackground=C_PRI,
+                 borderwidth=0, font=font_body(9), highlightthickness=1, highlightbackground=C_BORDER).grid(row=1, column=0, ipady=4, sticky="ew")
+        tk.Entry(mf_in, textvariable=self._mem_key_var, width=16, fg=C_TEXT, bg=C_CARD, insertbackground=C_PRI,
+                 borderwidth=0, font=font_body(9), highlightthickness=1, highlightbackground=C_BORDER).grid(row=1, column=1, padx=6, ipady=4, sticky="ew")
+        tk.Entry(mf_in, textvariable=self._mem_val_var, fg=C_TEXT, bg=C_CARD, insertbackground=C_PRI,
+                 borderwidth=0, font=font_body(9), highlightthickness=1, highlightbackground=C_BORDER).grid(row=1, column=2, ipady=4, sticky="ew")
+        tk.Button(
+            mf_in, text="+ Ekle", command=self._ui_add_memory,
+            fg="#050608", bg=C_PRI, activeforeground="#050608", activebackground=C_GOLD,
+            font=font_body_bold(8), borderwidth=0, cursor="hand2", padx=12, pady=4,
+        ).grid(row=1, column=3, padx=(8, 0))
+        mf_in.columnconfigure(2, weight=1)
+
+        self._mem_list_box = tk.Frame(m_in, bg=C_CARD)
+        self._mem_list_box.pack(fill="both", expand=True)
+
+        # Right: Şifreli Gizli Kasa
+        s_card, s_in = self._make_card(cols, padx=18, pady=16)
+        s_card.grid(row=0, column=1, sticky="nsew")
+
+        tk.Label(s_in, text="🔒  Şifreli Gizli Kasa", fg=C_PRI, bg=C_CARD, font=font_display(13)).pack(anchor="w")
+        tk.Label(
+            s_in, text="Kayıtlar parolanız olmadan asla çözülmez ve yapay zekaya gönderilmez.",
+            fg=C_SUBTEXT, bg=C_CARD, font=font_body(8),
+        ).pack(anchor="w", pady=(2, 10))
+
+        # Add secret form
+        sf = tk.Frame(s_in, bg=C_PANEL, highlightbackground=C_BORDER, highlightthickness=1)
+        sf.pack(fill="x", pady=(0, 12))
+        sf_in = tk.Frame(sf, bg=C_PANEL)
+        sf_in.pack(fill="x", padx=10, pady=8)
+        self._sec_key_var = tk.StringVar()
+        self._sec_val_var = tk.StringVar()
+        self._sec_pass_var = tk.StringVar()
+        for r_idx, (lbl, var, show) in enumerate((
+            ("Başlık (ör. Wifi)", self._sec_key_var, ""),
+            ("Gizli Değer", self._sec_val_var, "*"),
+            ("Parola (min 4)", self._sec_pass_var, "*"),
+        )):
+            tk.Label(sf_in, text=lbl, fg=C_SUBTEXT, bg=C_PANEL, font=font_body(8)).grid(row=r_idx, column=0, sticky="w", pady=3)
+            tk.Entry(
+                sf_in, textvariable=var, show=show, fg=C_TEXT, bg=C_CARD, insertbackground=C_PRI,
+                borderwidth=0, font=font_body(9), highlightthickness=1, highlightbackground=C_BORDER,
+            ).grid(row=r_idx, column=1, sticky="ew", padx=(8, 0), pady=3, ipady=3)
+        sf_in.columnconfigure(1, weight=1)
+        btn_row = tk.Frame(sf_in, bg=C_PANEL)
+        btn_row.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(6, 0))
+        tk.Button(
+            btn_row, text="🔒 Şifrele ve Kaydet", command=self._ui_add_secret,
+            fg="#050608", bg=C_PRI, activeforeground="#050608", activebackground=C_GOLD,
+            font=font_body_bold(8), borderwidth=0, cursor="hand2", padx=12, pady=5,
+        ).pack(side="left")
+        self._sec_status_lbl = tk.Label(btn_row, text="", fg=C_GREEN, bg=C_PANEL, font=font_body(8))
+        self._sec_status_lbl.pack(side="left", padx=(10, 0))
+
+        # Unlock / inspect secret
+        uf = tk.Frame(s_in, bg=C_CARD)
+        uf.pack(fill="x", pady=(0, 8))
+        tk.Label(uf, text="Kayıtlı Başlıklar (Açmak için parola girip tıkla):", fg=C_SUBTEXT, bg=C_CARD, font=font_body_bold(8)).pack(anchor="w")
+        self._sec_unlock_pass = tk.StringVar()
+        up_row = tk.Frame(uf, bg=C_CARD)
+        up_row.pack(fill="x", pady=(4, 4))
+        tk.Label(up_row, text="Açma Parolası:", fg=C_SUBTEXT, bg=C_CARD, font=font_body(8)).pack(side="left")
+        tk.Entry(
+            up_row, textvariable=self._sec_unlock_pass, show="*", fg=C_TEXT, bg=C_PANEL,
+            insertbackground=C_PRI, borderwidth=0, font=font_body(9),
+            highlightthickness=1, highlightbackground=C_BORDER,
+        ).pack(side="left", fill="x", expand=True, padx=(8, 0), ipady=3)
+        self._sec_reveal_lbl = tk.Label(uf, text="", fg=C_GOLD, bg=C_CARD, font=font_body_bold(9), anchor="w")
+        self._sec_reveal_lbl.pack(fill="x", pady=(2, 0))
+
+        self._sec_list_box = tk.Frame(s_in, bg=C_CARD)
+        self._sec_list_box.pack(fill="both", expand=True)
+
+    def _refresh_memory_lists(self):
+        # Persistent memory
+        for w in self._mem_list_box.winfo_children():
+            w.destroy()
+        mem = load_memory()
+        rows: list[tuple[str, str, str]] = []
+        for cat, bucket in mem.items():
+            if isinstance(bucket, dict):
+                for k, v in bucket.items():
+                    val = v.get("value", v) if isinstance(v, dict) else v
+                    rows.append((str(cat), str(k), str(val)))
+            else:
+                rows.append(("genel", str(cat), str(bucket)))
+        if not rows:
+            tk.Label(self._mem_list_box, text="Henüz kayıtlı kalıcı hafıza yok.", fg=C_MID, bg=C_CARD, font=font_body(9)).pack(pady=24)
+        else:
+            for cat, k, val in rows[:14]:
+                r = tk.Frame(self._mem_list_box, bg=C_PANEL, highlightbackground=C_DIVIDER, highlightthickness=1)
+                r.pack(fill="x", pady=3)
+                tk.Label(r, text=f"[{cat}] {k}", fg=C_PRI, bg=C_PANEL, font=font_body_bold(8)).pack(side="left", padx=(8, 6), pady=6)
+                short_v = val if len(val) <= 58 else val[:55] + "..."
+                tk.Label(r, text=short_v, fg=C_TEXT, bg=C_PANEL, font=font_body(9)).pack(side="left", fill="x", expand=True, anchor="w")
+                tk.Button(
+                    r, text="✕", command=lambda c=cat, key=k: self._ui_delete_memory(c, key),
+                    fg=C_SUBTEXT, bg=C_PANEL, activeforeground=C_RED, activebackground=C_PANEL,
+                    font=font_body_bold(8), borderwidth=0, cursor="hand2", padx=8,
+                ).pack(side="right")
+
+        # Secret vault keys
+        for w in self._sec_list_box.winfo_children():
+            w.destroy()
+        keys = list_secret_keys()
+        if not keys:
+            tk.Label(self._sec_list_box, text="Şifreli kasada henüz kayıt yok.", fg=C_MID, bg=C_CARD, font=font_body(9)).pack(pady=16)
+        else:
+            for k in keys[:10]:
+                r = tk.Frame(self._sec_list_box, bg=C_PANEL, highlightbackground=C_DIVIDER, highlightthickness=1)
+                r.pack(fill="x", pady=3)
+                tk.Label(r, text=f"🔑  {k}", fg=C_TEXT, bg=C_PANEL, font=font_body_bold(9)).pack(side="left", padx=8, pady=5)
+                tk.Button(
+                    r, text="Sil", command=lambda key=k: self._ui_delete_secret(key),
+                    fg=C_RED, bg=C_PANEL, activeforeground="#FFFFFF", activebackground=C_RED,
+                    font=font_body(8), borderwidth=0, cursor="hand2", padx=8,
+                ).pack(side="right", padx=(2, 4))
+                tk.Button(
+                    r, text="Aç", command=lambda key=k: self._ui_reveal_secret(key),
+                    fg=C_PRI, bg=C_CARD, activeforeground="#050608", activebackground=C_PRI,
+                    font=font_body_bold(8), borderwidth=0, cursor="hand2", padx=10, pady=2,
+                ).pack(side="right", padx=2)
+
+    def _ui_add_memory(self):
+        cat = self._mem_cat_var.get().strip() or "genel"
+        k = self._mem_key_var.get().strip()
+        v = self._mem_val_var.get().strip()
+        if not k or not v:
+            return
+        update_memory({cat: {k: v}})
+        self._mem_key_var.set("")
+        self._mem_val_var.set("")
+        self._refresh_memory_lists()
+        self.write_log(f"SYS: Hafızaya kaydedildi ({cat}/{k}).")
+
+    def _ui_delete_memory(self, cat: str, key: str):
+        delete_memory(category=cat, key=key)
+        self._refresh_memory_lists()
+
+    def _ui_add_secret(self):
+        msg = save_secret(self._sec_key_var.get(), self._sec_val_var.get(), self._sec_pass_var.get())
+        self._sec_status_lbl.configure(text=msg, fg=C_GREEN if "kaydedildi" in msg else C_RED)
+        if "kaydedildi" in msg:
+            self._sec_key_var.set("")
+            self._sec_val_var.set("")
+            self._sec_pass_var.set("")
+            self._refresh_memory_lists()
+
+    def _ui_reveal_secret(self, key: str):
+        ok, res = get_secret(key, self._sec_unlock_pass.get())
+        if ok:
+            self._sec_reveal_lbl.configure(text=f"✓ {key}: {res}", fg=C_GREEN)
+        else:
+            self._sec_reveal_lbl.configure(text=f"✕ {res}", fg=C_RED)
+
+    def _ui_delete_secret(self, key: str):
+        res = delete_secret(key, self._sec_unlock_pass.get())
+        self._sec_reveal_lbl.configure(text=res, fg=C_GOLD if "silindi" in res else C_RED)
+        self._refresh_memory_lists()
+
+    # ── VIEW 3: ARAÇLAR KATALOĞU ─────────────────────────────────────────────
+    def _build_tools_view(self):
+        v = tk.Frame(self._content_host, bg=C_BG)
+        self._views["tools"] = v
+
+        hdr = tk.Frame(v, bg=C_BG)
+        hdr.pack(fill="x", padx=28, pady=(20, 12))
+        left_h = tk.Frame(hdr, bg=C_BG)
+        left_h.pack(side="left")
+        tk.Label(left_h, text="Otomasyon ve Araç Kataloğu", fg=C_TEXT, bg=C_BG, font=font_display(18)).pack(anchor="w")
+        tk.Label(
+            left_h, text="V.O.R.I.O.N çekirdeğine bağlı gerçek zamanlı sistem, görüş, medya ve iletişim araçları.",
+            fg=C_SUBTEXT, bg=C_BG, font=font_body(9),
+        ).pack(anchor="w", pady=(3, 0))
+
+        self._tool_cat = "Tümü"
+        cat_bar = tk.Frame(hdr, bg=C_PANEL, highlightbackground=C_BORDER, highlightthickness=1, padx=3, pady=3)
+        cat_bar.pack(side="right", pady=8)
+        self._tool_cat_btns: dict[str, tk.Button] = {}
+        for cat in ("Tümü", "Görüş & Medya", "Sistem", "Üretkenlik", "İletişim"):
+            b = tk.Button(
+                cat_bar, text=cat, command=lambda c=cat: self._set_tool_category(c),
+                fg=C_PRI if cat == "Tümü" else C_SUBTEXT,
+                bg=C_HOVER if cat == "Tümü" else C_PANEL,
+                font=font_body_bold(8), borderwidth=0, cursor="hand2", padx=10, pady=4,
+            )
+            b.pack(side="left", padx=1)
+            self._tool_cat_btns[cat] = b
+
+        tk.Frame(v, bg=C_BORDER, height=1).pack(fill="x", padx=28)
+
+        self._tools_grid = tk.Frame(v, bg=C_BG)
+        self._tools_grid.pack(fill="both", expand=True, padx=28, pady=18)
+        self._render_tools_grid()
+
+    def _set_tool_category(self, cat: str):
+        self._tool_cat = cat
+        for c, b in self._tool_cat_btns.items():
+            b.configure(fg=C_PRI if c == cat else C_SUBTEXT, bg=C_HOVER if c == cat else C_PANEL)
+        self._render_tools_grid()
+
+    def _render_tools_grid(self):
+        for w in self._tools_grid.winfo_children():
+            w.destroy()
+        items = [t for t in VORION_TOOLS if self._tool_cat == "Tümü" or t[1] == self._tool_cat]
+        for col in range(3):
+            self._tools_grid.columnconfigure(col, weight=1, uniform="toolcol")
+        for idx, (title, cat, fn_name, desc, sample) in enumerate(items):
+            r, c = divmod(idx, 3)
+            card, inner = self._make_card(self._tools_grid, padx=14, pady=12)
+            card.grid(row=r, column=c, sticky="nsew", padx=6, pady=6)
+            tk.Label(inner, text=f"{cat}  ·  {fn_name}", fg=C_PRI, bg=C_CARD, font=font_body(8), anchor="w").pack(fill="x")
+            tk.Label(inner, text=title, fg=C_TEXT, bg=C_CARD, font=font_display(11), anchor="w").pack(fill="x", pady=(4, 2))
+            tk.Label(inner, text=desc, fg=C_SUBTEXT, bg=C_CARD, font=font_body(8), anchor="w", justify="left", wraplength=340).pack(fill="x", pady=(0, 10))
+            ft = tk.Frame(inner, bg=C_CARD)
+            ft.pack(fill="x", side="bottom")
+            tk.Frame(ft, bg=C_DIVIDER, height=1).pack(fill="x", pady=(0, 8))
+            tk.Button(
+                ft, text="▶  Çalıştır", command=lambda s=sample: self._run_tool_from_catalog(s),
+                fg=C_TEXT, bg=C_PANEL, activeforeground="#050608", activebackground=C_PRI,
+                font=font_body_bold(8), borderwidth=0, cursor="hand2",
+                highlightthickness=1, highlightbackground=C_BORDER, padx=12, pady=4,
+            ).pack(side="right")
+
+    def _run_tool_from_catalog(self, sample: str):
+        self._switch_nav("hud")
+        if sample == "__toggle_cam__":
+            self._toggle_webcam_ui()
+        elif sample == "__prefill_wa__":
+            self._prefill_whatsapp()
+        else:
+            self._send_quick_command(sample)
+
+    # ── VIEW 4: AYARLAR & DEBUG ──────────────────────────────────────────────
+    def _build_settings_view(self):
+        v = tk.Frame(self._content_host, bg=C_BG)
+        self._views["settings"] = v
+
+        hdr = tk.Frame(v, bg=C_BG)
+        hdr.pack(fill="x", padx=28, pady=(20, 12))
+        tk.Label(hdr, text="Sistem Ayarları ve Günlük", fg=C_TEXT, bg=C_BG, font=font_display(18)).pack(anchor="w")
+        tk.Label(
+            hdr, text="Gemini API anahtarı, ses profili, ses efektleri, Windows entegrasyonu ve anlık debug kayıtları.",
+            fg=C_SUBTEXT, bg=C_BG, font=font_body(9),
+        ).pack(anchor="w", pady=(3, 0))
+        tk.Frame(v, bg=C_BORDER, height=1).pack(fill="x", padx=28)
+
+        cols = tk.Frame(v, bg=C_BG)
+        cols.pack(fill="both", expand=True, padx=28, pady=18)
+        cols.grid_rowconfigure(0, weight=1)
+        cols.grid_columnconfigure(0, weight=5)
+        cols.grid_columnconfigure(1, weight=6)
+
+        # Left: Controls
+        l_card, l_in = self._make_card(cols, padx=18, pady=16)
+        l_card.grid(row=0, column=0, sticky="nsew", padx=(0, 14))
+
+        # API & Status
+        api_row = tk.Frame(l_in, bg=C_CARD)
+        api_row.pack(fill="x", pady=(0, 14))
+        self._settings_status_primary = tk.Label(api_row, text="", fg=C_GREEN, bg=C_CARD, font=font_body_bold(10))
+        self._settings_status_primary.pack(side="left")
+        tk.Button(
+            api_row, text="⚙ API Anahtarı & Konum", command=self._open_api_settings,
+            fg="#050608", bg=C_PRI, activeforeground="#050608", activebackground=C_GOLD,
+            font=font_body_bold(8), borderwidth=0, cursor="hand2", padx=12, pady=6,
+        ).pack(side="right")
+
+        tk.Frame(l_in, bg=C_DIVIDER, height=1).pack(fill="x", pady=(0, 12))
+
+        # Voice Selector Grid
+        tk.Label(l_in, text="Gemini Live Ses Profili", fg=C_PRI, bg=C_CARD, font=font_body_bold(9)).pack(anchor="w")
+        v_grid = tk.Frame(l_in, bg=C_CARD)
+        v_grid.pack(fill="x", pady=(8, 14))
+        self._voice_btns: dict[str, tk.Button] = {}
+        for idx, voice in enumerate(VOICES):
+            r, c = divmod(idx, 4)
+            active = (voice == self._current_voice)
+            b = tk.Button(
+                v_grid, text=voice, command=lambda vn=voice: self._on_voice_select(vn),
+                fg="#050608" if active else C_TEXT,
+                bg=C_PRI if active else C_PANEL,
+                activeforeground="#050608", activebackground=C_GOLD,
+                font=font_body_bold(8), borderwidth=0, cursor="hand2",
+                highlightthickness=1, highlightbackground=C_PRI if active else C_BORDER, pady=6,
+            )
+            b.grid(row=r, column=c, sticky="ew", padx=3, pady=3)
+            self._voice_btns[voice] = b
+        for c in range(4):
+            v_grid.columnconfigure(c, weight=1)
+
+        tk.Frame(l_in, bg=C_DIVIDER, height=1).pack(fill="x", pady=(0, 12))
+
+        # SFX Controls
+        sfx_row = tk.Frame(l_in, bg=C_CARD)
+        sfx_row.pack(fill="x", pady=(0, 8))
+        self._volume_label = tk.Label(
+            sfx_row, text=f"SFX Ses Seviyesi · %{int(self.sound.get_volume() * 100)}",
+            fg=C_TEXT, bg=C_CARD, font=font_body_bold(9),
+        )
+        self._volume_label.pack(side="left")
+        self._sfx_btn = tk.Button(
+            sfx_row, text="♪ SFX Açık", command=self._toggle_sfx,
+            fg=C_PRI, bg="#1B160D", activeforeground="#050608", activebackground=C_PRI,
+            font=font_body_bold(8), borderwidth=0, cursor="hand2", padx=10, pady=4,
+        )
+        self._sfx_btn.pack(side="right")
+
+        self._volume_scale = tk.Scale(
+            l_in, from_=0, to=100, orient="horizontal", showvalue=False,
+            resolution=1, troughcolor="#1C1F2B", bg=C_CARD, fg=C_TEXT,
+            activebackground=C_PRI, highlightthickness=0, borderwidth=0, sliderlength=16, width=8,
+            command=self._on_volume_change,
+        )
+        self._volume_scale.set(int(self.sound.get_volume() * 100))
+        self._volume_scale.pack(fill="x", pady=(0, 14))
+
+        tk.Frame(l_in, bg=C_DIVIDER, height=1).pack(fill="x", pady=(0, 12))
+
+        # Windows Integration
+        tk.Label(l_in, text="Windows Entegrasyonu", fg=C_PRI, bg=C_CARD, font=font_body_bold(9)).pack(anchor="w", pady=(0, 8))
+        on = self._is_autostart_installed()
+        self._autostart_btn = tk.Button(
+            l_in,
+            text=f"{'◉' if on else '○'}  Windows Açılışında Başlat  {'[AÇIK]' if on else '[KAPALI]'}",
+            command=self._toggle_autostart,
+            fg=C_GREEN if on else C_SUBTEXT, bg=C_PANEL,
+            activeforeground=C_TEXT, activebackground=C_HOVER,
+            font=font_body_bold(9), borderwidth=0, cursor="hand2",
+            highlightthickness=1, highlightbackground=C_BORDER, pady=7,
+        )
+        self._autostart_btn.pack(fill="x", pady=(0, 8))
+
+        self._shortcut_btn = tk.Button(
+            l_in, text="⊞  Masaüstüne Kısayol Ekle", command=self._create_desktop_shortcut,
+            fg=C_TEXT, bg=C_PANEL, activeforeground=C_PRI, activebackground=C_HOVER,
+            font=font_body_bold(9), borderwidth=0, cursor="hand2",
+            highlightthickness=1, highlightbackground=C_BORDER, pady=7,
+        )
+        self._shortcut_btn.pack(fill="x", pady=(0, 8))
+
+        tk.Button(
+            l_in, text="📂  Veri ve Hafıza Klasörünü Aç (%LOCALAPPDATA%\\VORION)",
+            command=self._open_data_folder,
+            fg=C_SUBTEXT, bg=C_PANEL, activeforeground=C_PRI, activebackground=C_HOVER,
+            font=font_body_bold(8), borderwidth=0, cursor="hand2",
+            highlightthickness=1, highlightbackground=C_BORDER, pady=7,
+        ).pack(fill="x")
+
+        # Right: Mobil Uzaktan Erişim + Debug Console
+        right_stack = tk.Frame(cols, bg=C_BG)
+        right_stack.grid(row=0, column=1, sticky="nsew")
+
+        # Mobil Uzaktan Erişim Kartı
+        rm_card, rm_in = self._make_card(right_stack, padx=18, pady=14)
+        rm_card.pack(fill="x", pady=(0, 14))
+        rm_hdr = tk.Frame(rm_in, bg=C_CARD)
+        rm_hdr.pack(fill="x")
+        tk.Label(rm_hdr, text="📱  Mobil Uzaktan Erişim (4G/5G)", fg=C_PRI, bg=C_CARD, font=font_display(12)).pack(side="left")
+        self._remote_status_lbl = tk.Label(rm_hdr, text="● Kapalı", fg=C_SUBTEXT, bg=C_CARD, font=font_body_bold(8))
+        self._remote_status_lbl.pack(side="right")
+
+        tk.Label(
+            rm_in,
+            text="Kendi kullanıcı adın ve şifreni belirle; telefonundan kilometrelerce uzaktan hesabınla giriş yapıp PC'ni sesli/canlı kontrol et.",
+            fg=C_SUBTEXT, bg=C_CARD, font=font_body(8), anchor="w", justify="left",
+        ).pack(fill="x", pady=(4, 8))
+
+        # Kullanıcı Adı & Şifre Kurulum Satırı
+        acc_row = tk.Frame(rm_in, bg=C_CARD)
+        acc_row.pack(fill="x", pady=(0, 8))
+        self._rm_user_var = tk.StringVar()
+        self._rm_pass_var = tk.StringVar()
+        tk.Label(acc_row, text="Kullanıcı:", fg=C_SUBTEXT, bg=C_CARD, font=font_body(8)).pack(side="left")
+        tk.Entry(
+            acc_row, textvariable=self._rm_user_var, width=13, fg=C_TEXT, bg=C_PANEL,
+            insertbackground=C_PRI, borderwidth=0, font=font_body(9),
+            highlightthickness=1, highlightbackground=C_BORDER,
+        ).pack(side="left", padx=(4, 8), ipady=4)
+        tk.Label(acc_row, text="Şifre:", fg=C_SUBTEXT, bg=C_CARD, font=font_body(8)).pack(side="left")
+        tk.Entry(
+            acc_row, textvariable=self._rm_pass_var, width=13, show="*", fg=C_TEXT, bg=C_PANEL,
+            insertbackground=C_PRI, borderwidth=0, font=font_body(9),
+            highlightthickness=1, highlightbackground=C_BORDER,
+        ).pack(side="left", padx=(4, 8), ipady=4)
+        tk.Button(
+            acc_row, text="💾 Hesabı Kaydet", command=self._click_remote_save_account,
+            fg="#050608", bg=C_GOLD, activeforeground="#050608", activebackground=C_PRI,
+            font=font_body_bold(8), borderwidth=0, cursor="hand2", padx=10, pady=4,
+        ).pack(side="left")
+
+        self._rm_acc_msg = tk.Label(rm_in, text="Hesap ayarlanmadı — önce kullanıcı adı ve şifre kaydet.", fg=C_GOLD, bg=C_CARD, font=font_body(8), anchor="w")
+        self._rm_acc_msg.pack(fill="x", pady=(0, 8))
+
+        rm_btns = tk.Frame(rm_in, bg=C_CARD)
+        rm_btns.pack(fill="x", pady=(0, 8))
+        self._remote_toggle_btn = tk.Button(
+            rm_btns, text="▶  Mobil Erişimi Başlat (Uzaktan Tünel)", command=self._click_remote_toggle,
+            fg="#050608", bg=C_PRI, activeforeground="#050608", activebackground=C_GOLD,
+            font=font_body_bold(9), borderwidth=0, cursor="hand2", padx=12, pady=6,
+        )
+        self._remote_toggle_btn.pack(side="left", fill="x", expand=True)
+
+        url_row = tk.Frame(rm_in, bg=C_CARD)
+        url_row.pack(fill="x")
+        self._remote_url_var = tk.StringVar(value="Başlatıldığında uzaktan HTTPS bağlantısı burada görünecek...")
+        self._remote_url_entry = tk.Entry(
+            url_row, textvariable=self._remote_url_var, state="readonly",
+            fg=C_TEXT, readonlybackground=C_PANEL, borderwidth=0, font=font_body(9),
+            highlightthickness=1, highlightbackground=C_BORDER,
+        )
+        self._remote_url_entry.pack(side="left", fill="x", expand=True, ipady=5, padx=(0, 6))
+        tk.Button(
+            url_row, text="📋 Kopyala", command=self._copy_remote_url,
+            fg=C_TEXT, bg=C_PANEL, activeforeground="#050608", activebackground=C_PRI,
+            font=font_body_bold(8), borderwidth=0, cursor="hand2",
+            highlightthickness=1, highlightbackground=C_BORDER, padx=10, pady=5,
+        ).pack(side="right")
+
+        self._remote_lan_lbl = tk.Label(rm_in, text="Yerel Wi-Fi: --", fg=C_MID, bg=C_CARD, font=font_body(8), anchor="w")
+        self._remote_lan_lbl.pack(fill="x", pady=(6, 0))
+
+        # Debug Console
+        r_card, r_in = self._make_card(right_stack, padx=18, pady=14)
+        r_card.pack(fill="both", expand=True)
+        dh = tk.Frame(r_in, bg=C_CARD)
+        dh.pack(fill="x", pady=(0, 8))
+        tk.Label(dh, text="Sistem & Debug Günlüğü", fg=C_PRI, bg=C_CARD, font=font_display(12)).pack(side="left")
+        tk.Button(
+            dh, text="Temizle", command=self._clear_debug_logs,
+            fg=C_SUBTEXT, bg=C_PANEL, activeforeground=C_RED, activebackground=C_HOVER,
+            font=font_body_bold(8), borderwidth=0, cursor="hand2",
+            highlightthickness=1, highlightbackground=C_BORDER, padx=10, pady=3,
+        ).pack(side="right")
+
+        self._debug_text = tk.Text(
+            r_in, fg=C_TEXT, bg="#080A0F", insertbackground=C_PRI,
+            borderwidth=0, wrap="word", font=font_body(9), padx=10, pady=8,
+            highlightthickness=1, highlightbackground=C_BORDER,
+        )
+        self._debug_text.pack(fill="both", expand=True)
+        self._debug_text.tag_config("info", foreground=C_TEXT)
+        self._debug_text.tag_config("warn", foreground=C_GOLD)
+        self._debug_text.tag_config("err",  foreground=C_RED)
+        self._debug_text.configure(state="disabled")
+        self._render_debug_logs()
+        self._refresh_settings_status()
+
+    # ── Notes & Reminders Persistence ────────────────────────────────────────
+    def _load_quick_notes(self) -> list[dict]:
         try:
             if NOTES_PATH.exists():
-                data = json.loads(NOTES_PATH.read_text(encoding="utf-8"))
-                if isinstance(data, list):
-                    return [str(x) for x in data[-6:]]
+                raw = json.loads(NOTES_PATH.read_text(encoding="utf-8"))
+                if isinstance(raw, list):
+                    out = []
+                    for item in raw[-8:]:
+                        if isinstance(item, dict) and "text" in item:
+                            out.append({"text": str(item["text"]), "time": str(item.get("time", ""))})
+                        elif isinstance(item, str):
+                            out.append({"text": item, "time": ""})
+                    return out
         except Exception:
             pass
         return []
@@ -636,23 +1595,38 @@ class VorionUI:
     def _save_quick_notes(self):
         try:
             NOTES_PATH.parent.mkdir(parents=True, exist_ok=True)
-            NOTES_PATH.write_text(json.dumps(self._quick_notes[-6:], ensure_ascii=False, indent=2), encoding="utf-8")
+            NOTES_PATH.write_text(json.dumps(self._quick_notes[-8:], ensure_ascii=False, indent=2), encoding="utf-8")
         except Exception:
             pass
 
-    def _build_notes_widgets(self):
-        self._note_var = tk.StringVar()
-        self._note_entry = tk.Entry(
-            self.root, textvariable=self._note_var,
-            fg=C_TEXT, bg="#0D1016", insertbackground=C_PRI,
-            borderwidth=0, font=font_body(9),
-            highlightthickness=1, highlightbackground=C_DIM, highlightcolor=C_PRI,
-        )
-        self._note_entry.insert(0, "Not ekle...")
-        self._note_entry.configure(fg=C_MID)
-        self._note_entry.bind("<FocusIn>", self._on_note_focus_in)
-        self._note_entry.bind("<FocusOut>", self._on_note_focus_out)
-        self._note_entry.bind("<Return>", self._on_note_submit)
+    def _render_quick_notes(self):
+        if not hasattr(self, "_notes_list_frame"):
+            return
+        for w in self._notes_list_frame.winfo_children():
+            w.destroy()
+        self._notes_count_lbl.configure(text=f"{len(self._quick_notes)} kayıt")
+        if not self._quick_notes:
+            tk.Label(self._notes_list_frame, text="Henüz hızlı not eklenmedi.", fg=C_MID, bg=C_CARD, font=font_body(8)).pack(pady=16)
+            return
+        for idx, n in enumerate(reversed(self._quick_notes[-5:])):
+            real_idx = len(self._quick_notes) - 1 - idx
+            row = tk.Frame(self._notes_list_frame, bg=C_CARD)
+            row.pack(fill="x", pady=2)
+            txt = n["text"] if len(n["text"]) <= 34 else n["text"][:31] + "..."
+            tk.Label(row, text=txt, fg="#D6DAE3", bg=C_CARD, font=font_body(8), anchor="w").pack(side="left", fill="x", expand=True)
+            if n.get("time"):
+                tk.Label(row, text=n["time"], fg=C_MID, bg=C_CARD, font=font_body(7)).pack(side="left", padx=(4, 4))
+            tk.Button(
+                row, text="✕", command=lambda i=real_idx: self._delete_quick_note(i),
+                fg=C_MID, bg=C_CARD, activeforeground=C_RED, activebackground=C_CARD,
+                font=font_body_bold(7), borderwidth=0, cursor="hand2",
+            ).pack(side="right")
+
+    def _delete_quick_note(self, idx: int):
+        if 0 <= idx < len(self._quick_notes):
+            self._quick_notes.pop(idx)
+            self._save_quick_notes()
+            self._render_quick_notes()
 
     def _on_note_focus_in(self, _e):
         if self._note_entry.get() == "Not ekle...":
@@ -668,236 +1642,321 @@ class VorionUI:
         txt = self._note_var.get().strip()
         if not txt or txt == "Not ekle...":
             return
-        stamp = time.strftime("%d %b · %H:%M")
-        self._quick_notes.append(f"{stamp} — {txt}")
-        self._quick_notes = self._quick_notes[-4:]
+        self._quick_notes.append({"text": txt, "time": time.strftime("%H:%M")})
+        self._quick_notes = self._quick_notes[-8:]
         self._save_quick_notes()
         self._note_var.set("")
+        self._render_quick_notes()
 
-    # ── Zamanlayıcı & Kronometre Widgetları ──────────────────────────────────
-    def _build_timer_widgets(self):
-        self._timer_frame = tk.Frame(self.root, bg=C_BG)
-        btn_cfg = dict(
-            fg=C_TEXT, bg="#0D1016", activeforeground="#050608", activebackground=C_PRI,
-            font=font_body_bold(8), borderwidth=0, cursor="hand2",
-            highlightthickness=1, highlightbackground=C_DIM, padx=6, pady=3,
-        )
-        self._tbtn_1  = tk.Button(self._timer_frame, text="1 DK",  command=lambda: self._start_countdown(60),   **btn_cfg)
-        self._tbtn_5  = tk.Button(self._timer_frame, text="5 DK",  command=lambda: self._start_countdown(300),  **btn_cfg)
-        self._tbtn_10 = tk.Button(self._timer_frame, text="10 DK", command=lambda: self._start_countdown(600),  **btn_cfg)
-        self._tbtn_25 = tk.Button(self._timer_frame, text="25 DK", command=lambda: self._start_countdown(1500), **btn_cfg)
-        self._tbtn_sw = tk.Button(self._timer_frame, text="⏱ KRONOMETRE", command=self._toggle_stopwatch, **btn_cfg)
+    def _load_reminders(self) -> list[dict]:
+        try:
+            if REMINDERS_PATH.exists():
+                raw = json.loads(REMINDERS_PATH.read_text(encoding="utf-8"))
+                if isinstance(raw, list):
+                    return [r for r in raw if isinstance(r, dict) and "text" in r][-8:]
+        except Exception:
+            pass
+        return []
 
-        self._tbtn_1.grid(row=0, column=0, padx=(0, 4), pady=(0, 4), sticky="ew")
-        self._tbtn_5.grid(row=0, column=1, pady=(0, 4), sticky="ew")
-        self._tbtn_10.grid(row=1, column=0, padx=(0, 4), pady=(0, 4), sticky="ew")
-        self._tbtn_25.grid(row=1, column=1, pady=(0, 4), sticky="ew")
-        self._tbtn_sw.grid(row=2, column=0, columnspan=2, sticky="ew")
-        self._timer_frame.columnconfigure(0, weight=1)
-        self._timer_frame.columnconfigure(1, weight=1)
+    def _save_reminders(self):
+        try:
+            REMINDERS_PATH.parent.mkdir(parents=True, exist_ok=True)
+            REMINDERS_PATH.write_text(json.dumps(self._reminders[-8:], ensure_ascii=False, indent=2), encoding="utf-8")
+        except Exception:
+            pass
 
+    def _set_schedule_tab(self, tab: str):
+        self._schedule_tab = tab
+        self._tab_ev_btn.configure(fg=C_PRI if tab == "events" else C_SUBTEXT, bg=C_HOVER if tab == "events" else C_PANEL)
+        self._tab_rem_btn.configure(fg=C_PRI if tab == "reminders" else C_SUBTEXT, bg=C_HOVER if tab == "reminders" else C_PANEL)
+        self._render_schedule_body()
+
+    def _render_schedule_body(self):
+        for w in self._sched_body.winfo_children():
+            w.destroy()
+        open_rem = sum(1 for r in self._reminders if not r.get("done"))
+        self._tab_rem_btn.configure(text=f"Anımsatıcılar ({open_rem})")
+
+        if self._schedule_tab == "events":
+            tk.Label(
+                self._sched_body,
+                text="Sesli komutla etkinlik ekle veya Google Takvim'i doğrudan aç.",
+                fg=C_SUBTEXT, bg=C_CARD, font=font_body(8), anchor="w", wraplength=310, justify="left",
+            ).pack(fill="x", pady=(0, 8))
+            row = tk.Frame(self._sched_body, bg=C_CARD)
+            row.pack(fill="x")
+            tk.Button(
+                row, text="📅 Google Takvim", command=lambda: self._send_quick_command("Google Takvimimi aç."),
+                fg=C_TEXT, bg=C_PANEL, activeforeground="#050608", activebackground=C_PRI,
+                font=font_body_bold(8), borderwidth=0, cursor="hand2",
+                highlightthickness=1, highlightbackground=C_BORDER, pady=5,
+            ).pack(side="left", fill="x", expand=True, padx=(0, 5))
+            tk.Button(
+                row, text="💬 WhatsApp", command=self._prefill_whatsapp,
+                fg=C_TEXT, bg=C_PANEL, activeforeground="#050608", activebackground=C_PRI,
+                font=font_body_bold(8), borderwidth=0, cursor="hand2",
+                highlightthickness=1, highlightbackground=C_BORDER, pady=5,
+            ).pack(side="left", fill="x", expand=True)
+        else:
+            form = tk.Frame(self._sched_body, bg=C_CARD)
+            form.pack(fill="x", pady=(0, 6))
+            self._rem_var = tk.StringVar()
+            ent = tk.Entry(
+                form, textvariable=self._rem_var, fg=C_TEXT, bg=C_PANEL, insertbackground=C_PRI,
+                borderwidth=0, font=font_body(8), highlightthickness=1, highlightbackground=C_BORDER,
+            )
+            ent.pack(side="left", fill="x", expand=True, ipady=3, padx=(0, 5))
+            ent.bind("<Return>", lambda _e: self._add_reminder())
+            tk.Button(
+                form, text="+", command=self._add_reminder,
+                fg=C_PRI, bg=C_PANEL, activeforeground="#050608", activebackground=C_PRI,
+                font=font_body_bold(9), borderwidth=0, cursor="hand2",
+                highlightthickness=1, highlightbackground=C_BORDER, width=3,
+            ).pack(side="right")
+
+            if not self._reminders:
+                tk.Label(self._sched_body, text="Henüz anımsatıcı yok.", fg=C_MID, bg=C_CARD, font=font_body(8)).pack(pady=6)
+            else:
+                for idx, r in enumerate(reversed(self._reminders[-4:])):
+                    real_idx = len(self._reminders) - 1 - idx
+                    done = bool(r.get("done"))
+                    row = tk.Frame(self._sched_body, bg=C_CARD)
+                    row.pack(fill="x", pady=1)
+                    tk.Button(
+                        row, text="✓" if done else "○", command=lambda i=real_idx: self._toggle_reminder(i),
+                        fg=C_GREEN if done else C_SUBTEXT, bg=C_CARD, borderwidth=0, cursor="hand2",
+                        font=font_body_bold(9),
+                    ).pack(side="left")
+                    lbl = r["text"] if len(r["text"]) <= 32 else r["text"][:29] + "..."
+                    tk.Label(row, text=lbl, fg=C_MID if done else "#D6DAE3", bg=C_CARD, font=font_body(8), anchor="w").pack(side="left", fill="x", expand=True, padx=4)
+                    tk.Button(
+                        row, text="✕", command=lambda i=real_idx: self._delete_reminder(i),
+                        fg=C_MID, bg=C_CARD, activeforeground=C_RED, activebackground=C_CARD,
+                        font=font_body_bold(7), borderwidth=0, cursor="hand2",
+                    ).pack(side="right")
+
+    def _add_reminder(self):
+        txt = self._rem_var.get().strip()
+        if not txt:
+            return
+        self._reminders.append({"text": txt, "done": False, "time": time.strftime("%H:%M")})
+        self._save_reminders()
+        self._render_schedule_body()
+
+    def _toggle_reminder(self, idx: int):
+        if 0 <= idx < len(self._reminders):
+            self._reminders[idx]["done"] = not self._reminders[idx].get("done", False)
+            self._save_reminders()
+            self._render_schedule_body()
+
+    def _delete_reminder(self, idx: int):
+        if 0 <= idx < len(self._reminders):
+            self._reminders.pop(idx)
+            self._save_reminders()
+            self._render_schedule_body()
+
+    # ── Timer Actions ────────────────────────────────────────────────────────
     def _start_countdown(self, seconds: int):
         self._timer_mode = "countdown"
         self._timer_total = float(seconds)
         self._timer_end = time.time() + seconds
+        self._tbtn_sw.configure(text="Kronometre Başlat", fg=C_SUBTEXT, bg=C_PANEL)
+        self.focus_panel("timer", duration_ms=3200)
         self.write_log(f"SYS: {seconds // 60} dakikalık zamanlayıcı başlatıldı.")
 
     def _toggle_stopwatch(self):
         if self._timer_mode == "stopwatch":
             self._timer_mode = "idle"
-            self._tbtn_sw.configure(text="⏱ KRONOMETRE")
+            self._tbtn_sw.configure(text="Kronometre Başlat", fg=C_SUBTEXT, bg=C_PANEL)
         else:
             self._timer_mode = "stopwatch"
             self._stopwatch_start = time.time()
-            self._tbtn_sw.configure(text="⏹ DURDUR")
+            self._tbtn_sw.configure(text="Kronometreyi Durdur", fg=C_GREEN, bg="#0E1E14")
+            self.focus_panel("timer", duration_ms=3200)
 
-    # ── Üst Bar Kontrolleri ──────────────────────────────────────────────────
-    def _build_top_bar_controls(self):
-        btn_style = dict(
-            bg=C_BG, activebackground=C_CARD, borderwidth=0,
-            cursor="hand2", font=font_body_bold(9), padx=8, pady=4,
-        )
-        self._top_mic_btn = tk.Button(
-            self.root, text="● MİKROFON AÇIK", fg=C_PRI, activeforeground=C_GOLD,
-            command=self._toggle_mute, **btn_style
-        )
-        self._top_cam_btn = tk.Button(
-            self.root, text="● KAMERA KAPALI", fg=C_SUBTEXT, activeforeground=C_TEXT,
-            command=self._toggle_webcam_ui, **btn_style
-        )
-        self._top_set_btn = tk.Button(
-            self.root, text="AYARLAR", fg=C_SUBTEXT, activeforeground=C_PRI,
-            command=self._toggle_settings_panel, **btn_style
-        )
+    def _reset_timer(self):
+        self._timer_mode = "idle"
+        self._tbtn_sw.configure(text="Kronometre Başlat", fg=C_SUBTEXT, bg=C_PANEL)
 
-    def _refresh_top_bar_buttons(self):
-        if self.muted:
-            self._top_mic_btn.configure(text="● MİKROFON KAPALI", fg=C_RED)
+    # ── Window & Fullscreen ──────────────────────────────────────────────────
+    def _force_taskbar_visibility(self):
+        if platform.system() != "Windows":
+            return
+        try:
+            import ctypes
+            hwnd = self.root.winfo_id()
+            hwnd = ctypes.windll.user32.GetAncestor(hwnd, 2) or hwnd
+            style = ctypes.windll.user32.GetWindowLongW(hwnd, -20)
+            style = (style & ~0x00000080) | 0x00040000
+            ctypes.windll.user32.SetWindowLongW(hwnd, -20, style)
+            self.root.withdraw()
+            self.root.after(10, lambda: (self.root.deiconify(), self.root.lift(), self.root.focus_force()))
+        except Exception:
+            pass
+
+    def _enter_fullscreen(self):
+        try:
+            self.root.state("zoomed")
+        except Exception:
+            pass
+        try:
+            self.root.attributes("-fullscreen", True)
+        except Exception:
+            pass
+        self.root.after(50, self._force_taskbar_visibility)
+
+    def _toggle_fullscreen(self):
+        self._fullscreen = not self._fullscreen
+        if self._fullscreen:
+            self._enter_fullscreen()
         else:
-            self._top_mic_btn.configure(text="● MİKROFON AÇIK", fg=C_PRI)
-        if self._webcam_active:
-            self._top_cam_btn.configure(text="● KAMERA AÇIK", fg=C_GREEN)
+            try:
+                self.root.attributes("-fullscreen", False)
+            except Exception:
+                pass
+            try:
+                self.root.state("normal")
+            except Exception:
+                pass
+            self.root.geometry(self._window_geometry)
+
+    def _esc_action(self):
+        if self._fullscreen:
+            self._toggle_fullscreen()
         else:
-            self._top_cam_btn.configure(text="● KAMERA KAPALI", fg=C_SUBTEXT)
+            self._shutdown()
 
-    # ── Alt Komut Çubuğu ─────────────────────────────────────────────────────
-    def _build_bottom_bar(self):
-        self._input_var = tk.StringVar()
-        self._input_entry = tk.Entry(
-            self.root, textvariable=self._input_var,
-            fg=C_MID, bg="#0A0C10", insertbackground=C_PRI,
-            borderwidth=0, font=font_body(10),
-            highlightthickness=1, highlightbackground=C_DIM, highlightcolor=C_PRI,
-        )
-        self._input_entry.insert(0, "> KONUŞ YA DA YAZ")
-        self._input_entry.bind("<FocusIn>", self._on_cmd_focus_in)
-        self._input_entry.bind("<FocusOut>", self._on_cmd_focus_out)
-        self._input_entry.bind("<Return>", self._on_input_submit)
-        self._input_entry.bind("<KP_Enter>", self._on_input_submit)
-
-        self._pause_btn = tk.Button(
-            self.root, text="⏸", command=self._toggle_pause,
-            fg=C_SUBTEXT, bg="#0D1016", activeforeground=C_PRI, activebackground="#161A24",
-            font=font_body_bold(11), borderwidth=0, cursor="hand2",
-            highlightthickness=1, highlightbackground=C_DIM,
-        )
-        self._shutdown_btn = tk.Button(
-            self.root, text="⏻  KAPAT", command=self._shutdown,
-            fg=C_RED, bg="#140B0E", activeforeground="#FFFFFF", activebackground=C_RED,
-            font=font_body_bold(9), borderwidth=0, cursor="hand2",
-            highlightthickness=1, highlightbackground="#3B1A22",
-        )
-        self._ig_btn = tk.Button(
-            self.root, text="VORION ROBOTICS ↗",
-            command=self._open_instagram,
-            fg=C_PRI, bg=C_BG, activeforeground=C_GOLD, activebackground=C_BG,
-            font=font_body_bold(8), borderwidth=0, cursor="hand2",
-        )
-
+    # ── Interactions & Callbacks ─────────────────────────────────────────────
     @staticmethod
     def _open_instagram():
-        import webbrowser
         webbrowser.open("https://www.instagram.com/vorionrobotics/")
 
+    def _open_data_folder(self):
+        try:
+            os.startfile(str(data_path()))
+        except Exception as exc:
+            self.write_log(f"SYS: Klasör açılamadı — {exc}")
+
     def _on_cmd_focus_in(self, _e):
-        if self._input_entry.get() == "> KONUŞ YA DA YAZ":
+        if self._input_entry.get().startswith("Konuş ya da komut yaz"):
             self._input_entry.delete(0, tk.END)
             self._input_entry.configure(fg=C_TEXT)
 
     def _on_cmd_focus_out(self, _e):
         if not self._input_entry.get().strip():
-            self._input_entry.insert(0, "> KONUŞ YA DA YAZ")
+            self._input_entry.insert(0, "Konuş ya da komut yaz... (örn. sistem bilgisi, 5 dakika zamanlayıcı, ekranı analiz et)")
             self._input_entry.configure(fg=C_MID)
 
-    # ── Settings Panel ───────────────────────────────────────────────────────
-    def _build_settings_panel(self):
-        self._settings_panel = tk.Frame(
-            self.root, bg=C_CARD, highlightbackground=C_PRI, highlightthickness=1,
-        )
-        self._settings_panel.place_forget()
+    def _on_input_submit(self, _e=None):
+        text = self._input_var.get().strip()
+        if not text or text.startswith("Konuş ya da komut yaz"):
+            return
+        if self.paused:
+            self.write_log("SYS: VORION duraklatılmış durumda.")
+            return
+        self._input_var.set("")
+        if text.lower() in ("sus", "dur", "stop", "sessiz", "kes"):
+            self._stop_speaking_click()
+            return
+        if self.on_text_command:
+            threading.Thread(target=self.on_text_command, args=(text,), daemon=True).start()
+        else:
+            self.write_log(f"Siz: {text}")
 
-        self._settings_title = tk.Label(
-            self._settings_panel, text="VORION AYARLAR",
-            fg=C_PRI, bg=C_CARD, font=font_display(11),
-        )
-        self._settings_tab_settings = tk.Button(
-            self._settings_panel, text="AYARLAR", command=lambda: self._set_settings_tab("settings"),
-            fg=C_PRI, bg="#1B160D", borderwidth=0, font=font_body_bold(9), cursor="hand2", padx=12, pady=4,
-        )
-        self._settings_tab_debug = tk.Button(
-            self._settings_panel, text="DEBUG", command=lambda: self._set_settings_tab("debug"),
-            fg=C_SUBTEXT, bg=C_PANEL, borderwidth=0, font=font_body_bold(9), cursor="hand2", padx=12, pady=4,
-        )
-        self._settings_body = tk.Frame(self._settings_panel, bg=C_CARD)
-        self._debug_body = tk.Frame(self._settings_panel, bg=C_CARD)
-        self._settings_status_primary = tk.Label(
-            self._settings_body, text="", fg=C_TEXT, bg=C_CARD, font=font_body_bold(9), anchor="w"
-        )
-        self._debug_text = tk.Text(
-            self._debug_body, fg=C_TEXT, bg="#080A0F", insertbackground=C_PRI,
-            borderwidth=0, wrap="word", font=font_body(9), padx=8, pady=8,
-            highlightthickness=1, highlightbackground=C_DIM,
-        )
-        self._debug_text.tag_config("info", foreground=C_TEXT)
-        self._debug_text.tag_config("warn", foreground=C_GOLD)
-        self._debug_text.tag_config("err",  foreground=C_RED)
-        self._debug_text.configure(state="disabled")
-        self._render_debug_logs()
-        self._refresh_settings_status()
+    def _handle_quick_prompt(self, payload: str):
+        if payload == "__timer_300__":
+            self._start_countdown(300)
+        else:
+            self._send_quick_command(payload)
 
-    def _toggle_settings_panel(self):
-        self._settings_open = not self._settings_open
-        self._place_layout_widgets()
+    def _send_quick_command(self, text: str):
+        if self.paused:
+            self.write_log("SYS: VORION duraklatılmış durumda.")
+            return
+        if self.on_text_command:
+            threading.Thread(target=self.on_text_command, args=(text,), daemon=True).start()
+        else:
+            self.write_log(f"Siz: {text}")
 
-    def _set_settings_tab(self, tab: str):
-        self._settings_tab = "debug" if tab == "debug" else "settings"
-        self._settings_tab_settings.configure(
-            fg=C_PRI if self._settings_tab == "settings" else C_SUBTEXT,
-            bg="#1B160D" if self._settings_tab == "settings" else C_PANEL,
-        )
-        self._settings_tab_debug.configure(
-            fg=C_PRI if self._settings_tab == "debug" else C_SUBTEXT,
-            bg="#1B160D" if self._settings_tab == "debug" else C_PANEL,
-        )
-        self._place_layout_widgets()
+    def _prefill_whatsapp(self):
+        self._input_entry.focus_set()
+        self._input_entry.delete(0, tk.END)
+        self._input_entry.configure(fg=C_TEXT)
+        self._input_entry.insert(0, "WhatsApp'tan mesaj gönder: ")
+        self._input_entry.icursor(tk.END)
 
-    def _build_api_button(self, parent):
-        self._api_btn = tk.Button(
-            parent, text="⚙ API AYARLARI", command=self._open_api_settings,
-            fg=C_PRI, bg="#1B160D", activeforeground="#050608", activebackground=C_PRI,
-            font=font_body_bold(9), borderwidth=0, cursor="hand2", padx=10, pady=6,
-        )
+    def _stop_speaking_click(self):
+        self.write_log("SYS: ⏹ Ses kesildi.")
+        if self.on_stop_command:
+            threading.Thread(target=self.on_stop_command, daemon=True).start()
 
-    def _build_sfx_button(self, parent):
-        self._sfx_on = True
-        self._sfx_btn = tk.Button(
-            parent, text="♪ SFX AÇIK", command=self._toggle_sfx,
-            fg=C_PRI, bg="#1B160D", activeforeground="#050608", activebackground=C_PRI,
-            font=font_body_bold(9), borderwidth=0, cursor="hand2", padx=10, pady=6,
+    def _toggle_webcam_ui(self):
+        if self.on_webcam_toggle:
+            self.on_webcam_toggle(not self._webcam_active)
+
+    def _toggle_mute(self):
+        self.muted = not self.muted
+        self._refresh_top_bar_buttons()
+        self.write_log("SYS: Mikrofon kapatıldı." if self.muted else "SYS: Mikrofon açık.")
+        self._sync_sound_state()
+
+    def _toggle_pause(self):
+        self.paused = not self.paused
+        self._pause_btn.configure(
+            text="▶  Devam Et (F5)" if self.paused else "⏸  Duraklat (F5)",
+            fg=C_PRI if self.paused else C_TEXT,
         )
+        if self.paused:
+            self.set_state("PAUSED")
+            self.write_log("SYS: VORION duraklatıldı.")
+        else:
+            self.set_state("LISTENING")
+            self.write_log("SYS: VORION devam ediyor...")
+        self._sync_sound_state()
+        if self.on_pause_toggle:
+            threading.Thread(target=self.on_pause_toggle, args=(self.paused,), daemon=True).start()
+
+    def _shutdown(self):
+        self.sound.stop_all()
+        self.root.after(180, os._exit, 0)
+
+    def _sync_sound_state(self):
+        enabled = self._sfx_on and not self.paused
+        self.sound.set_enabled(enabled)
+        if enabled and self._vorion_state == "THINKING":
+            self.sound.start_thinking()
+        if enabled != self._effects_active:
+            self._effects_active = enabled
+            if self.on_effects_state_change:
+                threading.Thread(target=self.on_effects_state_change, args=(enabled,), daemon=True).start()
 
     def _toggle_sfx(self):
         self._sfx_on = not self._sfx_on
         self._sfx_btn.configure(
-            text="♪ SFX AÇIK" if self._sfx_on else "♪ SFX KAPALI",
+            text="♪ SFX Açık" if self._sfx_on else "♪ SFX Kapalı",
             fg=C_PRI if self._sfx_on else C_SUBTEXT,
         )
         self._sync_sound_state()
 
-    def _build_fx_slider(self, parent):
-        self._volume_label = tk.Label(
-            parent, text=f"FX SEVİYESİ  {int(self.sound.get_volume() * 100)}%",
-            fg=C_PRI, bg=C_CARD, font=font_body_bold(9),
-        )
-        self._volume_scale = tk.Scale(
-            parent, from_=0, to=100, orient="horizontal", length=260, showvalue=False,
-            resolution=1, troughcolor="#1C1F2B", bg=C_CARD, fg=C_TEXT,
-            activebackground=C_PRI, highlightthickness=0, borderwidth=0, sliderlength=16, width=8,
-            command=self._on_volume_change,
-        )
-        self._volume_scale.set(int(self.sound.get_volume() * 100))
-
     def _on_volume_change(self, value):
         try:
-            volume = max(0, min(100, int(float(value))))
+            vol = max(0, min(100, int(float(value))))
         except (TypeError, ValueError):
             return
-        self._volume_label.configure(text=f"FX SEVİYESİ  {volume}%")
-        self.sound.set_volume(volume / 100.0)
-
-    def _build_voice_selector(self, parent):
-        self._voice_var = tk.StringVar(value=self._current_voice)
-        self._voice_label = tk.Label(parent, text="SES TONU", fg=C_SUBTEXT, bg=C_CARD, font=font_body_bold(8))
-        self._voice_menu = tk.OptionMenu(parent, self._voice_var, *VOICES, command=self._on_voice_select)
-        self._voice_menu.config(
-            fg=C_PRI, bg=C_PANEL, activeforeground=C_BG, activebackground=C_PRI,
-            font=font_body(10), borderwidth=0, highlightthickness=1, highlightbackground=C_DIM, width=12)
-        self._voice_menu["menu"].config(
-            fg=C_PRI, bg=C_PANEL, font=font_body(10), activeforeground=C_BG, activebackground=C_PRI)
+        self._volume_label.configure(text=f"SFX Ses Seviyesi · %{vol}")
+        self.sound.set_volume(vol / 100.0)
 
     def _on_voice_select(self, voice: str):
         self._current_voice = voice
         save_app_config({"voice": voice})
+        self._voice_badge_lbl.configure(text=f"Ses: {voice}")
+        for vn, btn in self._voice_btns.items():
+            active = (vn == voice)
+            btn.configure(
+                fg="#050608" if active else C_TEXT,
+                bg=C_PRI if active else C_PANEL,
+                highlightbackground=C_PRI if active else C_BORDER,
+            )
         if self.on_voice_change:
             threading.Thread(target=self.on_voice_change, args=(voice,), daemon=True).start()
 
@@ -907,16 +1966,6 @@ class VorionUI:
             return startup_shortcut_path().exists()
         except Exception:
             return False
-
-    def _build_autostart_button(self, parent):
-        on = self._is_autostart_installed()
-        self._autostart_btn = tk.Button(
-            parent,
-            text=f"{'◉' if on else '○'} AÇILIŞTA BAŞLAT {'[AÇIK]' if on else '[KAPALI]'}",
-            command=self._toggle_autostart,
-            fg=C_GREEN if on else C_SUBTEXT, bg=C_PANEL,
-            font=font_body_bold(9), borderwidth=0, cursor="hand2", pady=6,
-        )
 
     def _toggle_autostart(self):
         try:
@@ -931,14 +1980,8 @@ class VorionUI:
             self.write_log(f"SYS: Autostart hatası — {exc}")
         on = self._is_autostart_installed()
         self._autostart_btn.configure(
-            text=f"{'◉' if on else '○'} AÇILIŞTA BAŞLAT {'[AÇIK]' if on else '[KAPALI]'}",
+            text=f"{'◉' if on else '○'}  Windows Açılışında Başlat  {'[AÇIK]' if on else '[KAPALI]'}",
             fg=C_GREEN if on else C_SUBTEXT,
-        )
-
-    def _build_shortcut_button(self, parent):
-        self._shortcut_btn = tk.Button(
-            parent, text="⊞ MASAÜSTÜNE KISAYOL EKLE", command=self._create_desktop_shortcut,
-            fg=C_SUBTEXT, bg=C_PANEL, font=font_body_bold(9), borderwidth=0, cursor="hand2", pady=6,
         )
 
     def _create_desktop_shortcut(self):
@@ -947,167 +1990,21 @@ class VorionUI:
                 from make_shortcut import create_desktop_shortcut
                 create_desktop_shortcut()
                 self.write_log("SYS: Masaüstü kısayolu oluşturuldu.")
-                self.root.after(0, lambda: self._shortcut_btn.configure(text="✓ KISAYOL EKLENDİ", fg=C_GREEN))
+                self.root.after(0, lambda: self._shortcut_btn.configure(text="✓  Masaüstü Kısayolu Eklendi", fg=C_GREEN))
             except Exception as exc:
                 self.write_log(f"SYS: Kısayol hatası — {exc}")
         threading.Thread(target=_run, daemon=True).start()
 
-    def _layout_settings_controls(self):
-        inner_w = 296
-        self._api_btn.place(x=0, y=4, width=142, height=32)
-        self._sfx_btn.place(x=152, y=4, width=144, height=32)
-        self._settings_status_primary.place(x=0, y=44, width=inner_w)
-        self._volume_label.place(x=0, y=74)
-        self._volume_scale.place(x=0, y=96, width=inner_w, height=26)
-        self._voice_label.place(x=0, y=138)
-        self._voice_menu.place(x=86, y=132, width=inner_w - 86, height=30)
-        self._autostart_btn.place(x=0, y=178, width=inner_w, height=32)
-        self._shortcut_btn.place(x=0, y=218, width=inner_w, height=32)
-
     def _refresh_settings_status(self):
         if not hasattr(self, "_settings_status_primary"):
             return
-        cfg = load_app_config()
-        ok = bool(str(cfg.get("gemini_api_key", "") or "").strip())
+        ok = has_gemini_api_key()
         self._settings_status_primary.configure(
-            text="● Gemini API Bağlı" if ok else "○ Gemini API Eksik",
+            text="●  Gemini API Bağlı" if ok else "○  Gemini API Anahtarı Eksik",
             fg=C_GREEN if ok else C_RED,
         )
 
-    def write_debug(self, text: str, level: str = "INFO"):
-        clean = " ".join(str(text or "").split())
-        if clean:
-            self.root.after(0, self._append_debug_entry, clean, level)
-
-    def _append_debug_entry(self, text: str, level: str = "INFO"):
-        stamp = time.strftime("%H:%M:%S")
-        self._debug_entries.append((level.upper(), f"[{stamp}] {level.upper()}: {text}"))
-        self._render_debug_logs()
-
-    def _render_debug_logs(self):
-        if not hasattr(self, "_debug_text"):
-            return
-        self._debug_text.configure(state="normal")
-        self._debug_text.delete("1.0", tk.END)
-        if not self._debug_entries:
-            self._debug_text.insert(tk.END, "Henüz kayıtlı hata yok.\n", "info")
-        else:
-            for lvl, line in self._debug_entries:
-                tag = "err" if lvl == "ERROR" else "warn" if lvl == "WARN" else "info"
-                self._debug_text.insert(tk.END, line + "\n", tag)
-        self._debug_text.see(tk.END)
-        self._debug_text.configure(state="disabled")
-
-    def _place_layout_widgets(self):
-        # Üst bar butonları (sağ taraf)
-        self._top_set_btn.place(x=self.W - 148, y=11, width=76, height=28)
-        self._top_cam_btn.place(x=self.W - 294, y=11, width=136, height=28)
-        self._top_mic_btn.place(x=self.W - 442, y=11, width=140, height=28)
-
-        # Sol panel: Zamanlayıcı butonları & Not giriş kutusu
-        timer_y = HDR_H + 340
-        self._timer_frame.place(x=108, y=timer_y, width=self.LEFT_W - 124, height=82)
-        notes_y = self.H - FOOTER_H - 44
-        self._note_entry.place(x=22, y=notes_y, width=self.LEFT_W - 40, height=30)
-
-        # Sağ panel: Sohbet akışı (Hava + Takvim kartlarının altında)
-        chat_x = self.W - self.RIGHT_W + 14
-        chat_y = HDR_H + 286
-        chat_w = self.RIGHT_W - 28
-        chat_h = max(140, self.H - FOOTER_H - chat_y - 16)
-        self.log_frame.place(x=chat_x, y=chat_y, width=chat_w, height=chat_h)
-
-        # Alt komut çubuğu
-        bar_y = self.H - FOOTER_H + 11
-        cmd_w = min(560, int(self.W * 0.42))
-        cmd_x = self.FCX - cmd_w // 2
-        self._input_entry.place(x=cmd_x, y=bar_y, width=cmd_w, height=34)
-        self._ig_btn.place(x=18, y=bar_y + 4, width=148, height=26)
-        self._shutdown_btn.place(x=self.W - 104, y=bar_y, width=88, height=34)
-        self._pause_btn.place(x=self.W - 146, y=bar_y, width=34, height=34)
-
-        # Ayarlar açılır paneli (sağ üstten aşağı)
-        if self._settings_open:
-            pw, ph = 320, 344
-            px = self.W - pw - 16
-            py = HDR_H + 8
-            self._settings_panel.place(x=px, y=py, width=pw, height=ph)
-            self._settings_panel.lift()
-            self._settings_title.place(x=14, y=12)
-            self._settings_tab_settings.place(x=14, y=42)
-            self._settings_tab_debug.place(x=112, y=42)
-            if self._settings_tab == "debug":
-                self._settings_body.place_forget()
-                self._debug_body.place(x=12, y=78, width=pw - 24, height=ph - 90)
-                self._debug_text.place(x=0, y=0, width=pw - 24, height=ph - 90)
-                self._debug_body.lift()
-            else:
-                self._debug_body.place_forget()
-                self._settings_body.place(x=12, y=78, width=pw - 24, height=ph - 90)
-                self._settings_body.lift()
-        else:
-            self._settings_panel.place_forget()
-
-    # ── Etkileşim & Durum ────────────────────────────────────────────────────
-    def _on_input_submit(self, _e=None):
-        text = self._input_var.get().strip()
-        if not text or text == "> KONUŞ YA DA YAZ":
-            return
-        if self.paused:
-            self.write_log("SYS: VORION duraklatılmış durumda.")
-            return
-        self._input_var.set("")
-        if text.lower() in ("sus", "dur", "stop", "sessiz", "kes"):
-            self.write_log("SYS: ⏹ Ses kesildi.")
-            if self.on_stop_command:
-                threading.Thread(target=self.on_stop_command, daemon=True).start()
-            return
-        if self.on_text_command:
-            threading.Thread(target=self.on_text_command, args=(text,), daemon=True).start()
-
-    def _toggle_webcam_ui(self):
-        if self.on_webcam_toggle:
-            self.on_webcam_toggle(not self._webcam_active)
-
-    def _toggle_mute(self):
-        self.muted = not self.muted
-        self._refresh_top_bar_buttons()
-        self.write_log("SYS: Mikrofon kapatıldı." if self.muted else "SYS: Mikrofon açık.")
-        self._sync_sound_state()
-
-    def _on_canvas_click(self, event):
-        dx = event.x - self.FCX
-        dy = event.y - self.FCY
-        if dx * dx + dy * dy <= (self.FACE * 0.42) ** 2:
-            self._toggle_pause()
-
-    def _toggle_pause(self):
-        self.paused = not self.paused
-        self._pause_btn.configure(text="▶" if self.paused else "⏸", fg=C_PRI if self.paused else C_SUBTEXT)
-        if self.paused:
-            self.set_state("PAUSED")
-            self.write_log("SYS: VORION duraklatıldı.")
-        else:
-            self.set_state("THINKING")
-            self.write_log("SYS: VORION devam ediyor...")
-        self._sync_sound_state()
-        if self.on_pause_toggle:
-            threading.Thread(target=self.on_pause_toggle, args=(self.paused,), daemon=True).start()
-
-    def _shutdown(self):
-        self.sound.stop_all()
-        self.root.after(200, os._exit, 0)
-
-    def _sync_sound_state(self):
-        enabled = self._sfx_on and not self.paused
-        self.sound.set_enabled(enabled)
-        if enabled and self._vorion_state == "THINKING":
-            self.sound.start_thinking()
-        if enabled != self._effects_active:
-            self._effects_active = enabled
-            if self.on_effects_state_change:
-                threading.Thread(target=self.on_effects_state_change, args=(enabled,), daemon=True).start()
-
+    # ── Public API (called from main.py) ─────────────────────────────────────
     def set_state(self, state: str):
         previous = getattr(self, "_vorion_state", "")
         self._vorion_state = state
@@ -1145,35 +2042,53 @@ class VorionUI:
         self._panel_focus = (section or "").strip().lower()
         self._panel_focus_until = time.time() + max(0.8, duration_ms / 1000.0)
 
-    # ── Webcam ───────────────────────────────────────────────────────────────
-    def _calc_cam_layout(self):
-        center_w  = self.CENTER_X1 - self.CENTER_X0
-        cam_w     = min(center_w - 40, 540)
-        cam_h     = int(cam_w * 9 / 16)
-        total_h   = self.CTRL_Y - HDR_H
-        remaining = total_h - cam_h - 24
-        new_face  = max(110, min(int(remaining * 0.72), int(center_w * 0.56), 360))
-        new_cy    = HDR_H + cam_h + 14 + remaining // 2
-        shift     = new_cy - self.FCY
-        cam_x     = self.FCX - cam_w // 2
-        cam_y     = HDR_H + 10
-        return cam_w, cam_h, cam_x, cam_y, shift, new_face
+    def hide_for_screenshot(self):
+        done = threading.Event()
+        def _do():
+            try:
+                self.root.withdraw()
+                self.root.update_idletasks()
+            except Exception:
+                pass
+            finally:
+                done.set()
+        try:
+            self.root.after(0, _do)
+            done.wait(timeout=1.0)
+            time.sleep(0.22)
+        except Exception:
+            pass
 
+    def restore_after_screenshot(self):
+        def _do():
+            try:
+                self.root.deiconify()
+                self.root.lift()
+                if self._fullscreen:
+                    try:
+                        self.root.attributes("-fullscreen", True)
+                    except Exception:
+                        pass
+            except Exception:
+                pass
+        try:
+            self.root.after(0, _do)
+        except Exception:
+            pass
+
+    # ── Webcam ───────────────────────────────────────────────────────────────
     def set_webcam_active(self, active: bool):
         self._webcam_active = bool(active)
-        self.root.after(0, self._refresh_top_bar_buttons)
-        if active:
-            _, _, _, _, shift, face = self._calc_cam_layout()
-            self._cam_orb_shift_target = float(shift)
-            self._cam_orb_face_target  = float(face)
-            if self._cam_orb_face < 1.0:
-                self._cam_orb_face = float(self.FACE)
-        else:
-            self._cam_orb_shift_target = 0.0
-            self._cam_orb_face_target  = float(self.FACE)
-            self._webcam_photo = None
-            if self._cam_label is not None:
-                self._cam_label.place_forget()
+        def _apply():
+            self._refresh_top_bar_buttons()
+            if self._webcam_active:
+                self._cam_container.pack(side="top", fill="x", padx=16, pady=(14, 4))
+                self._orb_canvas.configure(width=208, height=208)
+            else:
+                self._cam_container.pack_forget()
+                self._webcam_photo = None
+                self._orb_canvas.configure(width=296, height=296)
+        self.root.after(0, _apply)
         self.write_log(f"SYS: Kamera {'CANLI' if active else 'KAPALI'}")
 
     def update_webcam_preview(self, jpeg_bytes: bytes) -> None:
@@ -1183,12 +2098,11 @@ class VorionUI:
         if not self._webcam_active:
             return
         try:
-            import io
-            cam_w, cam_h, cam_x, cam_y, _, _ = self._calc_cam_layout()
+            cam_w = max(360, min(560, self._cam_container.winfo_width() - 16))
+            cam_h = int(cam_w * 9 / 16)
             img = Image.open(io.BytesIO(jpeg_bytes))
             iw, ih = img.size
-            tr = cam_w / cam_h
-            sr = iw / ih
+            tr, sr = cam_w / cam_h, iw / ih
             if sr > tr:
                 nw = int(ih * tr)
                 img = img.crop(((iw - nw) // 2, 0, (iw + nw) // 2, ih))
@@ -1197,17 +2111,122 @@ class VorionUI:
                 img = img.crop((0, (ih - nh) // 2, iw, (ih + nh) // 2))
             img = img.resize((cam_w, cam_h), Image.Resampling.LANCZOS)
             photo = ImageTk.PhotoImage(img)
-            if self._cam_label is None:
-                self._cam_label = tk.Label(self.root, bg=C_BG, highlightthickness=1, highlightbackground=C_PRI)
             self._cam_label.configure(image=photo)
             self._webcam_photo = photo
-            self._cam_label.place(x=cam_x, y=cam_y, width=cam_w, height=cam_h)
-            self._cam_label.lift(self.bg)
         except Exception:
             pass
 
-    # ── Log ──────────────────────────────────────────────────────────────────
+    # ── Logging & Debug ──────────────────────────────────────────────────────
+    def write_debug(self, text: str, level: str = "INFO"):
+        clean = " ".join(str(text or "").split())
+        if clean:
+            self.root.after(0, self._append_debug_entry, clean, level)
+
+    def _append_debug_entry(self, text: str, level: str = "INFO"):
+        stamp = time.strftime("%H:%M:%S")
+        self._debug_entries.append((level.upper(), f"[{stamp}] {level.upper()}: {text}"))
+        self._render_debug_logs()
+
+    def _clear_debug_logs(self):
+        self._debug_entries.clear()
+        self._render_debug_logs()
+
+    def _render_debug_logs(self):
+        if not hasattr(self, "_debug_text"):
+            return
+        self._debug_text.configure(state="normal")
+        self._debug_text.delete("1.0", tk.END)
+        if not self._debug_entries:
+            self._debug_text.insert(tk.END, "Henüz kayıtlı sistem/hata günlüğü yok.\n", "info")
+        else:
+            for lvl, line in self._debug_entries:
+                tag = "err" if lvl == "ERROR" else "warn" if lvl == "WARN" else "info"
+                self._debug_text.insert(tk.END, line + "\n", tag)
+        self._debug_text.see(tk.END)
+        self._debug_text.configure(state="disabled")
+
+    def _clear_chat_log(self):
+        self._msg_count = 0
+        self._chat_count_lbl.configure(text="0 ileti")
+        self.log_text.configure(state="normal")
+        self.log_text.delete("1.0", tk.END)
+        self.log_text.configure(state="disabled")
+
     def write_log(self, text: str):
+        if self.on_log_mirror:
+            try:
+                self.on_log_mirror(str(text))
+            except Exception:
+                pass
+        try:
+            self.root.after(0, self._write_log_main, str(text))
+        except Exception:
+            pass
+
+    def _click_remote_toggle(self):
+        if self.on_remote_toggle:
+            threading.Thread(target=self.on_remote_toggle, args=(not self._remote_running,), daemon=True).start()
+
+    def _click_remote_save_account(self):
+        if not self.on_remote_save_account:
+            return
+        u = self._rm_user_var.get().strip()
+        p = self._rm_pass_var.get().strip()
+        ok, msg = self.on_remote_save_account(u, p)
+        self._rm_acc_msg.configure(text=msg, fg=C_GREEN if ok else C_RED)
+        if ok:
+            self._rm_pass_var.set("")
+            self.write_log(f"SYS: Mobil hesap güncellendi ({u}).")
+
+    def _copy_remote_url(self):
+        url = self._remote_public_url or self._remote_url_var.get()
+        if url and url.startswith("http"):
+            try:
+                self.root.clipboard_clear()
+                self.root.clipboard_append(url)
+                self.write_log("SYS: Mobil erişim linki panoya kopyalandı.")
+            except Exception:
+                pass
+
+    def update_remote_info(self, info: dict):
+        def _apply():
+            if not hasattr(self, "_remote_status_lbl"):
+                return
+            self._remote_running = bool(info.get("running"))
+            pub = str(info.get("public_url") or "")
+            lan = str(info.get("local_url") or "")
+            st = str(info.get("tunnel_status") or "Kapalı")
+            uname = str(info.get("username") or "")
+            has_acc = bool(info.get("has_account"))
+            self._remote_public_url = pub
+            if uname and not self._rm_user_var.get():
+                self._rm_user_var.set(uname)
+            if has_acc:
+                self._rm_acc_msg.configure(text=f"✓ Aktif Hesap: {uname} (Şifre güvenli PBKDF2 hash ile kayıtlı)", fg=C_GREEN)
+            else:
+                self._rm_acc_msg.configure(text="Hesap ayarlanmadı — önce kullanıcı adı ve şifre kaydet.", fg=C_GOLD)
+            self._remote_status_lbl.configure(
+                text=f"● {st}",
+                fg=C_GREEN if pub else (C_PRI if self._remote_running else C_SUBTEXT),
+            )
+            if self._remote_running:
+                self._remote_toggle_btn.configure(
+                    text="⏹  Mobil Erişimi Durdur", fg=C_RED, bg="#1B0D10",
+                    activeforeground="#FFFFFF", activebackground=C_RED,
+                )
+            else:
+                self._remote_toggle_btn.configure(
+                    text="▶  Mobil Erişimi Başlat (Uzaktan Tünel)", fg="#050608", bg=C_PRI,
+                    activeforeground="#050608", activebackground=C_GOLD,
+                )
+            self._remote_url_var.set(pub or lan or "Başlatıldığında uzaktan HTTPS bağlantısı burada görünecek...")
+            self._remote_lan_lbl.configure(text=f"Yerel Wi-Fi: {lan}" if lan else "Yerel Wi-Fi: --")
+        try:
+            self.root.after(0, _apply)
+        except Exception:
+            pass
+
+    def _write_log_main(self, text: str):
         self.typing_queue.append(text)
         tl = text.lower()
         if tl.startswith("siz:") or tl.startswith("you:"):
@@ -1225,46 +2244,78 @@ class VorionUI:
             self.is_typing = False
             if self._vorion_state == "ERROR" and time.time() < self._error_hold_until:
                 return
-            if not self.speaking:
+            if not self.speaking and not self.paused:
                 self.set_state("LISTENING")
             return
         self.is_typing = True
         text = self.typing_queue.popleft()
-        tl   = text.lower()
+        self._msg_count += 1
+        self._chat_count_lbl.configure(text=f"{self._msg_count} ileti")
+        tl = text.lower()
         tag = "you" if tl.startswith("siz:") else "ai" if tl.startswith("vorion:") else "err" if tl.startswith("err:") else "sys"
         self.log_text.configure(state="normal")
+        self.log_text.insert(tk.END, f"[{time.strftime('%H:%M')}] ", "ts")
         self._type_char(text, 0, tag)
 
-    def _type_char(self, text, i, tag):
+    def _type_char(self, text: str, i: int, tag: str):
         if i < len(text):
-            self.log_text.insert(tk.END, text[i], tag)
+            chunk = text[i:i + 3]
+            self.log_text.insert(tk.END, chunk, tag)
             self.log_text.see(tk.END)
-            self.root.after(6, self._type_char, text, i + 1, tag)
+            self.root.after(10, self._type_char, text, i + 3, tag)
         else:
-            self.log_text.insert(tk.END, "\n")
+            self.log_text.insert(tk.END, "\n\n")
             self.log_text.configure(state="disabled")
-            self.root.after(18, self._start_typing)
+            self.root.after(16, self._start_typing)
 
-    # ── Stats & Weather ──────────────────────────────────────────────────────
+    # ── Telemetry & Weather ──────────────────────────────────────────────────
+    def _manual_refresh_stats(self):
+        self.focus_panel("system", duration_ms=3000)
+        threading.Thread(target=self._update_stats, daemon=True).start()
+
     def _update_stats(self):
         try:
-            self._stats['cpu']  = psutil.cpu_percent()
-            self._stats['ram']  = psutil.virtual_memory().percent
+            self._stats["cpu"] = psutil.cpu_percent()
+            self._stats["ram"] = psutil.virtual_memory().percent
             disk_root = os.environ.get("SystemDrive", "C:") + "\\"
-            self._stats['disk'] = psutil.disk_usage(disk_root).percent
+            self._stats["disk"] = psutil.disk_usage(disk_root).percent
             batt = psutil.sensors_battery()
-            self._stats['battery'] = batt.percent if batt else 100.0
+            if batt:
+                self._stats["battery"] = batt.percent
+                self._stats["charging"] = bool(batt.power_plugged)
+            else:
+                self._stats["battery"] = 100.0
+                self._stats["charging"] = True
+            now = time.time()
+            net = psutil.net_io_counters()
+            dt = max(0.2, now - self._last_net_t)
+            if self._last_net is not None and net is not None:
+                self._stats["net_down"] = max(0.0, (net.bytes_recv - self._last_net.bytes_recv) / 1024.0 / dt)
+                self._stats["net_up"] = max(0.0, (net.bytes_sent - self._last_net.bytes_sent) / 1024.0 / dt)
+            self._last_net = net
+            self._last_net_t = now
         except Exception:
             pass
 
-    def _parse_weather_card(self, text: str) -> dict:
+    def _on_city_change(self, city: str):
+        save_app_config({"weather_location": city})
+        self.focus_panel("weather", duration_ms=3500)
+        self._kick_brief_refresh()
+
+    def _refresh_weather_click(self):
+        self.focus_panel("weather", duration_ms=3500)
+        self._kick_brief_refresh()
+
+    def _parse_weather_card(self, text: str, fallback_city: str) -> dict:
         if not text or "alınamadı" in text.lower() or "alınamadi" in text.lower():
-            return {"city": "Izmir", "primary": "--", "details": ["Hava durumu alınamadı."]}
+            return {"city": fallback_city, "primary": "--", "condition": "Veri alınamadı", "details": ["Hava durumu alınamadı."]}
         prefix, _, body = text.partition(":")
-        city = prefix.split(" için", 1)[0].strip().title() if " için" in prefix else "Izmir"
+        city = prefix.split(" için", 1)[0].strip().title() if " için" in prefix else fallback_city
         details = [p.strip(" .") for p in body.split(",") if p.strip()]
         primary = details[0].replace(" derece", "°") if details else "--"
-        return {"city": city, "primary": primary, "details": details[1:4] or ["Anlık veri hazır."]}
+        cond = details[1] if len(details) > 1 else "Güncel"
+        rest = details[2:5] or ["Anlık veri hazır."]
+        return {"city": city, "primary": primary, "condition": cond, "details": rest}
 
     def _kick_brief_refresh(self):
         if self._brief_refresh_busy:
@@ -1273,22 +2324,125 @@ class VorionUI:
         threading.Thread(target=self._refresh_brief_cards, daemon=True).start()
 
     def _refresh_brief_cards(self):
-        location = str(get_app_config_value("weather_location", "Izmir") or "Izmir")
+        location = str(get_app_config_value("weather_location", "İzmir") or "İzmir")
         try:
-            self._weather_card = self._parse_weather_card(get_weather_summary(location))
+            self._weather_card = self._parse_weather_card(get_weather_summary(location), location)
         except Exception:
-            self._weather_card = {"city": location, "primary": "--", "details": ["Hava durumu alınamadı."]}
+            self._weather_card = {"city": location, "primary": "--", "condition": "Hata", "details": ["Hava durumu alınamadı."]}
         finally:
             self._brief_refresh_busy = False
+            try:
+                self.root.after(0, self._apply_weather_widgets)
+            except Exception:
+                pass
 
-    # ── Animasyon Döngüsü ────────────────────────────────────────────────────
+    def _apply_weather_widgets(self):
+        if not hasattr(self, "_w_temp_lbl"):
+            return
+        self._w_temp_lbl.configure(text=self._weather_card["primary"])
+        self._w_city_lbl.configure(text=self._weather_card["city"])
+        self._w_cond_lbl.configure(text=self._weather_card.get("condition", "")[:26])
+        self._w_details_lbl.configure(text=" · ".join(self._weather_card.get("details", []))[:46])
+
+    # ── Ring Gauge & Orb Rendering ───────────────────────────────────────────
+    @staticmethod
+    def _draw_ring_gauge(canvas: tk.Canvas, progress: float, color: str, primary: str, secondary: str):
+        canvas.delete("all")
+        s = int(canvas["width"])
+        pad = 6
+        canvas.create_oval(pad, pad, s - pad, s - pad, outline=C_BORDER, width=3.5)
+        ext = -max(0.0, min(1.0, progress)) * 360.0
+        if abs(ext) >= 1.0:
+            canvas.create_arc(pad, pad, s - pad, s - pad, start=90, extent=ext, outline=color, width=3.5, style="arc")
+        canvas.create_text(s // 2, s // 2 - 5, text=primary, fill=C_TEXT, font=font_body_bold(10))
+        canvas.create_text(s // 2, s // 2 + 12, text=secondary, fill=C_SUBTEXT, font=font_body(7))
+
+    def _draw_orb(self):
+        c = self._orb_canvas
+        c.delete("all")
+        size = int(c["width"])
+        cx = cy = size // 2
+        base_r = int(size * 0.365)
+
+        st = self._effective_state()
+        tgt_rgb = ORB_COLORS.get(st, ORB_COLORS["LISTENING"])
+        for i in range(3):
+            self._orb_rgb_cur[i] += (tgt_rgb[i] - self._orb_rgb_cur[i]) * 0.12
+        r, g, b = self._orb_rgb_cur
+
+        spd = 2.4 if st == "THINKING" else 1.8 if st == "SPEAKING" else 1.0 if st == "LISTENING" else 0.18
+        self._orb_phase += 0.045 * spd
+        self._orb_outer = (self._orb_outer + 0.015 * spd) % (math.pi * 2)
+        self._orb_mid = (self._orb_mid - 0.022 * spd) % (math.pi * 2)
+        self._orb_inner = (self._orb_inner + 0.030 * spd) % (math.pi * 2)
+
+        breath = 0.0 if st in ("PAUSED", "MUTED") else math.sin(self._orb_phase) * (5.5 if st == "SPEAKING" else 3.0)
+
+        # Ambient radial halo
+        for i in range(6, 0, -1):
+            rr = int(base_r * (0.62 + 0.11 * i) + breath)
+            c.create_oval(cx - rr, cy - rr, cx + rr, cy + rr, outline=self._ac(r, g, b, int(11 * (7 - i))), width=4)
+
+        # Precision outer calibration ring + 24 dial ticks
+        c.create_oval(cx - base_r, cy - base_r, cx + base_r, cy + base_r, outline="#181C26", width=1)
+        for t in range(24):
+            ang = (t / 24.0) * math.pi * 2.0
+            tlen = 6 if t % 6 == 0 else 3
+            r0 = base_r + 4
+            r1 = r0 + tlen
+            c.create_line(
+                cx + math.cos(ang) * r0, cy + math.sin(ang) * r0,
+                cx + math.cos(ang) * r1, cy + math.sin(ang) * r1,
+                fill="#2C3342" if t % 6 == 0 else "#1B202C", width=1,
+            )
+
+        # Rotating primary outer arc + counterweight arc
+        deg_o = math.degrees(self._orb_outer)
+        c.create_arc(cx - base_r, cy - base_r, cx + base_r, cy + base_r,
+                     start=deg_o, extent=100, outline=self._ac(r, g, b, 235), width=2.5, style="arc")
+        c.create_arc(cx - base_r, cy - base_r, cx + base_r, cy + base_r,
+                     start=(deg_o + 180) % 360, extent=44, outline=self._ac(r, g, b, 95), width=1.5, style="arc")
+
+        # Counter-rotating mid ring
+        mid_r = int(base_r * 0.76)
+        c.create_oval(cx - mid_r, cy - mid_r, cx + mid_r, cy + mid_r, outline="#141821", width=1)
+        c.create_arc(cx - mid_r, cy - mid_r, cx + mid_r, cy + mid_r,
+                     start=math.degrees(self._orb_mid), extent=140,
+                     outline=self._ac(r, g, b, 175), width=2, style="arc")
+
+        # 72-point harmonic acoustic wave ring
+        wave_r = base_r * 0.54
+        if st in ("SPEAKING", "LISTENING", "THINKING"):
+            amp = 5.2 if st == "SPEAKING" else 3.2 if st == "THINKING" else (2.6 if self.user_speaking else 1.7)
+            pts = []
+            for i in range(72):
+                th = (i / 72.0) * math.pi * 2.0
+                harm = math.sin(th * 6.0 + self._orb_phase * 2.2) * amp + math.cos(th * 3.0 - self._orb_phase * 1.5) * (amp * 0.5)
+                rad = wave_r + harm
+                pts.extend([cx + math.cos(th) * rad, cy + math.sin(th) * rad])
+            c.create_polygon(*pts, outline=self._ac(r, g, b, 145), fill="", width=1.5, smooth=True)
+        else:
+            ir = int(wave_r)
+            c.create_arc(cx - ir, cy - ir, cx + ir, cy + ir,
+                         start=math.degrees(self._orb_inner), extent=80,
+                         outline=self._ac(r, g, b, 80), width=1.5, style="arc")
+
+        # Luminous layered core
+        core_r = int((base_r * 0.24) + breath * 0.35)
+        for step in range(4, 0, -1):
+            cr = int(core_r * (0.55 + 0.28 * step))
+            c.create_oval(cx - cr, cy - cr, cx + cr, cy + cr, fill=self._ac(r, g, b, int(235 / step)), outline="")
+        pt = max(6, int(core_r * 0.42))
+        c.create_oval(cx - pt, cy - pt, cx + pt, cy + pt, fill="#CBD5E1" if st == "PAUSED" else "#FFF8EB", outline="")
+
+    # ── Main Animation Loop ──────────────────────────────────────────────────
     def _animate(self):
         self.tick += 1
         t, now = self.tick, time.time()
 
         if self.user_speaking and now > self._user_speaking_until:
             self.user_speaking = False
-        if t % 75 == 0:
+        if t % 50 == 0:
             threading.Thread(target=self._update_stats, daemon=True).start()
         if t % 1800 == 1:
             self._kick_brief_refresh()
@@ -1298,174 +2452,64 @@ class VorionUI:
             self.play_success_sfx()
             self.write_log("SYS: ⏰ Zamanlayıcı tamamlandı!")
 
-        if now - self.last_t > (0.12 if self.speaking else 0.45):
-            if self.paused:
-                self.target_scale, self.target_halo = 0.65, 10.0
-            elif self.speaking:
-                self.target_scale = random.uniform(0.96, 1.08)
-                self.target_halo  = random.uniform(180, 250)
-            elif self.user_speaking:
-                self.target_scale = random.uniform(0.88, 0.96)
-                self.target_halo  = random.uniform(120, 175)
-            else:
-                self.target_scale = random.uniform(0.76, 0.82)
-                self.target_halo  = random.uniform(45, 75)
-            self.last_t = now
+        if self._active_nav == "hud":
+            self._draw_orb()
 
-        sp = 0.30 if self.speaking else 0.16
-        self.scale  += (self.target_scale - self.scale) * sp
-        self.halo_a += (self.target_halo  - self.halo_a) * sp
+            # Update state readout
+            st = self._effective_state()
+            self._state_main_lbl.configure(text=STATE_TR.get(st, st), fg=STATE_HEX_COLORS.get(st, C_PRI))
+            self._state_desc_lbl.configure(text=STATE_DESC.get(st, ""))
 
-        _CE = 0.07
-        self._cam_orb_shift += (self._cam_orb_shift_target - self._cam_orb_shift) * _CE
-        self._cam_orb_face  += (self._cam_orb_face_target  - self._cam_orb_face)  * _CE
-        if abs(self._cam_orb_face_target - self._cam_orb_face) < 0.5 and not self._webcam_active:
-            self._cam_orb_face = self._cam_orb_face_target = 0.0
+            # Focus highlights
+            fk = self._panel_focus if now < self._panel_focus_until else ""
+            self._card_time.configure(highlightbackground=C_PRI if fk == "time" else C_BORDER)
+            self._card_sys.configure(highlightbackground=C_PRI if fk == "system" else C_BORDER)
+            self._card_timer.configure(highlightbackground=C_PRI if fk == "timer" else C_BORDER)
+            self._card_weather.configure(highlightbackground=C_PRI if fk == "weather" else C_BORDER)
 
-        spds = [0.0, 0.0, 0.0] if self.paused else ([1.8, -1.2, 2.5] if self.speaking else [0.5, -0.35, 0.9])
-        for i, spd in enumerate(spds):
-            self.rings_spin[i] = (self.rings_spin[i] + spd) % 360
+            # Update gauges & text every ~200ms
+            if t % 5 == 0:
+                lt = time.localtime()
+                self._draw_ring_gauge(
+                    self._clock_canvas, lt.tm_sec / 60.0, C_PRI,
+                    f"{lt.tm_hour:02d}:{lt.tm_min:02d}", f"{lt.tm_sec:02d}",
+                )
+                self._date_lbl.configure(text=self._tr_date_str())
+                up = int(now - self._started_at)
+                uh, rem = divmod(up, 3600)
+                um, us = divmod(rem, 60)
+                self._uptime_lbl.configure(text=f"Oturum · {uh:02d}:{um:02d}:{us:02d}")
 
-        self._draw()
+                cpu = self._stats["cpu"]
+                self._draw_ring_gauge(
+                    self._cpu_canvas, cpu / 100.0, C_RED if cpu > 80 else C_PRI,
+                    f"%{cpu:.0f}", "CPU",
+                )
+                self._update_stat_bar(self._ram_lbl, self._stats["ram"])
+                self._update_stat_bar(self._disk_lbl, self._stats["disk"], " dolu")
+                batt = self._stats["battery"]
+                chg = " · Şarjda" if self._stats.get("charging") else ""
+                self._batt_lbl.configure(text=f"%{batt:.0f}{chg}", fg=C_GREEN if batt > 25 else C_RED)
+
+                dn, up_k = self._stats["net_down"], self._stats["net_up"]
+                dn_s = f"{dn / 1024:.1f} MB/s" if dn >= 1024 else f"{dn:.0f} KB/s"
+                up_s = f"{up_k / 1024:.1f} MB/s" if up_k >= 1024 else f"{up_k:.0f} KB/s"
+                self._net_lbl.configure(text=f"Ağ   ↓ {dn_s}   ↑ {up_s}")
+
+                if self._timer_mode == "countdown":
+                    rem_t = max(0, int(self._timer_end - now))
+                    m, s = divmod(rem_t, 60)
+                    self._draw_ring_gauge(self._timer_canvas, rem_t / max(1.0, self._timer_total), C_PRI, f"{m:02d}:{s:02d}", "Kalan")
+                elif self._timer_mode == "stopwatch":
+                    el = int(now - self._stopwatch_start)
+                    m, s = divmod(el, 60)
+                    self._draw_ring_gauge(self._timer_canvas, (el % 60) / 60.0, C_GREEN, f"{m:02d}:{s:02d}", "Aktif")
+                else:
+                    self._draw_ring_gauge(self._timer_canvas, 0.0, C_PRI, "00:00", "Hazır")
+
         self.root.after(40, self._animate)
 
-    @staticmethod
-    def _ac(r, g, b, a):
-        f = max(0, min(255, int(a))) / 255.0
-        return f"#{int(r*f):02x}{int(g*f):02x}{int(b*f):02x}"
-
-    def _orb_rgb(self):
-        return ORB_COLORS.get("PAUSED" if self.paused else self._vorion_state, ORB_COLORS["LISTENING"])
-
-    # ── HUD Çizim ────────────────────────────────────────────────────────────
-    def _draw(self):
-        c, W, H = self.bg, self.W, self.H
-        c.delete("all")
-
-        # 1. Üst Bar
-        c.create_rectangle(0, 0, W, HDR_H, fill=C_BG, outline="")
-        c.create_line(0, HDR_H, W, HDR_H, fill=C_DIMMER, width=1)
-        st = "PAUSED" if self.paused else self._vorion_state
-        st_col = STATE_HEX_COLORS.get(st, C_PRI) if st != "PAUSED" else C_MID
-        c.create_text(22, HDR_H // 2, text="VORION", fill=C_TEXT, font=font_display(13), anchor="w")
-        c.create_text(112, HDR_H // 2, text=STATE_TR.get(st, st), fill=st_col, font=font_body_bold(9), anchor="w")
-        c.create_text(W - 22, HDR_H // 2, text=time.strftime("%H:%M"), fill=C_TEXT, font=font_body_bold(11), anchor="e")
-
-        # 2. Sol Sütun — Dairesel Saat + Sistem CPU + Zamanlayıcı + Notlar
-        lx = 22
-        # Dairesel Saat
-        scx, scy, sr = lx + 64, HDR_H + 62, 46
-        c.create_oval(scx - sr, scy - sr, scx + sr, scy + sr, outline=C_DIM, width=3)
-        sec_ext = -(int(time.strftime("%S")) / 60.0) * 360.0
-        c.create_arc(scx - sr, scy - sr, scx + sr, scy + sr, start=90, extent=sec_ext,
-                     outline=C_PRI, width=3, style="arc")
-        c.create_text(scx, scy, text=time.strftime("%H:%M"), fill=C_TEXT, font=font_display(14))
-        c.create_text(lx, scy + 64, text="ZAMAN", fill=C_PRI, font=font_display(9), anchor="w")
-        c.create_text(lx, scy + 82, text=time.strftime("%A · %d %B").upper(), fill=C_SUBTEXT, font=font_body(9), anchor="w")
-
-        # Dairesel CPU + RAM / DİSK
-        ccx, ccy, cr = lx + 34, HDR_H + 224, 30
-        cpu = self._stats["cpu"]
-        c.create_oval(ccx - cr, ccy - cr, ccx + cr, ccy + cr, outline=C_DIM, width=4)
-        c.create_arc(ccx - cr, ccy - cr, ccx + cr, ccy + cr, start=90, extent=-(cpu / 100.0) * 360.0,
-                     outline=C_PRI if cpu < 80 else C_RED, width=4, style="arc")
-        c.create_text(ccx, ccy - 4, text=f"{cpu:.0f}", fill=C_TEXT, font=font_display(12))
-        c.create_text(ccx, ccy + 12, text="CPU %", fill=C_SUBTEXT, font=font_body(7))
-        c.create_text(lx + 86, ccy - 22, text="SİSTEM", fill=C_PRI, font=font_display(9), anchor="w")
-        c.create_text(lx + 86, ccy + 0,  text=f"RAM    %{self._stats['ram']:.0f}", fill=C_TEXT, font=font_body(9), anchor="w")
-        c.create_text(lx + 86, ccy + 18, text=f"DİSK   %{self._stats['disk']:.0f} dolu", fill=C_SUBTEXT, font=font_body(9), anchor="w")
-
-        # Zamanlayıcı Dairesi
-        tcx, tcy, tr = lx + 34, HDR_H + 372, 32
-        c.create_text(lx + 86, HDR_H + 318, text="ZAMANLAYICI", fill=C_PRI, font=font_display(9), anchor="w")
-        c.create_oval(tcx - tr, tcy - tr, tcx + tr, tcy + tr, outline=C_DIM, width=3)
-        if self._timer_mode == "countdown":
-            rem = max(0, int(self._timer_end - time.time()))
-            m, s = divmod(rem, 60)
-            t_txt, t_sub = f"{m:02d}:{s:02d}", "KALAN"
-            frac = rem / max(1.0, self._timer_total)
-            c.create_arc(tcx - tr, tcy - tr, tcx + tr, tcy + tr, start=90, extent=-frac * 360.0,
-                         outline=C_PRI, width=3, style="arc")
-        elif self._timer_mode == "stopwatch":
-            el = int(time.time() - self._stopwatch_start)
-            m, s = divmod(el, 60)
-            t_txt, t_sub = f"{m:02d}:{s:02d}", "AKTİF"
-            c.create_oval(tcx - tr, tcy - tr, tcx + tr, tcy + tr, outline=C_GREEN, width=3)
-        else:
-            t_txt, t_sub = "--:--", "HAZIR"
-        c.create_text(tcx, tcy - 5, text=t_txt, fill=C_TEXT, font=font_body_bold(10))
-        c.create_text(tcx, tcy + 12, text=t_sub, fill=C_SUBTEXT, font=font_body(7))
-
-        # Hızlı Notlar
-        ny = self.H - FOOTER_H - 160
-        c.create_text(lx, ny, text="NOTLAR", fill=C_PRI, font=font_display(9), anchor="w")
-        c.create_text(lx, ny + 22, text=f"{len(self._quick_notes)} NOT", fill=C_TEXT, font=font_display(12), anchor="w")
-        c.create_line(lx, ny + 38, self.LEFT_W - 20, ny + 38, fill=C_DIMMER)
-        for i, note in enumerate(self._quick_notes[-3:]):
-            short = note if len(note) <= 34 else note[:31] + "..."
-            c.create_text(lx, ny + 52 + i * 19, text=short, fill=C_SUBTEXT, font=font_body(8), anchor="w")
-
-        # 3. Sağ Sütun — Hava + Sohbet Başlığı
-        rx = self.W - self.RIGHT_W + 14
-        rw = self.RIGHT_W - 28
-        hy = HDR_H + 16
-        c.create_rectangle(rx, hy, rx + rw, hy + 110, fill=C_CARD, outline=C_DIM, width=1)
-        c.create_text(rx + 14, hy + 34, text=self._weather_card["primary"], fill=C_TEXT, font=font_display(26), anchor="w")
-        c.create_text(rx + 88, hy + 28, text=self._weather_card["city"].upper(), fill=C_PRI, font=font_body_bold(10), anchor="w")
-        det0 = self._weather_card["details"][0] if self._weather_card["details"] else ""
-        c.create_text(rx + 88, hy + 46, text=det0[:24], fill=C_SUBTEXT, font=font_body(8), anchor="w")
-        c.create_line(rx + 14, hy + 72, rx + rw - 14, hy + 72, fill=C_DIM)
-        c.create_text(rx + 14, hy + 90, text=" · ".join(self._weather_card["details"][1:3])[:38],
-                      fill=C_SUBTEXT, font=font_body(8), anchor="w")
-
-        c.create_text(rx, hy + 136, text="HAVA & DURUM", fill=C_PRI, font=font_display(9), anchor="w")
-        c.create_text(rx, hy + 160, text="TAKVİM & ANIMSATICILAR", fill=C_TEXT, font=font_body_bold(9), anchor="w")
-        c.create_text(rx, hy + 180, text="Sesli komutla etkinlik veya hatırlatıcı ekle.", fill=C_SUBTEXT, font=font_body(8), anchor="w")
-        c.create_line(rx, hy + 204, rx + rw, hy + 204, fill=C_DIMMER)
-        c.create_text(rx, hy + 248, text="SOHBET AKIŞI", fill=C_PRI, font=font_display(9), anchor="w")
-
-        # 4. Merkez Glowing Minimalist Orb
-        self._draw_orb(c)
-
-        # 5. Alt Bar Çizgisi
-        c.create_line(0, H - FOOTER_H, W, H - FOOTER_H, fill=C_DIMMER, width=1)
-
-    def _draw_orb(self, c):
-        FCX = self.FCX
-        FCY = self.FCY + int(self._cam_orb_shift)
-        base_face = int(self._cam_orb_face) if self._cam_orb_face > 1.0 else self.FACE
-        FW = int(base_face * self.scale)
-        R, G, B = self._orb_rgb()
-        ha = self.halo_a
-        outer_r = int(FW * 0.48)
-
-        # Yumuşak dış hale
-        for i in range(9, 0, -1):
-            rr = int(outer_r * (0.45 + 0.08 * i))
-            c.create_oval(FCX - rr, FCY - rr, FCX + rr, FCY + rr,
-                          outline=self._ac(R, G, B, int(ha * 0.09 * (10 - i))), width=4)
-
-        # İnce dönen dış segment halkası (referans görseldeki gibi)
-        r1 = int(outer_r * 0.98)
-        c.create_oval(FCX - r1, FCY - r1, FCX + r1, FCY + r1, outline=C_DIM, width=1)
-        c.create_arc(FCX - r1, FCY - r1, FCX + r1, FCY + r1,
-                     start=self.rings_spin[0], extent=95,
-                     outline=self._ac(R, G, B, 200), width=2.5, style="arc")
-        r2 = int(outer_r * 0.72)
-        c.create_arc(FCX - r2, FCY - r2, FCX + r2, FCY + r2,
-                     start=self.rings_spin[1], extent=130,
-                     outline=self._ac(R, G, B, 130), width=2, style="arc")
-
-        # Parlak çekirdek
-        core_r = int(outer_r * 0.24)
-        for step in range(4, 0, -1):
-            cr = int(core_r * (0.55 + 0.22 * step))
-            c.create_oval(FCX - cr, FCY - cr, FCX + cr, FCY + cr,
-                          fill=self._ac(R, G, B, int(255 / step)), outline="")
-        c.create_oval(FCX - core_r // 2, FCY - core_r // 2, FCX + core_r // 2, FCY + core_r // 2,
-                      fill="#FFF8EB", outline="")
-
-    # ── Setup Modal ──────────────────────────────────────────────────────────
+    # ── Setup / API Modal ────────────────────────────────────────────────────
     def wait_for_api_key(self):
         while not self._api_key_ready:
             time.sleep(0.1)
@@ -1486,6 +2530,7 @@ class VorionUI:
         self._close_setup_ui()
         overlay = tk.Frame(self.root, bg="#040508")
         overlay.place(x=0, y=0, relwidth=1, relheight=1)
+        overlay.lift()
         self._setup_overlay = overlay
 
         card = tk.Frame(overlay, bg=C_CARD, highlightbackground=C_PRI, highlightthickness=1)
@@ -1501,16 +2546,16 @@ class VorionUI:
         config = load_app_config()
         tk.Label(pad, text="GEMINI API KEY", fg=C_SUBTEXT, bg=C_CARD, font=font_body_bold(9), anchor="w").pack(fill="x")
         self.api_entry = tk.Entry(pad, width=40, fg=C_TEXT, bg="#090B10", insertbackground=C_PRI,
-                                  borderwidth=0, font=font_body(12), show="*", highlightthickness=1, highlightbackground=C_DIM)
+                                  borderwidth=0, font=font_body(12), show="*", highlightthickness=1, highlightbackground=C_BORDER)
         self.api_entry.pack(fill="x", pady=(6, 14), ipady=6)
         if config.get("gemini_api_key"):
             self.api_entry.insert(0, str(config.get("gemini_api_key")))
 
         tk.Label(pad, text="HAVA DURUMU KONUMU", fg=C_SUBTEXT, bg=C_CARD, font=font_body_bold(9), anchor="w").pack(fill="x")
         self.weather_entry = tk.Entry(pad, width=40, fg=C_TEXT, bg="#090B10", insertbackground=C_PRI,
-                                      borderwidth=0, font=font_body(12), highlightthickness=1, highlightbackground=C_DIM)
+                                      borderwidth=0, font=font_body(12), highlightthickness=1, highlightbackground=C_BORDER)
         self.weather_entry.pack(fill="x", pady=(6, 18), ipady=6)
-        self.weather_entry.insert(0, str(config.get("weather_location", "") or "Izmir"))
+        self.weather_entry.insert(0, str(config.get("weather_location", "") or "İzmir"))
 
         btns = tk.Frame(pad, bg=C_CARD)
         btns.pack(fill="x")
@@ -1518,7 +2563,7 @@ class VorionUI:
                   command=self._save_api_key, bg=C_PRI, fg="#050608",
                   font=font_body_bold(11), borderwidth=0, pady=9, cursor="hand2").pack(side="left", fill="x", expand=True)
         if edit_mode:
-            tk.Button(btns, text="Kapat", command=self._close_setup_ui, bg=C_DIM, fg=C_TEXT,
+            tk.Button(btns, text="Kapat", command=self._close_setup_ui, bg=C_BORDER, fg=C_TEXT,
                       font=font_body_bold(11), borderwidth=0, padx=16, pady=9, cursor="hand2").pack(side="left", padx=(8, 0))
 
         self.api_entry.focus_set()
@@ -1530,7 +2575,7 @@ class VorionUI:
         if not key:
             return
         loc = self.weather_entry.get().strip() if self.weather_entry else ""
-        save_app_config({"gemini_api_key": key, "voice": self._current_voice, "weather_location": loc or "Izmir"})
+        save_app_config({"gemini_api_key": key, "voice": self._current_voice, "weather_location": loc or "İzmir"})
         self._close_setup_ui()
         self._api_key_ready = True
         self._refresh_settings_status()

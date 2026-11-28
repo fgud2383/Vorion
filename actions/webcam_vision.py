@@ -21,9 +21,9 @@ from app_config import get_app_config_value
 LAST_SNAPSHOT = Path(tempfile.gettempdir()) / "jarvis_webcam_last.jpg"
 
 VISION_MODELS = (
-    "models/gemini-2.0-flash",
-    "models/gemini-2.5-flash-lite",
     "models/gemini-2.5-flash",
+    "models/gemini-2.5-flash-lite",
+    "models/gemini-2.0-flash",
 )
 MAX_DIMENSION    = 1280
 MAX_INLINE_BYTES = 5_500_000
@@ -177,6 +177,9 @@ def _analyze(query: str, image_path: Path) -> str:
                 raise RuntimeError("Gemini geçerli bir yanıt döndürmedi.")
             except Exception as exc:
                 last_exc = exc
+                msg = str(exc or "").lower()
+                if any(m in msg for m in ("404", "not found", "not_found", "deprecated", "no longer available")):
+                    break  # sonraki modeli dene
                 if attempt < len(delays) and _is_transient(exc):
                     time.sleep(delay)
                     continue
