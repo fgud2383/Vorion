@@ -46,7 +46,7 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 12px 16px;
+      padding: 8px 12px;
       border-bottom: 1px solid var(--border);
       background: var(--bg);
       flex-shrink: 0;
@@ -80,8 +80,8 @@
     .telemetry {
       display: grid;
       grid-template-columns: repeat(4, 1fr);
-      gap: 8px;
-      padding: 10px 14px;
+      gap: 6px;
+      padding: 7px 10px;
       background: var(--panel);
       border-bottom: 1px solid var(--divider);
       flex-shrink: 0;
@@ -89,35 +89,35 @@
     .stat {
       background: var(--card);
       border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 7px 8px;
+      border-radius: 9px;
+      padding: 5px 6px;
       text-align: center;
     }
-    .stat-lbl { font-size: 10px; color: var(--muted); }
-    .stat-val { font-size: 13px; font-weight: 700; color: var(--text); margin-top: 2px; font-variant-numeric: tabular-nums; }
+    .stat-lbl { font-size: 9px; color: var(--muted); }
+    .stat-val { font-size: 12px; font-weight: 700; color: var(--text); margin-top: 1px; font-variant-numeric: tabular-nums; }
     /* Main scroll area */
     main {
       flex: 1;
       overflow-y: auto;
-      padding: 14px;
+      padding: 10px 12px;
       display: flex;
       flex-direction: column;
-      gap: 14px;
+      gap: 10px;
     }
     /* Orb + Voice Hero */
     .hero {
       background: var(--panel);
       border: 1px solid var(--border);
-      border-radius: 16px;
-      padding: 18px 14px;
+      border-radius: 14px;
+      padding: 12px 10px;
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 10px;
+      gap: 7px;
     }
     .orb-btn {
-      width: 112px;
-      height: 112px;
+      width: 90px;
+      height: 90px;
       border-radius: 50%;
       border: 2px solid var(--amber);
       background: radial-gradient(circle, #FFF8EB 0%, rgba(245,161,28,0.85) 26%, rgba(245,161,28,0.18) 62%, rgba(10,12,16,0.9) 100%);
@@ -496,10 +496,19 @@
       </section>
     </main>
 
+    <div id="attachedBar" class="hidden" style="display:none;align-items:center;justify-content:space-between;gap:6px;padding:6px 12px;background:#0F131C;border-top:1px solid var(--border);font-size:11px;">
+      <span id="attachedName" style="color:var(--amber);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">📎 dosya</span>
+      <div style="display:flex;gap:4px;flex-shrink:0;">
+        <button type="button" class="rbtn" style="padding:3px 7px;font-size:10px;" onclick="runPendingFileAction('summarize')">Özetle</button>
+        <button type="button" class="rbtn" style="padding:3px 7px;font-size:10px;" onclick="runPendingFileAction('teach')">Anlat</button>
+        <button type="button" class="rbtn" style="padding:3px 7px;font-size:10px;color:var(--red);" onclick="clearAttachedFile()">✕</button>
+      </div>
+    </div>
+
     <form class="cmd-bar" id="cmdForm">
       <input type="file" id="fileUploadInput" class="hidden" style="display:none;" accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,.md,.docx,.py,.cpp,.json,.csv" />
-      <button class="attach-btn" type="button" onclick="document.getElementById('fileUploadInput').click()" title="Dosya / Not Yükle">📎</button>
-      <input class="cmd-input" id="cmdInput" type="text" placeholder="Konuş, soru sor veya not yapıştır..." autocomplete="off" />
+      <button class="attach-btn" type="button" onclick="document.getElementById('fileUploadInput').click()" title="Dosya / Fotoğraf Yükle">📎</button>
+      <input class="cmd-input" id="cmdInput" type="text" placeholder="Konuş, soru sor veya komut yaz..." autocomplete="off" />
       <button class="send-btn" type="submit">Gönder</button>
     </form>
   </div>
@@ -905,11 +914,35 @@
       } catch (e) {}
     }
 
+    let pendingFile = null;
+
+    function setAttachedFile(rec) {
+      pendingFile = rec;
+      const bar = document.getElementById('attachedBar');
+      document.getElementById('attachedName').textContent = (rec.is_image ? '🖼 ' : '📎 ') + rec.name;
+      bar.classList.remove('hidden');
+      bar.style.display = 'flex';
+    }
+
+    function clearAttachedFile() {
+      pendingFile = null;
+      const bar = document.getElementById('attachedBar');
+      bar.classList.add('hidden');
+      bar.style.display = 'none';
+    }
+
+    function runPendingFileAction(mode) {
+      if (!pendingFile) return;
+      const fid = pendingFile.id;
+      clearAttachedFile();
+      runStudyFile(fid, mode);
+    }
+
     document.getElementById('fileUploadInput').addEventListener('change', async (ev) => {
       const file = ev.target.files && ev.target.files[0];
       ev.target.value = '';
       if (!file) return;
-      appendMsg('SYS: "' + file.name + '" yükleniyor ve özet çıkarılıyor...');
+      appendMsg('SYS: "' + file.name + '" yükleniyor...');
       const reader = new FileReader();
       reader.onload = async () => {
         try {
@@ -920,16 +953,13 @@
               filename: file.name,
               content_b64: b64,
               notebook_id: activeNotebookId,
-              auto_mode: 'summarize',
+              auto_mode: '',
             }),
           });
           const d = await res.json();
-          if (d.ok) {
-            appendMsg('SYS: ✓ "' + file.name + '" Kitaplığa kaydedildi.');
-            if (d.analysis) {
-              appendMsg('VORION: ' + d.analysis);
-              speakTextFallback(d.analysis.slice(0, 350));
-            }
+          if (d.ok && d.file) {
+            setAttachedFile(d.file);
+            appendMsg('SYS: ✓ "' + file.name + '" eklendi. Ne yapmamı istersin? (Soru sorabilir veya Özetle/Anlat seçebilirsin.)');
             loadLibrary();
           } else {
             appendMsg('ERR: ' + (d.error || 'Yükleme başarısız.'));
@@ -960,10 +990,117 @@
       main.scrollTop = main.scrollHeight;
     }
 
+    function tryHandleAndroidLocalCommand(clean) {
+      if (typeof window.VorionAndroid === 'undefined') return false;
+      const low = clean.toLocaleLowerCase('tr-TR');
+      // Kullanıcı özellikle bilgisayarda/pc'de demediyse yerel telefon komutlarını çalıştır
+      if (low.includes('bilgisayarda') || low.includes('pc\'de') || low.includes('pcde')) return false;
+
+      // 1. WhatsApp mesajı: "whatsapp'tan babama merhaba yaz" / "wp babam merhaba"
+      if (low.includes('whatsapp') || low.startsWith('wp ')) {
+        const cleaned = clean
+          .replace(/whatsapp'?t[ae]n|whatsapp|wp/gi, '')
+          .replace(/(mesaj\s*)?(yaz|gönder|yolla)\s*$/i, '')
+          .trim();
+        const parts = cleaned.split(/\s+/);
+        if (parts.length >= 2) {
+          const targetName = parts[0];
+          const msgBody = parts.slice(1).join(' ');
+          const res = JSON.parse(window.VorionAndroid.findContact(targetName));
+          if (res.found) {
+            window.VorionAndroid.openWhatsApp(res.phone, msgBody);
+            const info = res.name + ' kişisine WhatsApp mesajı hazırlandı: "' + msgBody + '"';
+            appendMsg('Siz: ' + clean);
+            appendMsg('VORION: ' + info);
+            speakTextFallback(info);
+            return true;
+          } else {
+            appendMsg('Siz: ' + clean);
+            appendMsg('ERR: ' + (res.error || 'Kişi rehberde bulunamadı.'));
+            speakTextFallback(res.error || 'Kişi rehberde bulunamadı.');
+            return true;
+          }
+        }
+      }
+
+      // 2. Spotify (telefonda aç)
+      if (low.includes('spotify')) {
+        const q = clean.replace(/spotify'?d[ae]?|spotify|aç|çal|oynat|ara/gi, '').trim();
+        window.VorionAndroid.openSpotify(q || 'Türkçe Pop');
+        const info = 'Telefonda Spotify açılıyor' + (q ? ': ' + q : '.');
+        appendMsg('Siz: ' + clean);
+        appendMsg('VORION: ' + info);
+        speakTextFallback(info);
+        return true;
+      }
+
+      // 3. YouTube (telefonda aç)
+      if (low.includes('youtube')) {
+        const q = clean.replace(/youtube'?d[ae]?|youtube|aç|çal|oynat|ara/gi, '').trim();
+        window.VorionAndroid.openYouTube(q || 'müzik');
+        const info = 'Telefonda YouTube açılıyor' + (q ? ': ' + q : '.');
+        appendMsg('Siz: ' + clean);
+        appendMsg('VORION: ' + info);
+        speakTextFallback(info);
+        return true;
+      }
+
+      // 4. Telefon araması: "babamı ara", "annemi ara", "Ahmet'i ara"
+      const callMatch = low.match(/^(.+?)\s+ara\s*$/);
+      if (callMatch && !low.includes('google') && !low.includes('internet')) {
+        const who = callMatch[1].replace(/['’]?(i|ı|u|ü|yi|yı|yu|yü)$/i, '').trim();
+        const res = JSON.parse(window.VorionAndroid.findContact(who));
+        if (res.found) {
+          const status = window.VorionAndroid.callNumber(res.phone);
+          const info = res.name + ' aranıyor. ' + status;
+          appendMsg('Siz: ' + clean);
+          appendMsg('VORION: ' + info);
+          speakTextFallback(res.name + ' aranıyor.');
+          return true;
+        } else {
+          appendMsg('Siz: ' + clean);
+          appendMsg('ERR: ' + (res.error || 'Kişi rehberde bulunamadı.'));
+          speakTextFallback(res.error || 'Kişi rehberde bulunamadı.');
+          return true;
+        }
+      }
+      return false;
+    }
+
     async function sendCommand(text) {
       unlockPhoneAudio();
       const clean = (text || '').trim();
       if (!clean) return;
+
+      // Eğer eklenmiş bir dosya/fotoğraf varsa kullanıcının isteğine göre analiz et (otomatik özetleme yok!)
+      if (pendingFile) {
+        const fid = pendingFile.id;
+        const fname = pendingFile.name;
+        clearAttachedFile();
+        const low = clean.toLocaleLowerCase('tr-TR');
+        let mode = 'ask';
+        if (low.includes('özet')) mode = 'summarize';
+        else if (low.includes('ders anlat') || low.includes('konuyu anlat')) mode = 'teach';
+        else if (low.includes('quiz') || low.includes('test üret') || low.includes('soru üret')) mode = 'quiz';
+        appendMsg('Siz: [' + fname + '] ' + clean);
+        appendMsg('SYS: Dosya inceleniyor...');
+        try {
+          const res = await apiFetch('/api/study', {
+            method: 'POST',
+            body: JSON.stringify({ file_id: fid, mode, question: clean, chat_id: activeChatId }),
+          });
+          const d = await res.json();
+          if (d.result) {
+            appendMsg('VORION: ' + d.result);
+            speakTextFallback(d.result.slice(0, 380));
+          }
+        } catch (e) {}
+        return;
+      }
+
+      // Yerel Android komutları (Rehber, Arama, WhatsApp, Spotify, YouTube)
+      if (tryHandleAndroidLocalCommand(clean)) return;
+
       try {
         const res = await apiFetch('/api/command', {
           method: 'POST',

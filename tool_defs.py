@@ -37,8 +37,10 @@ TOOL_DECLARATIONS = [
     {
         "name": "get_weather",
         "description": (
-            "Anlik hava durumunu ozetler. Varsayilan konum kullanicinin ayarlarindaki "
-            "sehirdir. Kullanici hava durumunu, sicakligi veya yagmur durumunu sordugunda kullan."
+            "Anlik hava durumunu ve bugun, yarin ile obur gunun hava tahminini "
+            "tarayici acmadan arka planda sessizce getirir. Kullanici bugun, yarin veya "
+            "gelecek gunlerin hava durumunu, sicakligini ya da yagmur ihtimalini sordugunda "
+            "asla tarayici acma, her zaman bu araci kullan."
         ),
         "parameters": {
             "type": "OBJECT",

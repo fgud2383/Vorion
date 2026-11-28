@@ -4,8 +4,11 @@ import android.Manifest;
 import android.annotation.SuppressLint;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
+import android.provider.ContactsContract;
+import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -14,15 +17,26 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
 
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.webkit.WebViewAssetLoader;
 
+import org.json.JSONObject;
+
+import java.net.URLEncoder;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
 public class MainActivity extends AppCompatActivity {
-    private static final int REQ_AUDIO = 1001;
+    private static final int REQ_PERMS = 1001;
     private static final int REQ_FILE = 1002;
     private WebView webView;
     private ValueCallback<Uri[]> filePathCallback;
@@ -32,18 +46,27 @@ public class MainActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
-                != PackageManager.PERMISSION_GRANTED) {
-            ActivityCompat.requestPermissions(
-                    this,
-                    new String[]{Manifest.permission.RECORD_AUDIO},
-                    REQ_AUDIO
-            );
-        }
+        requestNeededPermissions();
+
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(0xFF050608);
 
         webView = new WebView(this);
         webView.setBackgroundColor(0xFF050608);
-        setContentView(webView);
+        root.addView(webView, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+        ));
+        setContentView(root);
+
+        // Android 15+ edge-to-edge: saat, pil ve alt gezinme çubuğunu kesinlikle kapatma
+        ViewCompat.setOnApplyWindowInsetsListener(root, (v, windowInsets) -> {
+            Insets bars = windowInsets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.ime()
+            );
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            return WindowInsetsCompat.CONSUMED;
+        });
 
         WebSettings ws = webView.getSettings();
         ws.setJavaScriptEnabled(true);
@@ -51,6 +74,8 @@ public class MainActivity extends AppCompatActivity {
         ws.setMediaPlaybackRequiresUserGesture(false);
         ws.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
         ws.setAllowFileAccess(true);
+
+        webView.addJavascriptInterface(new VorionAndroidBridge(), "VorionAndroid");
 
         final WebViewAssetLoader assetLoader = new WebViewAssetLoader.Builder()
                 .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this))
@@ -83,7 +108,7 @@ public class MainActivity extends AppCompatActivity {
                 intent.addCategory(Intent.CATEGORY_OPENABLE);
                 intent.setType("*/*");
                 try {
-                    startActivityForResult(Intent.createChooser(intent, "VORION'a Dosya / Not Seç"), REQ_FILE);
+                    startActivityForResult(Intent.createChooser(intent, "VORION'a Dosya / Fotoğraf Seç"), REQ_FILE);
                     return true;
                 } catch (Exception e) {
                     MainActivity.this.filePathCallback = null;
@@ -93,6 +118,176 @@ public class MainActivity extends AppCompatActivity {
         });
 
         webView.loadUrl("https://appassets.androidplatform.net/assets/index.html");
+    }
+
+    private void requestNeededPermissions() {
+        String[] wanted = new String[]{
+                Manifest.permission.RECORD_AUDIO,
+                Manifest.permission.READ_CONTACTS,
+                Manifest.permission.CALL_PHONE
+        };
+        List<String> missing = new ArrayList<>();
+        for (String perm : wanted) {
+            if (ContextCompat.checkSelfPermission(this, perm) != PackageManager.PERMISSION_GRANTED) {
+                missing.add(perm);
+            }
+        }
+        if (!missing.isEmpty()) {
+            ActivityCompat.requestPermissions(this, missing.toArray(new String[0]), REQ_PERMS);
+        }
+    }
+
+    private static String normTr(String s) {
+        if (s == null) return "";
+        return s.toLowerCase(new Locale("tr", "TR"))
+                .replace('ı', 'i').replace('İ', 'i')
+                .replace('ğ', 'g').replace('ü', 'u')
+                .replace('ş', 's').replace('ö', 'o')
+                .replace('ç', 'c').trim();
+    }
+
+    private static String normalizePhoneDigits(String raw) {
+        if (raw == null) return "";
+        String digits = raw.replaceAll("[^0-9+]", "");
+        if (digits.startsWith("0") && digits.length() == 11) {
+            return "90" + digits.substring(1);
+        }
+        if (digits.startsWith("+")) {
+            return digits.substring(1);
+        }
+        return digits;
+    }
+
+    private class VorionAndroidBridge {
+        @JavascriptInterface
+        public String findContact(String query) {
+            JSONObject out = new JSONObject();
+            try {
+                if (ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.READ_CONTACTS)
+                        != PackageManager.PERMISSION_GRANTED) {
+                    out.put("found", false);
+                    out.put("error", "Rehber izni verilmedi. Lütfen uygulama ayarlarından Kişiler iznini aç.");
+                    return out.toString();
+                }
+                String needle = normTr(query);
+                // Türkçe iyelik eklerini temizle (babamı -> baba, anneme -> anne)
+                String stem = needle.replaceAll("(imi|imu|umu|umi|ami|emi|ama|eme|mi|mu|ma|me|in|un|im|um|am|em)$", "");
+                if (stem.length() < 2) stem = needle;
+
+                String bestName = null;
+                String bestPhone = null;
+                int bestScore = 0;
+
+                Cursor c = getContentResolver().query(
+                        ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                        new String[]{
+                                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                                ContactsContract.CommonDataKinds.Phone.NUMBER
+                        },
+                        null, null, null
+                );
+                if (c != null) {
+                    try {
+                        int nameIdx = c.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME);
+                        int numIdx = c.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER);
+                        while (c.moveToNext()) {
+                            String name = c.getString(nameIdx);
+                            String num = c.getString(numIdx);
+                            if (name == null || num == null) continue;
+                            String nn = normTr(name);
+                            int score = 0;
+                            if (nn.equals(needle) || nn.equals(stem)) score = 100;
+                            else if (nn.startsWith(needle) || nn.startsWith(stem)) score = 80;
+                            else if (nn.contains(needle) || nn.contains(stem)) score = 60;
+                            if (score > bestScore) {
+                                bestScore = score;
+                                bestName = name;
+                                bestPhone = num.trim();
+                            }
+                        }
+                    } finally {
+                        c.close();
+                    }
+                }
+                if (bestPhone != null) {
+                    out.put("found", true);
+                    out.put("name", bestName);
+                    out.put("phone", bestPhone);
+                } else {
+                    out.put("found", false);
+                    out.put("error", "'" + query + "' rehberde bulunamadı.");
+                }
+            } catch (Exception e) {
+                try {
+                    out.put("found", false);
+                    out.put("error", e.getMessage());
+                } catch (Exception ignored) {}
+            }
+            return out.toString();
+        }
+
+        @JavascriptInterface
+        public String callNumber(String phone) {
+            try {
+                String clean = phone.replaceAll("[^0-9+]", "");
+                boolean canCall = ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.CALL_PHONE)
+                        == PackageManager.PERMISSION_GRANTED;
+                Intent intent = new Intent(canCall ? Intent.ACTION_CALL : Intent.ACTION_DIAL);
+                intent.setData(Uri.parse("tel:" + clean));
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(intent);
+                return canCall ? "Arama başlatıldı." : "Arama ekranı açıldı.";
+            } catch (Exception e) {
+                return "Arama yapılamadı: " + e.getMessage();
+            }
+        }
+
+        @JavascriptInterface
+        public String openWhatsApp(String phone, String message) {
+            try {
+                String digits = normalizePhoneDigits(phone);
+                String url = "https://api.whatsapp.com/send?phone=" + digits
+                        + "&text=" + URLEncoder.encode(message == null ? "" : message, "UTF-8");
+                Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(intent);
+                return "WhatsApp açıldı.";
+            } catch (Exception e) {
+                return "WhatsApp açılamadı: " + e.getMessage();
+            }
+        }
+
+        @JavascriptInterface
+        public String openSpotify(String query) {
+            try {
+                String enc = URLEncoder.encode(query == null ? "" : query, "UTF-8");
+                Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse("spotify:search:" + enc));
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                try {
+                    startActivity(intent);
+                } catch (Exception fallback) {
+                    Intent web = new Intent(Intent.ACTION_VIEW, Uri.parse("https://open.spotify.com/search/" + enc));
+                    web.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(web);
+                }
+                return "Spotify açıldı.";
+            } catch (Exception e) {
+                return "Spotify açılamadı: " + e.getMessage();
+            }
+        }
+
+        @JavascriptInterface
+        public String openYouTube(String query) {
+            try {
+                String enc = URLEncoder.encode(query == null ? "" : query, "UTF-8");
+                Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=" + enc));
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(intent);
+                return "YouTube açıldı.";
+            } catch (Exception e) {
+                return "YouTube açılamadı: " + e.getMessage();
+            }
+        }
     }
 
     @Override
