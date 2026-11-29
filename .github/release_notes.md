@@ -17,6 +17,6 @@
 
 1. **Windows:** `VORION-2.1.0-Windows-Setup.exe` *(SmartScreen uyarısı çıkarsa **Ek bilgi → Yine de çalıştır**)*
 2. **macOS:** `VORION-2.1.0-macOS.dmg` *(`VORION.app` → Applications; ilk açılışta **sağ tık → Aç**)*
-3. **Android:** `VORION-2.1.0-Android.apk`
-4. **iOS (iPhone / iPad):** Safari'de V.O.R.I.O.N mobil arayüzünü açıp **Paylaş (⬆) → Ana Ekrana Ekle** ile tam ekran PWA olarak kurun.
+3. **Android:** `VORION-2.1.0-Android.apk` *(Play Protect uyumlu, sade giriş + gizli "Şifremi unuttum", AndroidKeyStore AES-256-GCM, Widget, Quick Settings Tile, Wake-on-LAN)*
+4. **iOS (iPhone / iPad):** Safari'de `https://fgud2383.github.io/Vorion/` (GitHub Pages `/docs`) veya bilgisayar tüneli üzerinden açıp **Paylaş (⬆) → Ana Ekrana Ekle** ile tam ekran PWA olarak kurun *(Dynamic Island/çentik uyumlu, çevrimdışı Service Worker `/sw.js`, iPhone derin bağlantıları)*.
 5. **Doğrulama:** İndirdiğiniz dosyanın SHA-256 özetini `SHA256SUMS.txt` ile doğrulayabilirsiniz.

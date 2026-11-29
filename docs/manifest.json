@@ -1,0 +1,15 @@
+{
+  "name": "V.O.R.I.O.N Mobil",
+  "short_name": "VORION",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#050608",
+  "theme_color": "#050608",
+  "icons": [
+    {
+      "src": "./icon.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

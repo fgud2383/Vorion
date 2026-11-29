@@ -105,12 +105,16 @@ flowchart LR
 2. İlk açılışta `VORION.app` üzerine **sağ tık → Aç (Open)** yapın.
 
 ### Android
-1. [**VORION-2.1.0-Android.apk**](https://github.com/fgud2383/Vorion/releases/download/v2.1.0/VORION-2.1.0-Android.apk) dosyasını telefonunuza kurun.
-2. Bilgisayardaki **Mobil Erişim** sekmesinden hesabınızı kaydedin (veya **QR Eşleştirme Üret** kullanın) ve giriş yapın.
+1. [**VORION-2.1.0-Android.apk**](https://github.com/fgud2383/Vorion/releases/download/v2.1.0/VORION-2.1.0-Android.apk) dosyasını telefonunuza kurun *(Play Protect uyumludur; "Bilinmeyen kaynak / Yine de yükle" onayı yeterlidir)*.
+2. Uygulama açıldığında yalnızca **Kullanıcı Adı** ve **Şifre** ile giriş yapın *(şifrenizi unutursanız alttaki küçük **"Şifremi unuttum"** bağlantısıyla Gmail'e 6 haneli kod isteyebilirsiniz)*.
+3. Bilgisayardaki **Mobil Erişim** sekmesinden hesabınızı kaydedip **Uzaktan Erişimi Başlat**'a bastığınızda Android uygulamanız link girmeden otomatik bağlanır.
 
-### iOS (iPhone / iPad — PWA + Service Worker)
-1. Bilgisayarda **Mobil Erişim**'i başlatın veya kendi HTTPS PWA adresinizi iPhone Safari'de açın *(App Store gerekmez)*.
-2. Safari alt çubuğundan **Paylaş (⬆) → Ana Ekrana Ekle** ile tam ekran uygulama olarak kurun.
+### iOS (iPhone / iPad — Tam Ekran PWA + Service Worker)
+1. iPhone veya iPad'de **Safari** üzerinden V.O.R.I.O.N mobil arayüzünü açın:
+   - GitHub Pages etkinse doğrudan: `https://fgud2383.github.io/Vorion/` *(Depo Ayarları → Pages → Branch: `main`, Folder: `/docs`)*
+   - veya bilgisayardaki V.O.R.I.O.N **Mobil Erişim** açıkken tarayıcıdan erişin.
+2. Safari alt çubuğundan **Paylaş (⬆) → Ana Ekrana Ekle** seçeneğine dokunun *(App Store veya Apple Geliştirici hesabı gerekmez)*.
+3. Ana ekrandaki **V.O.R.I.O.N** simgesinden Dynamic Island / çentik uyumlu tam ekran uygulama olarak açıp kullanıcı adı + şifrenizle giriş yapın.
 
 ---
 
