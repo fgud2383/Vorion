@@ -68,6 +68,9 @@ class MascotOverlay:
         "LISTENING":    "#00E5FF",
         "THINKING":     "#A855F7",
         "SPEAKING":     "#22C55E",
+        "FOCUS":        "#6366F1",
+        "GAMING":       "#14B8A6",
+        "OVERLOAD":     "#F97316",
         "ERROR":        "#EF4444",
     }
 

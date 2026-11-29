@@ -22,6 +22,7 @@ import platform
 import re
 import secrets
 import shutil
+import smtplib
 import socket
 import ssl
 import subprocess
@@ -32,6 +33,7 @@ import time
 import urllib.request
 import wave
 from collections import deque
+from email.message import EmailMessage
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -90,6 +92,69 @@ def _lock_workstation() -> tuple[bool, str]:
         return False, "Bu platformda kilitleme desteklenmiyor."
     except Exception as exc:
         return False, f"Kilitlenemedi: {exc}"
+
+
+def _sleep_workstation() -> tuple[bool, str]:
+    try:
+        if sys.platform.startswith("win"):
+            ctypes.windll.powrprof.SetSuspendState(0, 1, 0)
+            return True, "Bilgisayar uyku moduna alınıyor."
+        if sys.platform == "darwin":
+            subprocess.Popen(["pmset", "sleepnow"])
+            return True, "Mac uyku moduna alınıyor."
+        return False, "Bu platformda uyku modu desteklenmiyor."
+    except Exception as exc:
+        return False, f"Uyku modu hatası: {exc}"
+
+
+def _shutdown_workstation() -> tuple[bool, str]:
+    try:
+        if sys.platform.startswith("win"):
+            subprocess.Popen(["shutdown", "/s", "/t", "5"], creationflags=_CREATE_NO_WINDOW)
+            return True, "Bilgisayar 5 saniye içinde kapatılacak."
+        if sys.platform == "darwin":
+            subprocess.Popen(["osascript", "-e", 'tell app "System Events" to shut down'])
+            return True, "Mac kapatılıyor."
+        return False, "Bu platformda kapatma desteklenmiyor."
+    except Exception as exc:
+        return False, f"Kapatma hatası: {exc}"
+
+
+_SHARED_NOTES_PATH = data_path("memory", "shared_notes.json")
+
+
+def load_shared_notes() -> list[dict]:
+    try:
+        if _SHARED_NOTES_PATH.exists():
+            data = json.loads(_SHARED_NOTES_PATH.read_text(encoding="utf-8"))
+            if isinstance(data, list):
+                return data
+    except Exception:
+        pass
+    return []
+
+
+def add_shared_note(text: str, source: str = "pc") -> list[dict]:
+    clean = (text or "").strip()
+    notes = load_shared_notes()
+    if clean:
+        notes.insert(0, {
+            "id": secrets.token_hex(4),
+            "text": clean,
+            "source": source,
+            "ts": time.strftime("%d.%m %H:%M"),
+        })
+        notes = notes[:60]
+        _SHARED_NOTES_PATH.parent.mkdir(parents=True, exist_ok=True)
+        _SHARED_NOTES_PATH.write_text(json.dumps(notes, indent=2, ensure_ascii=False), encoding="utf-8")
+    return notes
+
+
+def delete_shared_note(note_id: str) -> list[dict]:
+    notes = [n for n in load_shared_notes() if n.get("id") != note_id]
+    _SHARED_NOTES_PATH.parent.mkdir(parents=True, exist_ok=True)
+    _SHARED_NOTES_PATH.write_text(json.dumps(notes, indent=2, ensure_ascii=False), encoding="utf-8")
+    return notes
 
 
 def _capture_jpeg_bytes(max_w: int = 1280, quality: int = 72) -> bytes | None:
@@ -240,6 +305,11 @@ class VorionRemoteServer:
         self._locked_ips: dict[str, float] = {}         # ip -> unlock_at (monotonic)
         self._logs: deque[dict] = deque(maxlen=120)
         self._log_seq = 0
+        self._notifications: deque[dict] = deque(maxlen=30)
+        self._notif_seq = 0
+        self._reset_otp_hash = ""
+        self._reset_otp_expires = 0.0
+        self._reset_otp_attempts = 0
 
         # Telefona gerçek Gemini Live ses aktarımı (24 kHz PCM -> WAV)
         self._pcm_chunks: list[bytes] = []
@@ -251,15 +321,17 @@ class VorionRemoteServer:
         self.on_command = None          # fn(text: str)
         self.on_status_change = None    # fn(info: dict)
         self.get_ui_state = None        # fn() -> str
+        self.on_notes_changed = None    # fn(notes: list[dict])
 
-        self.username, self._pass_salt, self._pass_hash, self._sync_topic = self._load_credentials()
+        self.username, self._pass_salt, self._pass_hash, self._sync_topic, self.gmail = self._load_credentials()
 
-    def _load_credentials(self) -> tuple[str, str, str, str]:
+    def _load_credentials(self) -> tuple[str, str, str, str, str]:
         u = str(get_app_config_value("remote_username", "") or "").strip()
         s = str(get_app_config_value("remote_pass_salt", "") or "").strip()
         h = str(get_app_config_value("remote_pass_hash", "") or "").strip()
         t = str(get_app_config_value("remote_sync_topic", "") or "").strip()
-        return u, s, h, t
+        g = str(get_app_config_value("remote_gmail", "") or "").strip()
+        return u, s, h, t, g
 
     def has_credentials(self) -> bool:
         return bool(self.username and self._pass_salt and self._pass_hash)
@@ -275,24 +347,40 @@ class VorionRemoteServer:
         dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iterations)
         return base64.b64encode(dk).decode("ascii")
 
-    def set_credentials(self, username: str, password: str) -> tuple[bool, str]:
+    def set_credentials(
+        self,
+        username: str,
+        password: str,
+        gmail: str = "",
+        gmail_app_pass: str = "",
+    ) -> tuple[bool, str]:
         u = (username or "").strip()
         p = (password or "").strip()
+        g = (gmail or "").strip()
+        gap = (gmail_app_pass or "").strip().replace(" ", "")
         if len(u) < 2:
             return False, "Kullanıcı adı en az 2 karakter olmalıdır."
         if len(p) < 4:
             return False, "Şifre en az 4 karakter olmalıdır."
+        if g and "@" not in g:
+            return False, "Geçerli bir Gmail adresi girin."
         salt_b64 = base64.b64encode(os.urandom(16)).decode("ascii")
         iters = 210_000
         pass_hash = self._hash_password(p, salt_b64, iterations=iters)
         sync_topic = self._derive_sync_topic(u, p)
-        save_app_config({
+        updates = {
             "remote_username": u,
             "remote_pass_salt": salt_b64,
             "remote_pass_hash": pass_hash,
             "remote_pass_iters": iters,
             "remote_sync_topic": sync_topic,
-        })
+        }
+        if g:
+            updates["remote_gmail"] = g
+            self.gmail = g
+        if gap:
+            updates["remote_gmail_app_pass"] = gap
+        save_app_config(updates)
         self.username = u
         self._pass_salt = salt_b64
         self._pass_hash = pass_hash
@@ -305,6 +393,93 @@ class VorionRemoteServer:
             threading.Thread(target=self._publish_discovery_url, args=(self._public_url,), daemon=True).start()
         self._notify_status()
         return True, f"Hesap kaydedildi ({u})."
+
+    def change_current_password(self, current_password: str, new_password: str) -> tuple[bool, str]:
+        if not self.has_credentials():
+            return False, "Henüz kayıtlı bir hesap yok."
+        if not self.verify_credentials(self.username, current_password):
+            return False, "Mevcut şifre hatalı."
+        return self.set_credentials(self.username, new_password, gmail=self.gmail)
+
+    def request_password_reset(self, gmail_input: str = "") -> tuple[bool, str]:
+        saved_gmail = (self.gmail or str(get_app_config_value("remote_gmail", "") or "")).strip()
+        app_pass = str(get_app_config_value("remote_gmail_app_pass", "") or "").strip()
+        if not saved_gmail:
+            return False, "Kayıtlı Gmail adresi bulunamadı. Önce Mobil Erişim sekmesinden Gmail adresinizi kaydedin."
+        if gmail_input and gmail_input.strip().lower() != saved_gmail.lower():
+            return False, "Girilen Gmail adresi kayıtlı adresle eşleşmiyor."
+        if not app_pass:
+            return False, "Gmail Uygulama Şifresi ayarlanmamış. Google Hesabı → Güvenlik → Uygulama Şifreleri bölümünden alıp Mobil Erişim'e girin."
+
+        code = f"{secrets.randbelow(900000) + 100000}"
+        code_hash = hashlib.sha256(code.encode("utf-8")).hexdigest()
+        with self._lock:
+            self._reset_otp_hash = code_hash
+            self._reset_otp_expires = time.monotonic() + 600.0  # 10 dakika geçerli
+            self._reset_otp_attempts = 0
+
+        try:
+            msg = EmailMessage()
+            msg["Subject"] = "V.O.R.I.O.N — Şifre Sıfırlama Doğrulama Kodu"
+            msg["From"] = saved_gmail
+            msg["To"] = saved_gmail
+            msg.set_content(
+                f"Merhaba {self.username or 'VORION Kullanıcısı'},\n\n"
+                f"V.O.R.I.O.N şifre sıfırlama kodunuz: {code}\n\n"
+                "Bu kod 10 dakika boyunca geçerlidir. Bu isteği siz yapmadıysanız bu e-postayı dikkate almayın.\n"
+                "— Vorion Robotics"
+            )
+            ctx = ssl.create_default_context()
+            try:
+                with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=15, context=ctx) as smtp:
+                    smtp.login(saved_gmail, app_pass)
+                    smtp.send_message(msg)
+            except ssl.SSLError:
+                with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=15, context=ssl._create_unverified_context()) as smtp:
+                    smtp.login(saved_gmail, app_pass)
+                    smtp.send_message(msg)
+            masked = saved_gmail[:2] + "***@" + saved_gmail.split("@")[-1]
+            self.push_log(f"SYS: Şifre sıfırlama kodu {masked} adresine gönderildi.")
+            return True, f"6 haneli doğrulama kodu {masked} adresine gönderildi (10 dk geçerli)."
+        except Exception as exc:
+            return False, f"Gmail gönderim hatası: {exc}"
+
+    def verify_reset_and_change_password(self, code: str, new_password: str) -> tuple[bool, str]:
+        clean_code = "".join(ch for ch in (code or "") if ch.isdigit())
+        new_p = (new_password or "").strip()
+        if len(clean_code) != 6:
+            return False, "Lütfen 6 haneli doğrulama kodunu eksiksiz girin."
+        if len(new_p) < 4:
+            return False, "Yeni şifre en az 4 karakter olmalıdır."
+        now = time.monotonic()
+        with self._lock:
+            if not self._reset_otp_hash or now > self._reset_otp_expires:
+                self._reset_otp_hash = ""
+                return False, "Doğrulama kodunun süresi dolmuş veya kod oluşturulmamış."
+            self._reset_otp_attempts += 1
+            if self._reset_otp_attempts > 5:
+                self._reset_otp_hash = ""
+                return False, "Çok fazla hatalı kod denemesi. Yeni kod isteyin."
+            cand_hash = hashlib.sha256(clean_code.encode("utf-8")).hexdigest()
+            if not hmac.compare_digest(cand_hash, self._reset_otp_hash):
+                return False, "Doğrulama kodu hatalı."
+            self._reset_otp_hash = ""
+            self._reset_otp_expires = 0.0
+        ok, msg = self.set_credentials(self.username, new_p, gmail=self.gmail)
+        if ok:
+            return True, "Şifreniz başarıyla değiştirildi! Yeni şifrenizle giriş yapabilirsiniz."
+        return False, msg
+
+    def push_notification(self, title: str, body: str):
+        with self._lock:
+            self._notif_seq += 1
+            self._notifications.append({
+                "id": self._notif_seq,
+                "title": str(title or "V.O.R.I.O.N"),
+                "body": str(body or ""),
+                "ts": time.strftime("%H:%M"),
+            })
+        self.push_log(f"SYS: 🔔 {title} — {body}")
 
     def _publish_discovery_url(self, url: str) -> bool:
         if not self._sync_topic or not url:
@@ -413,6 +588,7 @@ class VorionRemoteServer:
             "public_url": self._public_url,
             "tunnel_status": self._tunnel_status,
             "username": self.username,
+            "gmail": self.gmail,
             "has_account": self.has_credentials(),
         }
 
@@ -493,6 +669,16 @@ class VorionRemoteServer:
         if action == "lock_pc":
             _, msg = _lock_workstation()
             return msg
+        if action == "sleep_pc":
+            _, msg = _sleep_workstation()
+            return msg
+        if action == "shutdown_pc":
+            _, msg = _shutdown_workstation()
+            return msg
+        if action in ("media_play_pause", "media_next", "media_prev"):
+            from actions.media import control_media
+            m_map = {"media_play_pause": "play_pause", "media_next": "next", "media_prev": "prev"}
+            return control_media(m_map[action])
         if action == "analyze_screen":
             if self.on_command:
                 threading.Thread(
@@ -713,15 +899,34 @@ class VorionRemoteServer:
                     self._send_json(200 if ch else 404, ch or {"error": "Sohbet bulunamadı"})
                     return
 
+                if path == "/api/clipboard":
+                    try:
+                        import pyperclip
+                        txt = pyperclip.paste() or ""
+                    except Exception:
+                        txt = ""
+                    self._send_json(200, {"ok": True, "text": txt})
+                    return
+
+                if path == "/api/notes":
+                    self._send_json(200, {"ok": True, "notes": load_shared_notes()})
+                    return
+
                 if path == "/api/status":
                     since = 0
-                    if "since=" in parsed.query:
-                        try:
-                            since = int(parsed.query.split("since=", 1)[1].split("&")[0])
-                        except ValueError:
-                            since = 0
+                    since_notif = 0
+                    qs = parse_qs(parsed.query)
+                    try:
+                        since = int((qs.get("since") or ["0"])[0])
+                    except ValueError:
+                        since = 0
+                    try:
+                        since_notif = int((qs.get("since_notif") or ["0"])[0])
+                    except ValueError:
+                        since_notif = 0
                     with server_ref._lock:
                         logs = [x for x in server_ref._logs if x["id"] > since]
+                        notifs = [n for n in server_ref._notifications if n["id"] > since_notif]
                         audio_id = server_ref._audio_seq
                     batt = psutil.sensors_battery()
                     disk_root = (os.environ.get("SystemDrive", "C:") + "\\") if sys.platform.startswith("win") else "/"
@@ -736,6 +941,7 @@ class VorionRemoteServer:
                         "active_window": _get_active_window_title(),
                         "latest_audio_id": audio_id,
                         "logs": logs,
+                        "notifications": notifs,
                     })
                     return
 
@@ -780,6 +986,35 @@ class VorionRemoteServer:
                         self._send_json(401, {"ok": False, "error": "Kullanıcı adı veya şifre hatalı."})
                     return
 
+                if path == "/api/forgot_password":
+                    client_ip = self._client_ip()
+                    allowed, wait_sec = server_ref._check_rate_limit(client_ip)
+                    if not allowed:
+                        self._send_json(429, {"ok": False, "error": f"Çok fazla deneme. {wait_sec} sn sonra tekrar deneyin."})
+                        return
+                    ok, msg = server_ref.request_password_reset(str(body.get("gmail", "")))
+                    if not ok:
+                        server_ref._record_auth_failure(client_ip)
+                    self._send_json(200 if ok else 400, {"ok": ok, "message": msg, "error": "" if ok else msg})
+                    return
+
+                if path == "/api/reset_password":
+                    client_ip = self._client_ip()
+                    allowed, wait_sec = server_ref._check_rate_limit(client_ip)
+                    if not allowed:
+                        self._send_json(429, {"ok": False, "error": f"Çok fazla deneme. {wait_sec} sn sonra tekrar deneyin."})
+                        return
+                    ok, msg = server_ref.verify_reset_and_change_password(
+                        str(body.get("code", "")),
+                        str(body.get("new_password", "")),
+                    )
+                    if ok:
+                        server_ref._clear_auth_failures(client_ip)
+                    else:
+                        server_ref._record_auth_failure(client_ip)
+                    self._send_json(200 if ok else 400, {"ok": ok, "message": msg, "error": "" if ok else msg})
+                    return
+
                 if path == "/api/logout":
                     auth = (self.headers.get("Authorization") or "").strip()
                     if auth.lower().startswith("bearer "):
@@ -789,6 +1024,42 @@ class VorionRemoteServer:
 
                 if not server_ref._verify_auth(self.headers):
                     self._send_json(401, {"error": "Yetkisiz erişim"})
+                    return
+
+                if path == "/api/change_password":
+                    ok, msg = server_ref.change_current_password(
+                        str(body.get("current_password", "")),
+                        str(body.get("new_password", "")),
+                    )
+                    self._send_json(200 if ok else 400, {"ok": ok, "message": msg, "error": "" if ok else msg})
+                    return
+
+                if path == "/api/clipboard":
+                    txt = str(body.get("text", "") or "")
+                    if not txt:
+                        self._send_json(400, {"ok": False, "error": "Boş pano metni."})
+                        return
+                    try:
+                        import pyperclip
+                        pyperclip.copy(txt)
+                        server_ref.push_log(f"SYS: 📋 Telefondan PC panosuna kopyalandı ({len(txt)} karakter).")
+                        self._send_json(200, {"ok": True, "message": "PC panosuna kopyalandı."})
+                    except Exception as exc:
+                        self._send_json(500, {"ok": False, "error": f"Pano hatası: {exc}"})
+                    return
+
+                if path == "/api/notes":
+                    action = str(body.get("action", "add") or "add").lower()
+                    if action == "delete":
+                        notes = delete_shared_note(str(body.get("id", "")))
+                    else:
+                        notes = add_shared_note(str(body.get("text", "")), source="mobile")
+                    if server_ref.on_notes_changed:
+                        try:
+                            server_ref.on_notes_changed(notes)
+                        except Exception:
+                            pass
+                    self._send_json(200, {"ok": True, "notes": notes})
                     return
 
                 if path == "/api/command":

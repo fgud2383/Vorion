@@ -524,5 +524,53 @@ TOOL_DECLARATIONS = [
             },
             "required": ["display_name", "phone_number"]
         }
+    },
+    {
+        "name": "run_macro",
+        "description": "Özel bir makro/rutin çalıştırır (örn. 'çalışma modu', 'oyun modu', 'günaydın'). Tek komutla birden fazla uygulama, sayfa ve medya aksiyonu başlatır.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "name": {"type": "STRING", "description": "Makro adı veya komutu (örn. 'çalışma modu')"}
+            },
+            "required": ["name"]
+        }
+    },
+    {
+        "name": "iot_control",
+        "description": "Arduino, ESP32 (USB seri port veya yerel Wi-Fi HTTP) üzerinden fiziksel cihazları (masa lambası, röle, sensör) kontrol eder veya veri okur.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "device_or_target": {"type": "STRING", "description": "Kayıtlı cihaz adı (örn. 'masa lambası'), COM portu (COM3) veya http://IP"},
+                "command": {"type": "STRING", "description": "Gönderilecek komut (örn. 'ON', 'OFF', 'TEMP', 'lamp/on')"}
+            },
+            "required": ["device_or_target", "command"]
+        }
+    },
+    {
+        "name": "iot_register_device",
+        "description": "Yeni bir Arduino/ESP32 cihazını kalıcı olarak kaydeder.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "name": {"type": "STRING", "description": "Cihaz adı (örn. 'masa lambası')"},
+                "mode": {"type": "STRING", "description": "serial veya http"},
+                "target": {"type": "STRING", "description": "COM3 veya http://192.168.1.50"}
+            },
+            "required": ["name", "mode", "target"]
+        }
+    },
+    {
+        "name": "watch_task",
+        "description": "Arka planda çalışan uzun bir işlemi (render, derleme, ffmpeg, blender vb.) takip eder ve bittiğinde masaüstü ile Android bildiriminde haber verir.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "process_name": {"type": "STRING", "description": "Takip edilecek işlem adı (örn. 'blender', 'ffmpeg', 'python')"},
+                "label": {"type": "STRING", "description": "Bildirimde görünecek okunabilir ad"}
+            },
+            "required": ["process_name"]
+        }
     }
 ]

@@ -19,6 +19,7 @@ _SENSITIVE_KEYS = frozenset({
     "gemini_api_key",
     "youtube_api_key",
     "remote_sync_topic",
+    "remote_gmail_app_pass",
 })
 _DPAPI_PREFIX = "dpapi:v1:"
 _KEYCHAIN_PREFIX = "keychain:v1:"

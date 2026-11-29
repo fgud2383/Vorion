@@ -33,6 +33,13 @@ from actions.whatsapp  import send_whatsapp_message, save_whatsapp_contact
 from actions.media     import play_media, control_media
 from actions.weather   import get_weather_summary
 from actions.screen_vision import analyze_screen
+from actions.macros    import run_macro
+from actions.iot_bridge import iot_control, register_iot_device, list_serial_ports
+from core.offline_commands import try_offline_command
+from core.context_modes import ContextModeMonitor
+from core.auto_updater import check_for_updates
+from core.plugin_manager import plugin_registry
+from core.task_watcher import TaskWatcher
 from paths import resource_dir
 
 try:
@@ -179,7 +186,7 @@ class VorionLive:
         self._paused                    = False
 
         # Mobil PWA & Uzaktan Tünel Sunucusu
-        from remote_server import VorionRemoteServer
+        from remote_server import VorionRemoteServer, _get_active_window_title, _lock_workstation, _sleep_workstation
         self._remote_server = VorionRemoteServer(port=8765)
         self._remote_server.on_command       = self._on_text_command
         self._remote_server.get_ui_state     = lambda: self.ui._vorion_state
@@ -187,7 +194,56 @@ class VorionLive:
         self.ui.on_log_mirror                = self._remote_server.push_log
         self.ui.on_remote_toggle             = self._on_remote_toggle
         self.ui.on_remote_save_account       = self._remote_server.set_credentials
+        self.ui.on_remote_forgot_password    = self._remote_server.request_password_reset
+        self.ui.on_remote_reset_password     = self._remote_server.verify_reset_and_change_password
+        self.ui.on_remote_change_password    = self._remote_server.change_current_password
         self.ui.update_remote_info(self._remote_server.get_info())
+
+        # Eklentiler, Görev Takipçisi, Aktif Pencere Modları ve Otomatik Güncelleme
+        self._lock_fn = _lock_workstation
+        self._sleep_fn = _sleep_workstation
+        plugin_registry.load_all()
+
+        def _on_task_done(title: str, body: str):
+            self.ui.write_log(f"SYS: ✅ {title} — {body}")
+            self._mascot_say(f"{title}! {body}", duration_ms=6500)
+            self.ui.play_success_sfx()
+            self._remote_server.push_notification(title, body)
+
+        self._task_watcher = TaskWatcher(on_complete=_on_task_done)
+
+        def _on_context_mode(mode: str, win_title: str):
+            if mode == "GAMING":
+                self.ui.sound.set_enabled(False)
+                if self.mascot is not None:
+                    self.mascot.set_state("GAMING", "🎮 Oyun Modu aktif — bildirimler sessiz.")
+                self.ui.write_log(f"SYS: 🎮 Oyun Modu otomatik etkinleştirildi ({win_title[:36]}).")
+            elif mode == "FOCUS":
+                if self.mascot is not None:
+                    self.mascot.set_state("FOCUS", "🎯 Odak Modu aktif.")
+            else:
+                if self.ui._sfx_on and not self._paused:
+                    self.ui.sound.set_enabled(True)
+                if self.mascot is not None and not self._paused:
+                    self.mascot.set_state("LISTENING")
+
+        self._context_monitor = ContextModeMonitor(
+            get_window_title=_get_active_window_title,
+            on_mode_change=_on_context_mode,
+        )
+        self._context_monitor.start()
+
+        def _bg_update_check():
+            try:
+                info = check_for_updates()
+                if info.get("available"):
+                    self.ui.write_log(
+                        f"SYS: ⬆️ Yeni V.O.R.I.O.N sürümü mevcut: v{info['latest']} "
+                        f"({info.get('release_url', '')})"
+                    )
+            except Exception:
+                pass
+        threading.Thread(target=_bg_update_check, daemon=True).start()
 
     def _on_remote_toggle(self, enable: bool):
         if enable:
@@ -247,7 +303,18 @@ class VorionLive:
             return
         self.ui.write_log(f"Siz: {text}")
         if not self._loop or not self.session:
-            self.ui.write_log("ERR: VORION bağlantısı henüz hazır değil.")
+            # Çevrimdışı (Offline) yerel komut motoru
+            offline_reply = try_offline_command(
+                text,
+                run_macro_fn=run_macro,
+                lock_fn=self._lock_fn,
+                sleep_fn=self._sleep_fn,
+            )
+            if offline_reply:
+                self.ui.write_log(f"VORION (Çevrimdışı): {offline_reply}")
+                self._mascot_say(offline_reply, duration_ms=4500)
+                return
+            self.ui.write_log("ERR: VORION bağlantısı henüz hazır değil (çevrimdışı temel komutlar çalışır).")
             return
         asyncio.run_coroutine_threadsafe(
             self.session.send_client_content(
@@ -466,8 +533,24 @@ class VorionLive:
                 r = await loop.run_in_executor(None, lambda: save_whatsapp_contact(
                     args.get("display_name", ""), args.get("phone_number", ""), args.get("aliases", "")))
                 result = r or "WhatsApp kişisi kaydedildi."
+            elif name == "run_macro":
+                r = await loop.run_in_executor(None, lambda: run_macro(args.get("name", "")))
+                result = r or "Belirtilen makro bulunamadı."
+            elif name == "iot_control":
+                r = await loop.run_in_executor(None, lambda: iot_control(
+                    args.get("device_or_target", ""), args.get("command", "")))
+                result = r or "IoT komutu gönderildi."
+            elif name == "iot_register_device":
+                r = await loop.run_in_executor(None, lambda: register_iot_device(
+                    args.get("name", ""), args.get("mode", "http"), args.get("target", "")))
+                result = r or "IoT cihazı kaydedildi."
+            elif name == "watch_task":
+                r = await loop.run_in_executor(None, lambda: self._task_watcher.watch_process(
+                    args.get("process_name", ""), args.get("label", "")))
+                result = r or "Görev takibe alındı."
             else:
-                result = f"Bilinmeyen araç: {name}"
+                plugin_res = plugin_registry.call_tool(name, args)
+                result = plugin_res if plugin_res is not None else f"Bilinmeyen araç: {name}"
         except Exception as e:
             result = f"Hata: {e}"
             had_exception = True

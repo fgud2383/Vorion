@@ -1752,40 +1752,56 @@ class VorionUI:
 
         self._rm_user_var = tk.StringVar()
         self._rm_pass_var = tk.StringVar()
+        self._rm_gmail_var = tk.StringVar()
+        self._rm_gmail_app_var = tk.StringVar()
         tk.Label(rm_in, text="Kullanıcı Adı", fg=C_SUBTEXT, bg=C_CARD, font=font_body_bold(8), anchor="w").pack(fill="x")
         tk.Entry(
             rm_in, textvariable=self._rm_user_var, fg=C_TEXT, bg=C_PANEL,
-            insertbackground=C_PRI, borderwidth=0, font=font_body(11),
+            insertbackground=C_PRI, borderwidth=0, font=font_body(10),
             highlightthickness=1, highlightbackground=C_BORDER, highlightcolor=C_PRI,
-        ).pack(fill="x", pady=(4, 12), ipady=7)
+        ).pack(fill="x", pady=(3, 8), ipady=6)
 
         tk.Label(rm_in, text="Şifre (en az 4 karakter)", fg=C_SUBTEXT, bg=C_CARD, font=font_body_bold(8), anchor="w").pack(fill="x")
         tk.Entry(
             rm_in, textvariable=self._rm_pass_var, show="*", fg=C_TEXT, bg=C_PANEL,
-            insertbackground=C_PRI, borderwidth=0, font=font_body(11),
+            insertbackground=C_PRI, borderwidth=0, font=font_body(10),
             highlightthickness=1, highlightbackground=C_BORDER, highlightcolor=C_PRI,
-        ).pack(fill="x", pady=(4, 12), ipady=7)
+        ).pack(fill="x", pady=(3, 8), ipady=6)
+
+        tk.Label(rm_in, text="Gmail Adresi (Şifremi Unuttum için)", fg=C_SUBTEXT, bg=C_CARD, font=font_body_bold(8), anchor="w").pack(fill="x")
+        tk.Entry(
+            rm_in, textvariable=self._rm_gmail_var, fg=C_TEXT, bg=C_PANEL,
+            insertbackground=C_PRI, borderwidth=0, font=font_body(10),
+            highlightthickness=1, highlightbackground=C_BORDER, highlightcolor=C_PRI,
+        ).pack(fill="x", pady=(3, 8), ipady=6)
+
+        tk.Label(rm_in, text="Gmail Uygulama Şifresi (16 hane — DPAPI/Keychain şifreli)", fg=C_SUBTEXT, bg=C_CARD, font=font_body_bold(8), anchor="w").pack(fill="x")
+        tk.Entry(
+            rm_in, textvariable=self._rm_gmail_app_var, show="*", fg=C_TEXT, bg=C_PANEL,
+            insertbackground=C_PRI, borderwidth=0, font=font_body(10),
+            highlightthickness=1, highlightbackground=C_BORDER, highlightcolor=C_PRI,
+        ).pack(fill="x", pady=(3, 10), ipady=6)
 
         tk.Button(
             rm_in, text="💾  Hesabı Kaydet", command=self._click_remote_save_account,
             fg="#050608", bg=C_GOLD, activeforeground="#050608", activebackground=C_PRI,
-            font=font_body_bold(10), borderwidth=0, cursor="hand2", pady=9,
-        ).pack(fill="x", pady=(0, 10))
+            font=font_body_bold(10), borderwidth=0, cursor="hand2", pady=8,
+        ).pack(fill="x", pady=(0, 8))
 
         self._rm_acc_msg = tk.Label(
             rm_in, text="Hesap ayarlanmadı — önce kullanıcı adı ve şifre kaydet.",
-            fg=C_GOLD, bg=C_CARD, font=font_body(9), anchor="w", justify="left",
+            fg=C_GOLD, bg=C_CARD, font=font_body(8), anchor="w", justify="left", wraplength=500,
         )
-        self._rm_acc_msg.pack(fill="x", pady=(0, 16))
+        self._rm_acc_msg.pack(fill="x", pady=(0, 12))
 
-        tk.Frame(rm_in, bg=C_DIVIDER, height=1).pack(fill="x", pady=(0, 16))
+        tk.Frame(rm_in, bg=C_DIVIDER, height=1).pack(fill="x", pady=(0, 12))
 
         self._remote_toggle_btn = tk.Button(
             rm_in, text="▶  Uzaktan Erişimi Başlat (Linksiz)", command=self._click_remote_toggle,
             fg="#050608", bg=C_PRI, activeforeground="#050608", activebackground=C_GOLD,
-            font=font_body_bold(11), borderwidth=0, cursor="hand2", pady=11,
+            font=font_body_bold(11), borderwidth=0, cursor="hand2", pady=10,
         )
-        self._remote_toggle_btn.pack(fill="x", pady=(0, 10))
+        self._remote_toggle_btn.pack(fill="x", pady=(0, 8))
 
         self._remote_hint_lbl = tk.Label(
             rm_in,
@@ -1794,26 +1810,74 @@ class VorionUI:
         )
         self._remote_hint_lbl.pack(fill="x")
 
-        # Right: Guide & Capabilities Card
+        # Right: Password Reset (Gmail OTP) & Change Current Password Card
         g_card, g_in = self._make_card(cols, padx=22, pady=20)
         g_card.grid(row=0, column=1, sticky="nsew")
-        tk.Label(g_in, text="Nasıl Kullanılır?", fg=C_PRI, bg=C_CARD, font=font_display(13)).pack(anchor="w", pady=(0, 10))
-        steps = [
-            "1. Soldan kendi Kullanıcı Adı ve Şifreni belirleyip 'Hesabı Kaydet'e bas.",
-            "2. 'Uzaktan Erişimi Başlat (Linksiz)' butonuna tıkla.",
-            "3. Telefonundaki V.O.R.I.O.N uygulamasını aç ve sadece kullanıcı adı + şifrenle giriş yap.",
-            "4. Telefon rehberin otomatik olarak bilgisayarla senkronize olur; hem telefondan hem PC'den WhatsApp mesajı atabilirsin.",
-            "5. 'Canlı Kontrol' ile AnyDesk gibi PC ekranını izleyip dokunarak yönetebilir, dosya/not yükleyip özet çıkarabilirsin.",
-        ]
-        for s in steps:
-            tk.Label(g_in, text=s, fg=C_TEXT, bg=C_CARD, font=font_body(9), anchor="w", justify="left", wraplength=420).pack(fill="x", pady=5)
 
-        tk.Frame(g_in, bg=C_DIVIDER, height=1).pack(fill="x", pady=(14, 12))
+        tk.Label(g_in, text="🔑  Şifremi Unuttum (Gmail Doğrulama)", fg=C_PRI, bg=C_CARD, font=font_display(12)).pack(anchor="w", pady=(0, 6))
         tk.Label(
             g_in,
-            text="Güvenlik: Şifren PBKDF2-SHA256 (120.000 iterasyon) ile yalnızca bu bilgisayarda saklanır. Kimsenin hesabı veya bilgisayarı başkasıyla karışmaz.",
+            text="Kayıtlı Gmail adresine 6 haneli tek kullanımlık kod gönderilir, ardından yeni şifre belirleyebilirsin.",
             fg=C_SUBTEXT, bg=C_CARD, font=font_body(8), anchor="w", justify="left", wraplength=420,
-        ).pack(fill="x")
+        ).pack(fill="x", pady=(0, 8))
+
+        tk.Button(
+            g_in, text="📧  Şifremi Unuttum — Gmail'e 6 Haneli Kod Gönder", command=self._click_forgot_password,
+            fg=C_TEXT, bg=C_PANEL, activeforeground=C_PRI, activebackground=C_CARD,
+            font=font_body_bold(9), borderwidth=0, highlightthickness=1, highlightbackground=C_PRI,
+            cursor="hand2", pady=7,
+        ).pack(fill="x", pady=(0, 8))
+
+        otp_row = tk.Frame(g_in, bg=C_CARD)
+        otp_row.pack(fill="x", pady=(0, 6))
+        self._rm_otp_var = tk.StringVar()
+        self._rm_reset_pass_var = tk.StringVar()
+        tk.Entry(
+            otp_row, textvariable=self._rm_otp_var, width=12, fg=C_PRI, bg=C_PANEL,
+            insertbackground=C_PRI, borderwidth=0, font=font_body_bold(11),
+            highlightthickness=1, highlightbackground=C_BORDER, highlightcolor=C_PRI,
+        ).pack(side="left", ipady=5, padx=(0, 8))
+        tk.Entry(
+            otp_row, textvariable=self._rm_reset_pass_var, show="*", fg=C_TEXT, bg=C_PANEL,
+            insertbackground=C_PRI, borderwidth=0, font=font_body(10),
+            highlightthickness=1, highlightbackground=C_BORDER, highlightcolor=C_PRI,
+        ).pack(side="left", fill="x", expand=True, ipady=5)
+        tk.Label(g_in, text="Sol kutu: 6 haneli Gmail kodu  •  Sağ kutu: Yeni şifre", fg=C_SUBTEXT, bg=C_CARD, font=font_body(7), anchor="w").pack(fill="x", pady=(0, 6))
+
+        tk.Button(
+            g_in, text="✓  Kodu Doğrula ve Şifreyi Sıfırla", command=self._click_reset_password,
+            fg="#050608", bg=C_GREEN, activeforeground="#050608", activebackground=C_PRI,
+            font=font_body_bold(9), borderwidth=0, cursor="hand2", pady=7,
+        ).pack(fill="x", pady=(0, 6))
+
+        self._rm_reset_msg = tk.Label(g_in, text="", fg=C_GOLD, bg=C_CARD, font=font_body(8), anchor="w", justify="left", wraplength=420)
+        self._rm_reset_msg.pack(fill="x", pady=(0, 10))
+
+        tk.Frame(g_in, bg=C_DIVIDER, height=1).pack(fill="x", pady=(4, 10))
+
+        tk.Label(g_in, text="🔄  Mevcut Şifreyi Değiştir", fg=C_PRI, bg=C_CARD, font=font_display(12)).pack(anchor="w", pady=(0, 6))
+        self._rm_cur_pass_var = tk.StringVar()
+        self._rm_new_pass_var = tk.StringVar()
+        chg_row = tk.Frame(g_in, bg=C_CARD)
+        chg_row.pack(fill="x", pady=(0, 6))
+        tk.Entry(
+            chg_row, textvariable=self._rm_cur_pass_var, show="*", fg=C_TEXT, bg=C_PANEL,
+            insertbackground=C_PRI, borderwidth=0, font=font_body(10),
+            highlightthickness=1, highlightbackground=C_BORDER, highlightcolor=C_PRI,
+        ).pack(side="left", fill="x", expand=True, ipady=5, padx=(0, 8))
+        tk.Entry(
+            chg_row, textvariable=self._rm_new_pass_var, show="*", fg=C_TEXT, bg=C_PANEL,
+            insertbackground=C_PRI, borderwidth=0, font=font_body(10),
+            highlightthickness=1, highlightbackground=C_BORDER, highlightcolor=C_PRI,
+        ).pack(side="left", fill="x", expand=True, ipady=5)
+        tk.Label(g_in, text="Sol: Mevcut şifre  •  Sağ: Yeni şifre", fg=C_SUBTEXT, bg=C_CARD, font=font_body(7), anchor="w").pack(fill="x", pady=(0, 6))
+        tk.Button(
+            g_in, text="🔐  Mevcut Şifreyi Güncelle", command=self._click_change_password,
+            fg="#050608", bg=C_GOLD, activeforeground="#050608", activebackground=C_PRI,
+            font=font_body_bold(9), borderwidth=0, cursor="hand2", pady=7,
+        ).pack(fill="x", pady=(0, 6))
+        self._rm_chg_msg = tk.Label(g_in, text="", fg=C_GOLD, bg=C_CARD, font=font_body(8), anchor="w", justify="left", wraplength=420)
+        self._rm_chg_msg.pack(fill="x")
 
     # ── VIEW 4: AYARLAR & DEBUG ──────────────────────────────────────────────
     def _build_settings_view(self):
@@ -2585,11 +2649,50 @@ class VorionUI:
             return
         u = self._rm_user_var.get().strip()
         p = self._rm_pass_var.get().strip()
-        ok, msg = self.on_remote_save_account(u, p)
+        g = self._rm_gmail_var.get().strip() if hasattr(self, "_rm_gmail_var") else ""
+        gap = self._rm_gmail_app_var.get().strip() if hasattr(self, "_rm_gmail_app_var") else ""
+        ok, msg = self.on_remote_save_account(u, p, g, gap)
         self._rm_acc_msg.configure(text=msg, fg=C_GREEN if ok else C_RED)
         if ok:
             self._rm_pass_var.set("")
+            if hasattr(self, "_rm_gmail_app_var"):
+                self._rm_gmail_app_var.set("")
             self.write_log(f"SYS: Mobil hesap güncellendi ({u}).")
+
+    def _click_forgot_password(self):
+        cb = getattr(self, "on_remote_forgot_password", None)
+        if not cb:
+            return
+        g = self._rm_gmail_var.get().strip() if hasattr(self, "_rm_gmail_var") else ""
+        self._rm_reset_msg.configure(text="Gmail'e 6 haneli kod gönderiliyor...", fg=C_GOLD)
+        def _run():
+            ok, msg = cb(g)
+            self.root.after(0, lambda: self._rm_reset_msg.configure(text=msg, fg=C_GREEN if ok else C_RED))
+        threading.Thread(target=_run, daemon=True).start()
+
+    def _click_reset_password(self):
+        cb = getattr(self, "on_remote_reset_password", None)
+        if not cb:
+            return
+        code = self._rm_otp_var.get().strip()
+        new_p = self._rm_reset_pass_var.get().strip()
+        ok, msg = cb(code, new_p)
+        self._rm_reset_msg.configure(text=msg, fg=C_GREEN if ok else C_RED)
+        if ok:
+            self._rm_otp_var.set("")
+            self._rm_reset_pass_var.set("")
+
+    def _click_change_password(self):
+        cb = getattr(self, "on_remote_change_password", None)
+        if not cb:
+            return
+        cur_p = self._rm_cur_pass_var.get().strip()
+        new_p = self._rm_new_pass_var.get().strip()
+        ok, msg = cb(cur_p, new_p)
+        self._rm_chg_msg.configure(text=msg, fg=C_GREEN if ok else C_RED)
+        if ok:
+            self._rm_cur_pass_var.set("")
+            self._rm_new_pass_var.set("")
 
     def _copy_remote_url(self):
         url = self._remote_public_url or self._remote_url_var.get()
@@ -2610,10 +2713,13 @@ class VorionUI:
             lan = str(info.get("local_url") or "")
             st = str(info.get("tunnel_status") or "Kapalı")
             uname = str(info.get("username") or "")
+            gmail = str(info.get("gmail") or "")
             has_acc = bool(info.get("has_account"))
             self._remote_public_url = pub
             if uname and not self._rm_user_var.get():
                 self._rm_user_var.set(uname)
+            if gmail and hasattr(self, "_rm_gmail_var") and not self._rm_gmail_var.get():
+                self._rm_gmail_var.set(gmail)
             if has_acc:
                 self._rm_acc_msg.configure(text=f"✓ Aktif Hesap: {uname} (Şifre güvenli PBKDF2 hash ile kayıtlı)", fg=C_GREEN)
             else:
