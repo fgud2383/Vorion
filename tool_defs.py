@@ -197,10 +197,39 @@ TOOL_DECLARATIONS = [
         }
     },
     {
+        "name": "set_timer",
+        "description": (
+            "VORION'un kendi arayüzündeki yerleşik geri sayım zamanlayıcısını veya kronometresini kontrol eder. "
+            "Süre dolduğunda VORION kendi alarm sesini ('süre bitti') çalar. "
+            "Kullanıcı '2 dakikalık zamanlayıcı kur', '30 saniye geri sayım başlat', '5 dk say', "
+            "'25 dk pomodoro başlat', 'zamanlayıcıyı iptal et/durdur/sıfırla' veya 'kronometre başlat' "
+            "dediğinde HER ZAMAN bu aracı kullan. Zamanlayıcı için ASLA add_reminder veya Microsoft To-Do kullanma!"
+        ),
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "duration_seconds": {
+                    "type": "NUMBER",
+                    "description": "Geri sayım süresi (saniye cinsinden). Örn: 2 dakika = 120, 5 dakika = 300, 30 saniye = 30."
+                },
+                "label": {
+                    "type": "STRING",
+                    "description": "Opsiyonel zamanlayıcı etiketi (örn. 'Yumurta', 'Pomodoro', 'Mola')."
+                },
+                "action": {
+                    "type": "STRING",
+                    "description": "start (varsayılan, geri sayım başlat) | stop (durdur/sıfırla) | stopwatch (kronometre başlat)"
+                }
+            }
+        }
+    },
+    {
         "name": "add_reminder",
         "description": (
-            "Hatırlatıcılar (Microsoft To-Do) uygulamasina yeni bir animsatici ekler. "
-            "Kullanici 'hatirlat', 'animsatici ekle', 'reminder kur' dediginde kullan. "
+            "Hatırlatıcılar (Microsoft To-Do) uygulamasina yeni bir yapılacak/hatırlatıcı ekler. "
+            "Kullanici 'yarın sabah dişçiyi hatırlat', 'alışveriş listesine süt ekle' gibi görevler istediğinde kullan. "
+            "DİKKAT: '2 dakikalık zamanlayıcı kur', '5 dk say', 'geri sayım' gibi zamanlayıcı istekleri için "
+            "ASLA add_reminder kullanma — bunun yerine mutlaka set_timer aracını kullan! "
             "Goreli zaman ifadelerini bugunku tarih baglamina gore due_iso alanina ISO formatinda cevir."
         ),
         "parameters": {

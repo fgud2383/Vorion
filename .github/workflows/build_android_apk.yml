@@ -6,7 +6,7 @@ on:
     paths:
       - 'android_app/**'
       - 'mobile_ui/**'
-      - 'installer/Output/VORION-2.1.0-Windows-Setup.exe'
+      - 'installer/Output/VORION-2.2.0-Windows-Setup.exe'
       - '.github/workflows/build_android_apk.yml'
       - '.github/release_notes.md'
   workflow_dispatch:
@@ -79,29 +79,29 @@ jobs:
       - name: Rename APK
         run: |
           APK_SRC=$(ls android_app/app/build/outputs/apk/release/*.apk | head -n 1)
-          cp "$APK_SRC" VORION-2.1.0-Android.apk
-          ls -lh VORION-2.1.0-Android.apk
+          cp "$APK_SRC" VORION-2.2.0-Android.apk
+          ls -lh VORION-2.2.0-Android.apk
 
-      - name: Upload VORION-2.1.0-Android.apk Artifact
+      - name: Upload VORION-2.2.0-Android.apk Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: VORION-2.1.0-Android-APK
-          path: VORION-2.1.0-Android.apk
+          name: VORION-2.2.0-Android-APK
+          path: VORION-2.2.0-Android.apk
 
-      - name: Publish APK, Windows Setup & SHA256SUMS.txt to v2.1.0 Release
+      - name: Publish APK, Windows Setup & SHA256SUMS.txt to v2.2.0 Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if ! gh release view v2.1.0 >/dev/null 2>&1; then
-            gh release create v2.1.0 --title "V.O.R.I.O.N v2.1.0 — Zero-Trust Güvenlik, AI Router & Komut Paleti" --notes-file .github/release_notes.md
+          if ! gh release view v2.2.0 >/dev/null 2>&1; then
+            gh release create v2.2.0 --title "V.O.R.I.O.N v2.2.0 — Astra AI Ders Stüdyosu, Yerleşik Zamanlayıcı & Net Tipografi" --notes-file .github/release_notes.md
           fi
-          gh release upload v2.1.0 VORION-2.1.0-Android.apk --clobber
-          if [ -f installer/Output/VORION-2.1.0-Windows-Setup.exe ]; then
-            gh release upload v2.1.0 installer/Output/VORION-2.1.0-Windows-Setup.exe --clobber
+          gh release upload v2.2.0 VORION-2.2.0-Android.apk --clobber
+          if [ -f installer/Output/VORION-2.2.0-Windows-Setup.exe ]; then
+            gh release upload v2.2.0 installer/Output/VORION-2.2.0-Windows-Setup.exe --clobber
           fi
           mkdir -p sums_tmp
-          gh release download v2.1.0 --dir sums_tmp --pattern "VORION-2.1.0-*" --clobber || true
-          (cd sums_tmp && sha256sum VORION-2.1.0-* > ../SHA256SUMS.txt)
+          gh release download v2.2.0 --dir sums_tmp --pattern "VORION-2.2.0-*" --clobber || true
+          (cd sums_tmp && sha256sum VORION-2.2.0-* > ../SHA256SUMS.txt)
           cat SHA256SUMS.txt
-          gh release upload v2.1.0 SHA256SUMS.txt --clobber
-          gh release edit v2.1.0 --title "V.O.R.I.O.N v2.1.0 — Zero-Trust Güvenlik, AI Router & Komut Paleti" --notes-file .github/release_notes.md
+          gh release upload v2.2.0 SHA256SUMS.txt --clobber
+          gh release edit v2.2.0 --title "V.O.R.I.O.N v2.2.0 — Astra AI Ders Stüdyosu, Yerleşik Zamanlayıcı & Net Tipografi" --notes-file .github/release_notes.md

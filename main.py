@@ -37,7 +37,7 @@ from actions.screen_vision import analyze_screen
 from actions.macros    import run_macro
 from actions.iot_bridge import iot_control, register_iot_device, list_serial_ports
 from actions.file_organizer import organize_folder_safe
-from core.offline_commands import try_offline_command
+from core.offline_commands import try_offline_command, parse_timer_command, parse_duration_seconds
 from core.context_modes import ContextModeMonitor
 from core.auto_updater import check_for_updates
 from core.plugin_manager import plugin_registry
@@ -195,6 +195,7 @@ class VorionLive:
         self.ui.on_pause_toggle         = self._on_pause_toggle
         self.ui.on_effects_state_change = self._on_effects_state_change
         self.ui.on_webcam_toggle        = self._on_webcam_toggle_ui
+        self.ui.on_timer_finished       = self._on_timer_finished
         self._paused                    = False
 
         # Mobil PWA & Uzaktan Tünel Sunucusu
@@ -387,10 +388,48 @@ class VorionLive:
             return
         self._on_text_command(raw)
 
+    def _on_timer_finished(self, label: str = ""):
+        msg = f"Süre bitti! ({label})" if label else "Süre bitti!"
+        self._mascot_say(f"⏰ {msg}", duration_ms=7000)
+        try:
+            self._remote_server.push_notification("⏰ Süre Bitti!", msg)
+        except Exception:
+            pass
+        # Canlı oturum açıksa alarm melodisinin hemen ardından sesli olarak da "Süre bitti" bildir
+        if self._loop and self.session and not self._paused:
+            def _announce():
+                time.sleep(1.3)
+                if not self._loop or not self.session or self._paused:
+                    return
+                cue = (
+                    f"[SİSTEM ZAMANLAYICI BİLDİRİMİ] Kurulan zamanlayıcının süresi az önce doldu"
+                    f"{f' ({label})' if label else ''}. "
+                    f"Kullanıcıya sadece çok kısa ve net bir şekilde 'Süre bitti!' diyerek sesli haber ver."
+                )
+                try:
+                    asyncio.run_coroutine_threadsafe(
+                        self.session.send_client_content(
+                            turns={"parts": [{"text": cue}]},
+                            turn_complete=True,
+                        ),
+                        self._loop,
+                    )
+                except Exception:
+                    pass
+            threading.Thread(target=_announce, daemon=True).start()
+
     def _on_text_command(self, text: str):
         if self._paused:
             return
         self.ui.write_log(f"Siz: {text}")
+        # Yazılı zamanlayıcı / kronometre komutlarını anında VORION arayüzünde çalıştır (To-Do açmaz!)
+        parsed_timer = parse_timer_command(text)
+        if parsed_timer:
+            act, secs, lbl = parsed_timer
+            reply = self.ui.start_timer_from_tool(duration_seconds=secs, label=lbl, action=act)
+            self.ui.write_log(f"VORION: {reply}")
+            self._mascot_say(reply, duration_ms=4500)
+            return
         if not self._loop or not self.session:
             # Çevrimdışı (Offline) yerel komut motoru
             offline_reply = try_offline_command(
@@ -398,6 +437,7 @@ class VorionLive:
                 run_macro_fn=run_macro,
                 lock_fn=self._lock_fn,
                 sleep_fn=self._sleep_fn,
+                timer_fn=self.ui.start_timer_from_tool,
             )
             if offline_reply:
                 self.ui.write_log(f"VORION (Çevrimdışı): {offline_reply}")
@@ -453,7 +493,7 @@ class VorionLive:
 
     @staticmethod
     def _should_play_success_sfx(tool_name: str, args: dict, result) -> bool:
-        if tool_name in {"open_app", "add_calendar_event", "add_reminder", "delete_calendar_event", "remove_calendar_event"}:
+        if tool_name in {"open_app", "add_calendar_event", "add_reminder", "delete_calendar_event", "remove_calendar_event", "set_timer"}:
             return True
         if tool_name == "send_whatsapp_message":
             text = str(result or "").lower()
@@ -568,15 +608,34 @@ class VorionLive:
                     args.get("title", ""), args.get("start_iso", ""), args.get("calendar_name", ""),
                     bool(args.get("delete_all_matches", False))))
                 result = r or "Takvim etkinliği silindi."
+            elif name == "set_timer":
+                act = str(args.get("action", "start") or "start").strip().lower()
+                secs = int(float(args.get("duration_seconds", 0) or 0))
+                lbl = str(args.get("label", "") or "").strip()
+                if act == "start" and secs <= 0 and lbl:
+                    secs = parse_duration_seconds(lbl)
+                if act == "start" and secs <= 0:
+                    result = "Kaç dakikalık veya kaç saniyelik zamanlayıcı kurmamı istersin?"
+                else:
+                    result = self.ui.start_timer_from_tool(duration_seconds=secs, label=lbl, action=act)
             elif name == "get_reminders":
                 r = await loop.run_in_executor(None, lambda: get_reminders(
                     args.get("query", "upcoming"), int(args.get("limit", 8) or 8), args.get("list_name", "")))
                 result = r or "Anımsatıcı bilgisi alındı."
             elif name == "add_reminder":
-                r = await loop.run_in_executor(None, lambda: add_reminder(
-                    args.get("title", ""), args.get("due_iso", ""), args.get("notes", ""),
-                    args.get("list_name", ""), args.get("priority", ""), bool(args.get("all_day", False))))
-                result = r or "Anımsatıcı eklendi."
+                rem_title = str(args.get("title", "") or "")
+                rem_notes = str(args.get("notes", "") or "")
+                # Güvenlik ağı: Model yanlışlıkla zamanlayıcıyı add_reminder'a yönlendirirse
+                # Microsoft To-Do açmak yerine doğrudan VORION yerleşik zamanlayıcısını kur!
+                parsed_fallback = parse_timer_command(f"{rem_title} {rem_notes}".strip())
+                if parsed_fallback:
+                    act, secs, lbl = parsed_fallback
+                    result = self.ui.start_timer_from_tool(duration_seconds=secs, label=lbl, action=act)
+                else:
+                    r = await loop.run_in_executor(None, lambda: add_reminder(
+                        rem_title, args.get("due_iso", ""), rem_notes,
+                        args.get("list_name", ""), args.get("priority", ""), bool(args.get("all_day", False))))
+                    result = r or "Anımsatıcı eklendi."
             elif name == "browser_control":
                 r = await loop.run_in_executor(None, lambda: browser_control(args.get("action"), args.get("url"), args.get("query")))
                 result = r or "Tamam."

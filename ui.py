@@ -13,6 +13,7 @@ import os
 import platform
 import random
 import subprocess as _sp
+import sys
 import threading
 import time
 import tkinter as tk
@@ -154,29 +155,57 @@ VORION_TOOLS = [
 W_TARGET = 1500
 H_TARGET = 900
 
-FONT_BODY_FAMILY    = "Grift"
-FONT_DISPLAY_FAMILY = "Grift Extra Bold"
+# ── Net, Yüksek Okunurluklu Sistem Tipografisi (ClearType / Retina) ──────────
+if platform.system() == "Darwin":
+    FONT_BODY_FAMILY    = "SF Pro Text"
+    FONT_DISPLAY_FAMILY = "SF Pro Display"
+    FONT_MONO_FAMILY    = "Menlo"
+elif platform.system() == "Windows":
+    FONT_BODY_FAMILY    = "Segoe UI"
+    FONT_DISPLAY_FAMILY = "Segoe UI Semibold"
+    FONT_MONO_FAMILY    = "Consolas"
+else:
+    FONT_BODY_FAMILY    = "DejaVu Sans"
+    FONT_DISPLAY_FAMILY = "DejaVu Sans"
+    FONT_MONO_FAMILY    = "DejaVu Sans Mono"
+
+
+def _enable_windows_dpi_awareness():
+    if platform.system() != "Windows":
+        return
+    try:
+        import ctypes
+        try:
+            ctypes.windll.shcore.SetProcessDpiAwareness(1)
+        except Exception:
+            ctypes.windll.user32.SetProcessDPIAware()
+    except Exception:
+        pass
 
 
 def font_body(size: int):
-    return (FONT_BODY_FAMILY, size)
+    adj = max(9, int(size)) if int(size) <= 8 else int(size)
+    return (FONT_BODY_FAMILY, adj)
 
 
 def font_body_bold(size: int):
-    return (FONT_BODY_FAMILY, size, "bold")
+    adj = max(9, int(size)) if int(size) <= 8 else int(size)
+    return (FONT_BODY_FAMILY, adj, "bold")
 
 
 def font_display(size: int):
-    return (FONT_DISPLAY_FAMILY, size)
+    adj = max(10, int(size))
+    return (FONT_DISPLAY_FAMILY, adj, "bold")
 
 
 # ── SoundManager ─────────────────────────────────────────────────────────────
-_SFX_DIR    = BASE_DIR / "SFX"
-_HUD_FILE   = _SFX_DIR / "HUD.mp3"
-_START_FILE = _SFX_DIR / "Start.mp3"
-_THINK_FILE = _SFX_DIR / "Think.mp3"
-_DONE_FILE  = _SFX_DIR / "Done.mp3"
-_ERROR_FILE = _SFX_DIR / "Error.mp3"
+_SFX_DIR         = BASE_DIR / "SFX"
+_HUD_FILE        = _SFX_DIR / "HUD.mp3"
+_START_FILE      = _SFX_DIR / "Start.mp3"
+_THINK_FILE      = _SFX_DIR / "Think.mp3"
+_DONE_FILE       = _SFX_DIR / "Done.mp3"
+_ERROR_FILE      = _SFX_DIR / "Error.mp3"
+_TIMER_ALARM_FILE = _SFX_DIR / "TimerAlarm.wav"
 _CREATE_NO_WINDOW = getattr(_sp, "CREATE_NO_WINDOW", 0)
 
 
@@ -372,6 +401,49 @@ class SoundManager:
     def play_error(self):
         self._play_foreground(_ERROR_FILE, tag="error", loop=False, volume_factor=0.95)
 
+    def play_timer_alarm(self):
+        """Zamanlayıcı süresi dolduğunda anında, net ve duyulur alarm sesi çalar."""
+        alarm_path = _TIMER_ALARM_FILE if _TIMER_ALARM_FILE.exists() else _DONE_FILE
+        if not alarm_path.exists():
+            if sys.platform.startswith("win"):
+                try:
+                    import winsound
+                    threading.Thread(
+                        target=lambda: [winsound.Beep(f, 180) for f in (880, 1175, 1568, 1568)],
+                        daemon=True,
+                    ).start()
+                except Exception:
+                    pass
+            return
+
+        if sys.platform.startswith("win") and alarm_path.suffix.lower() == ".wav":
+            try:
+                import winsound
+                winsound.PlaySound(
+                    str(alarm_path),
+                    winsound.SND_FILENAME | winsound.SND_ASYNC,
+                )
+                return
+            except Exception:
+                pass
+
+        # Fallback: MediaPlayer (Windows) / afplay (macOS) yüksek sesle (ortam sesini susturmadan)
+        def _run_alarm():
+            try:
+                proc = _play_audio_file(alarm_path, max(0.85, self._volume))
+                proc.wait(timeout=8)
+            except Exception:
+                pass
+        threading.Thread(target=_run_alarm, daemon=True).start()
+
+    def stop_timer_alarm(self):
+        if sys.platform.startswith("win"):
+            try:
+                import winsound
+                winsound.PlaySound(None, winsound.SND_PURGE)
+            except Exception:
+                pass
+
     def start_thinking(self):
         self._play_foreground(_THINK_FILE, tag="think", loop=True, volume_factor=0.82, pause_ambient=False)
 
@@ -417,6 +489,7 @@ class SoundManager:
 
 class VorionUI:
     def __init__(self):
+        _enable_windows_dpi_awareness()
         self.root = tk.Tk()
         self.root.withdraw()
         self.root.title("V.O.R.I.O.N")
@@ -463,6 +536,8 @@ class VorionUI:
         self._timer_mode = "idle"
         self._timer_end = 0.0
         self._timer_total = 300.0
+        self._timer_label = ""
+        self._timer_done_until = 0.0
         self._stopwatch_start = 0.0
 
         # ── Notes & Reminders ────────────────────────────────────────────────
@@ -500,6 +575,7 @@ class VorionUI:
         self.on_log_mirror = None
         self.on_remote_toggle = None
         self.on_remote_save_account = None
+        self.on_timer_finished = None
         self._remote_running = False
         self._remote_public_url = ""
 
@@ -813,6 +889,10 @@ class VorionUI:
             highlightthickness=1, highlightbackground=C_BORDER, pady=5,
         )
         self._tbtn_sw.pack(fill="x")
+        self._timer_status_lbl = tk.Label(
+            tm_in, text="", fg=C_SUBTEXT, bg=C_CARD, font=font_body(8), anchor="w",
+        )
+        self._timer_status_lbl.pack(fill="x", pady=(6, 0))
 
         # 4. Hızlı Notlar Card
         self._card_notes, n_in = self._make_card(left_col, padx=14, pady=12)
@@ -2299,7 +2379,7 @@ class VorionUI:
         ).pack(fill="x", pady=(0, 8))
 
         tk.Button(
-            g_in, text="📧  Şifremi Unuttum — Gmail'e 6 Haneli Kod Gönder", command=self._click_forgot_password,
+            g_in, text="✉  Şifremi Unuttum — Gmail'e 6 Haneli Kod Gönder", command=self._click_forgot_password,
             fg=C_TEXT, bg=C_PANEL, activeforeground=C_PRI, activebackground=C_CARD,
             font=font_body_bold(9), borderwidth=0, highlightthickness=1, highlightbackground=C_PRI,
             cursor="hand2", pady=7,
@@ -2319,7 +2399,7 @@ class VorionUI:
             insertbackground=C_PRI, borderwidth=0, font=font_body(10),
             highlightthickness=1, highlightbackground=C_BORDER, highlightcolor=C_PRI,
         ).pack(side="left", fill="x", expand=True, ipady=5)
-        tk.Label(g_in, text="Sol kutu: 6 haneli Gmail kodu  •  Sağ kutu: Yeni şifre", fg=C_SUBTEXT, bg=C_CARD, font=font_body(7), anchor="w").pack(fill="x", pady=(0, 6))
+        tk.Label(g_in, text="Sol kutu: 6 haneli Gmail kodu  •  Sağ kutu: Yeni şifre", fg=C_SUBTEXT, bg=C_CARD, font=font_body(9), anchor="w").pack(fill="x", pady=(0, 6))
 
         tk.Button(
             g_in, text="✓  Kodu Doğrula ve Şifreyi Sıfırla", command=self._click_reset_password,
@@ -2327,12 +2407,12 @@ class VorionUI:
             font=font_body_bold(9), borderwidth=0, cursor="hand2", pady=7,
         ).pack(fill="x", pady=(0, 6))
 
-        self._rm_reset_msg = tk.Label(g_in, text="", fg=C_GOLD, bg=C_CARD, font=font_body(8), anchor="w", justify="left", wraplength=420)
+        self._rm_reset_msg = tk.Label(g_in, text="", fg=C_GOLD, bg=C_CARD, font=font_body(9), anchor="w", justify="left", wraplength=420)
         self._rm_reset_msg.pack(fill="x", pady=(0, 10))
 
         tk.Frame(g_in, bg=C_DIVIDER, height=1).pack(fill="x", pady=(4, 10))
 
-        tk.Label(g_in, text="🔄  Mevcut Şifreyi Değiştir", fg=C_PRI, bg=C_CARD, font=font_display(12)).pack(anchor="w", pady=(0, 6))
+        tk.Label(g_in, text="↻  Mevcut Şifreyi Değiştir", fg=C_PRI, bg=C_CARD, font=font_display(12)).pack(anchor="w", pady=(0, 6))
         self._rm_cur_pass_var = tk.StringVar()
         self._rm_new_pass_var = tk.StringVar()
         chg_row = tk.Frame(g_in, bg=C_CARD)
@@ -2347,11 +2427,11 @@ class VorionUI:
             insertbackground=C_PRI, borderwidth=0, font=font_body(10),
             highlightthickness=1, highlightbackground=C_BORDER, highlightcolor=C_PRI,
         ).pack(side="left", fill="x", expand=True, ipady=5)
-        tk.Label(g_in, text="Sol: Mevcut şifre  •  Sağ: Yeni şifre", fg=C_SUBTEXT, bg=C_CARD, font=font_body(7), anchor="w").pack(fill="x", pady=(0, 6))
+        tk.Label(g_in, text="Sol: Mevcut şifre  •  Sağ: Yeni şifre", fg=C_SUBTEXT, bg=C_CARD, font=font_body(9), anchor="w").pack(fill="x", pady=(0, 6))
         tk.Button(
-            g_in, text="🔐  Mevcut Şifreyi Güncelle", command=self._click_change_password,
+            g_in, text="✓  Mevcut Şifreyi Güncelle", command=self._click_change_password,
             fg="#050608", bg=C_GOLD, activeforeground="#050608", activebackground=C_PRI,
-            font=font_body_bold(9), borderwidth=0, cursor="hand2", pady=7,
+            font=font_body_bold(10), borderwidth=0, cursor="hand2", pady=8,
         ).pack(fill="x", pady=(0, 6))
         self._rm_chg_msg = tk.Label(g_in, text="", fg=C_GOLD, bg=C_CARD, font=font_body(8), anchor="w", justify="left", wraplength=420)
         self._rm_chg_msg.pack(fill="x")
@@ -2700,27 +2780,80 @@ class VorionUI:
             self._render_schedule_body()
 
     # ── Timer Actions ────────────────────────────────────────────────────────
-    def _start_countdown(self, seconds: int):
+    @staticmethod
+    def _format_duration_tr(seconds: int) -> str:
+        secs = max(1, int(seconds))
+        h, rem = divmod(secs, 3600)
+        m, s = divmod(rem, 60)
+        parts = []
+        if h:
+            parts.append(f"{h} saat")
+        if m:
+            parts.append(f"{m} dakika")
+        if s or not parts:
+            parts.append(f"{s} saniye")
+        return " ".join(parts)
+
+    def _start_countdown(self, seconds: int, label: str = ""):
+        secs = max(1, min(86400, int(seconds)))
+        self.sound.stop_timer_alarm()
         self._timer_mode = "countdown"
-        self._timer_total = float(seconds)
-        self._timer_end = time.time() + seconds
+        self._timer_total = float(secs)
+        self._timer_end = time.time() + secs
+        self._timer_label = (label or "").strip()[:36]
+        self._timer_done_until = 0.0
         self._tbtn_sw.configure(text="Kronometre Başlat", fg=C_SUBTEXT, bg=C_PANEL)
-        self.focus_panel("timer", duration_ms=3200)
-        self.write_log(f"SYS: {seconds // 60} dakikalık zamanlayıcı başlatıldı.")
+        dur_txt = self._format_duration_tr(secs)
+        if hasattr(self, "_timer_status_lbl"):
+            st_txt = f"● {self._timer_label} ({dur_txt})" if self._timer_label else f"● {dur_txt} geri sayım aktif"
+            self._timer_status_lbl.configure(text=st_txt, fg=C_PRI)
+        self.focus_panel("timer", duration_ms=4200)
+        lbl_part = f" ({self._timer_label})" if self._timer_label else ""
+        self.write_log(f"SYS: ⏱ {dur_txt} zamanlayıcı başlatıldı{lbl_part}.")
+
+    def start_timer_from_tool(self, duration_seconds: int = 0, label: str = "", action: str = "start") -> str:
+        """Araç / sesli komut veya çevrimdışı motordan thread-safe zamanlayıcı kontrolü."""
+        act = (action or "start").strip().lower()
+        if act in ("stop", "reset", "cancel", "iptal", "durdur", "sıfırla", "sifirla"):
+            self.root.after(0, self._reset_timer)
+            return "Zamanlayıcı durduruldu ve sıfırlandı."
+        if act in ("stopwatch", "kronometre"):
+            def _start_sw():
+                if self._timer_mode != "stopwatch":
+                    self._toggle_stopwatch()
+            self.root.after(0, _start_sw)
+            return "Kronometre başlatıldı."
+        secs = max(1, min(86400, int(duration_seconds or 0)))
+        dur_txt = self._format_duration_tr(secs)
+        clean_lbl = (label or "").strip()[:36]
+        self.root.after(0, lambda: self._start_countdown(secs, label=clean_lbl))
+        lbl_suffix = f" ({clean_lbl})" if clean_lbl else ""
+        return f"VORION zamanlayıcısı {dur_txt} olarak başlatıldı{lbl_suffix}. Süre bitince alarm çalacak."
 
     def _toggle_stopwatch(self):
+        self.sound.stop_timer_alarm()
+        self._timer_done_until = 0.0
         if self._timer_mode == "stopwatch":
             self._timer_mode = "idle"
             self._tbtn_sw.configure(text="Kronometre Başlat", fg=C_SUBTEXT, bg=C_PANEL)
+            if hasattr(self, "_timer_status_lbl"):
+                self._timer_status_lbl.configure(text="", fg=C_SUBTEXT)
         else:
             self._timer_mode = "stopwatch"
             self._stopwatch_start = time.time()
             self._tbtn_sw.configure(text="Kronometreyi Durdur", fg=C_GREEN, bg="#0E1E14")
+            if hasattr(self, "_timer_status_lbl"):
+                self._timer_status_lbl.configure(text="● Kronometre çalışıyor", fg=C_GREEN)
             self.focus_panel("timer", duration_ms=3200)
 
     def _reset_timer(self):
+        self.sound.stop_timer_alarm()
         self._timer_mode = "idle"
+        self._timer_label = ""
+        self._timer_done_until = 0.0
         self._tbtn_sw.configure(text="Kronometre Başlat", fg=C_SUBTEXT, bg=C_PANEL)
+        if hasattr(self, "_timer_status_lbl"):
+            self._timer_status_lbl.configure(text="", fg=C_SUBTEXT)
 
     # ── Window & Fullscreen ──────────────────────────────────────────────────
     def _force_taskbar_visibility(self):
@@ -3144,7 +3277,7 @@ class VorionUI:
             return
         rep = cb()
         lines = [
-            "=== SİSTEM SAĞLIĞI RAPORU (v2.1.0) ===",
+            "=== SİSTEM SAĞLIĞI RAPORU (v2.2.0) ===",
             f"Firebase: {rep.get('firebase_status')}",
             f"HMAC-SHA256: {rep.get('hmac_status')}",
             f"AI Motoru: {rep.get('active_ai_engine')}",
@@ -3509,8 +3642,9 @@ class VorionUI:
         ext = -max(0.0, min(1.0, progress)) * 360.0
         if abs(ext) >= 1.0:
             canvas.create_arc(pad, pad, s - pad, s - pad, start=90, extent=ext, outline=color, width=3.5, style="arc")
-        canvas.create_text(s // 2, s // 2 - 5, text=primary, fill=C_TEXT, font=font_body_bold(10))
-        canvas.create_text(s // 2, s // 2 + 12, text=secondary, fill=C_SUBTEXT, font=font_body(7))
+        pri_size = 9 if len(primary) > 5 else 10
+        canvas.create_text(s // 2, s // 2 - 5, text=primary, fill=C_TEXT, font=(FONT_BODY_FAMILY, pri_size, "bold"))
+        canvas.create_text(s // 2, s // 2 + 12, text=secondary, fill=C_SUBTEXT, font=(FONT_BODY_FAMILY, 8))
 
     def _draw_orb(self):
         c = self._orb_canvas
@@ -3603,9 +3737,18 @@ class VorionUI:
             self._kick_brief_refresh()
 
         if self._timer_mode == "countdown" and now >= self._timer_end:
+            finished_label = self._timer_label
             self._timer_mode = "idle"
-            self.play_success_sfx()
-            self.write_log("SYS: ⏰ Zamanlayıcı tamamlandı!")
+            self._timer_done_until = now + 8.0
+            self.sound.play_timer_alarm()
+            self.focus_panel("timer", duration_ms=8000)
+            if hasattr(self, "_timer_status_lbl"):
+                done_lbl = f"⏰ Süre bitti! ({finished_label})" if finished_label else "⏰ Süre bitti!"
+                self._timer_status_lbl.configure(text=done_lbl, fg=C_GREEN)
+            log_lbl = f" ({finished_label})" if finished_label else ""
+            self.write_log(f"SYS: ⏰ Süre bitti! Zamanlayıcı tamamlandı{log_lbl}.")
+            if self.on_timer_finished:
+                threading.Thread(target=self.on_timer_finished, args=(finished_label,), daemon=True).start()
 
         if self._active_nav == "hud":
             self._draw_orb()
@@ -3652,15 +3795,24 @@ class VorionUI:
                 self._net_lbl.configure(text=f"Ağ   ↓ {dn_s}   ↑ {up_s}")
 
                 if self._timer_mode == "countdown":
-                    rem_t = max(0, int(self._timer_end - now))
-                    m, s = divmod(rem_t, 60)
-                    self._draw_ring_gauge(self._timer_canvas, rem_t / max(1.0, self._timer_total), C_PRI, f"{m:02d}:{s:02d}", "Kalan")
+                    rem_t = max(0, int(math.ceil(self._timer_end - now)))
+                    h, rem_m = divmod(rem_t, 3600)
+                    m, s = divmod(rem_m, 60)
+                    txt_t = f"{h}:{m:02d}:{s:02d}" if h else f"{m:02d}:{s:02d}"
+                    self._draw_ring_gauge(self._timer_canvas, rem_t / max(1.0, self._timer_total), C_PRI, txt_t, "Kalan")
                 elif self._timer_mode == "stopwatch":
                     el = int(now - self._stopwatch_start)
-                    m, s = divmod(el, 60)
-                    self._draw_ring_gauge(self._timer_canvas, (el % 60) / 60.0, C_GREEN, f"{m:02d}:{s:02d}", "Aktif")
+                    h, rem_m = divmod(el, 3600)
+                    m, s = divmod(rem_m, 60)
+                    txt_t = f"{h}:{m:02d}:{s:02d}" if h else f"{m:02d}:{s:02d}"
+                    self._draw_ring_gauge(self._timer_canvas, (el % 60) / 60.0, C_GREEN, txt_t, "Aktif")
+                elif now < self._timer_done_until:
+                    pulse_c = C_GREEN if (int(now * 2) % 2 == 0) else C_PRI
+                    self._draw_ring_gauge(self._timer_canvas, 1.0, pulse_c, "BİTTİ!", "Süre Doldu")
                 else:
                     self._draw_ring_gauge(self._timer_canvas, 0.0, C_PRI, "00:00", "Hazır")
+                    if hasattr(self, "_timer_status_lbl") and self._timer_status_lbl.cget("text").startswith("⏰"):
+                        self._timer_status_lbl.configure(text="", fg=C_SUBTEXT)
 
         self.root.after(40, self._animate)
 

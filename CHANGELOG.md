@@ -1,5 +1,20 @@
 # Değişiklik Günlüğü (Changelog)
 
+## [v2.2.0] — 2026-11-29
+### Ders & Notlar Stüdyosu (Astra AI Yaklaşımı)
+- Masaüstü (`ui.py`), Android ve iOS PWA (`mobile_ui/index.html`, `docs/index.html`) için **3 sekmeli Astra AI Ders Stüdyosu**: `💬 Eğitmen & Özet`, `🎯 İnteraktif Quiz`, `🃏 Ezber Kartları (Flashcards)`.
+- Ham Markdown (`###`, `**`, `---`) tamamen kaldırıldı; zengin tipografik Markdown motoru, tıklanabilir A/B/C/D şıklı Quiz (skor + adım adım açıklama + *"Yanlışlarımı Tekrar Anlat"*) ve çevrilebilir Flashcard kartları eklendi.
+
+### Yerleşik Zamanlayıcı & Alarm Sesi
+- Yeni `set_timer` Gemini Live aracı ve Türkçe çevrimdışı/STT-dayanıklı süre ayrıştırıcısı (`core/offline_commands.py`) eklendi; zamanlayıcı komutları artık Microsoft To-Do açmadan doğrudan VORION arayüzünde çalışır.
+- Süre dolduğunda özel oluşturulan 3 tonlu alarm melodisi (`SFX/TimerAlarm.wav`) gecikmesiz çalar, halka **"BİTTİ!"** yanıp söner, Vori maskotu + mobil bildirim ve canlı sesli *"Süre bitti!"* uyarısı verilir.
+
+### Arayüz Tipografisi & Kararlılık
+- Okunaksız `Grift` fontu kaldırılarak Windows'ta ClearType destekli **Segoe UI / Segoe UI Semibold** (macOS'ta **SF Pro**) tipografisine ve Windows **High-DPI Awareness** desteğine geçildi; küçük 7–8pt yazılar 9pt tabanına yükseltildi.
+- `ui.py` ses oynatıcısındaki eksik `import sys` hatası giderildi.
+
+---
+
 ## [v2.1.0] — 2026-11-29
 ### Güvenlik & CI/CD
 - Kalıcı Android Release Keystore imzalama desteği (`KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`) + yerel fallback.

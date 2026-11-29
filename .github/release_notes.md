@@ -1,22 +1,26 @@
-## V.O.R.I.O.N v2.1.0 — Zero-Trust Güvenlik, Hibrit AI Router & Hızlı Komut Paleti
+## V.O.R.I.O.N v2.2.0 — Astra AI Ders Stüdyosu, Yerleşik Zamanlayıcı & Net Tipografi
 
-**Vorion Robotics** tarafından geliştirilen V.O.R.I.O.N v2.1.0; CI/CD bütünlük güvenliği (`SHA256SUMS.txt` + kalıcı Android Release Keystore), yerel LLM desteği (**Ollama / LM Studio**), **`Alt+Space` Hızlı Komut Paleti**, **Screen Vision gizlilik kara listesi**, **eklenti izin manifestosu + Watchdog Güvenli Mod** ve **iOS PWA Service Worker** yükseltmelerini getirir.
+**Vorion Robotics** tarafından geliştirilen **V.O.R.I.O.N v2.2.0**; Astra AI tarzı tamamen yenilenmiş **Ders & Notlar Stüdyosu**, Microsoft To-Do açmadan doğrudan arayüzde çalışan **yerleşik zamanlayıcı (`set_timer`) + "Süre Bitti" alarm sesi**, **ClearType & High-DPI net arayüz tipografisi (`Segoe UI`)** ve Zero-Trust Hibrit Ekosistem altyapısını tek sürümde birleştirir.
 
-### Öne Çıkan v2.1.0 Yenilikleri
-- **Release Bütünlüğü & Kalıcı Android İmzalama:** Otomatik `SHA256SUMS.txt` üretimi, Auto-Updater tarafında kurulum öncesi SHA-256 / Ed25519 bütünlük doğrulaması ve GitHub Secrets destekli kalıcı `release.keystore` imzalaması.
-- **Acil Cihaz İptali & Anahtar Döndürme:** Tek tıkla yeni 256-bit `DEVICE_SHARED_SECRET` üretip tüm eski cihaz oturumlarını anında kesme.
-- **Screen Vision (`F7`) Gizlilik Koruması:** Şifre yöneticileri (Bitwarden/KeePass/1Password), banka sekmeleri ve `.env`/`secret` pencereleri açıkken ekran yakalamayı otomatik engeller; çoklu monitörde aktif pencere monitörünü yakalar.
-- **Eklenti İzin Manifestosu & Watchdog Güvenli Mod:** `manifest.json` tabanlı izin denetimi ve ardışık 2 çökmede otomatik eklentisiz Güvenli Mod.
-- **QR Eşleştirme, Çift Uyanma Önleyici & Android Doze Koruması:** 5 dk geçerli AES-256-GCM tek kullanımlık QR eşleştirme, PC aktifken Android uyandırma bastırma ve hafif `VorionForegroundService`.
-- **Sistem Sağlığı & Şifreli Yedekleme:** Tek bakışta sistem sağlığı raporu + PBKDF2-SHA256 + AES-256-GCM `.vorionbackup` Dışa/İçe Aktar.
-- **Hibrit AI Router (Ollama / LM Studio) & `Alt+Space` Komut Paleti:** Gizli Mini RAG sorguları yerel LLM'de kalır; bulut kotası/internet sorununda otomatik yerel modele geçer.
-- **Rolling Memory Sıkıştırma, Token/Maliyet Sayacı & iOS PWA Service Worker (`/sw.js`).**
+### Öne Çıkan v2.2.0 Yenilikleri
+- **Astra AI Ders & Notlar Stüdyosu (Masaüstü + Android + iOS PWA):**
+  - Ham Markdown (`###`, `**`, `---`) tamamen kaldırıldı; temiz başlıklar, kalın vurgular, kod blokları ve uyarı kutularıyla zengin tipografi render motoru eklendi.
+  - **Feynman & Sokratik Ders Anlatımı** ve **Sınav Odaklı Özet** motoru.
+  - **Gerçek Tıklanabilir İnteraktif Quiz:** A/B/C/D şıkları, ilerleme çubuğu, anlık doğru/yanlış geri bildirimi, adım adım açıklama, ipucu ve *"Yanlışlarımı Tekrar Anlat"* özelliği.
+  - **Etkileşimli Ezber Kartları (Flashcards):** Tıklayarak ön/arka yüzü çevrilen kartlar ve hızlı devam çipleri.
+- **Yerleşik Zamanlayıcı (`set_timer`) & "Süre Bitti" Alarm Sesi:**
+  - *"2 dakikalık zamanlayıcı kur"*, *"30 saniye geri sayım"*, *"25 dk pomodoro"* veya *"kronometre başlat"* komutları artık Microsoft To-Do açmak yerine doğrudan VORION'un kendi zamanlayıcısını başlatır (STT bölünmelerine ve yanlış yönlendirmelere karşı akıllı koruma dahildir).
+  - Süre dolduğunda özel oluşturulan 3 tonlu yüksek netlikli alarm melodisi (`SFX/TimerAlarm.wav`) çalar, zamanlayıcı halkası **"BİTTİ!"** uyarısıyla yanıp söner, Vori maskotu ve mobil cihaza bildirim gider ve canlı oturumda sesli *"Süre bitti!"* uyarısı verilir.
+- **Net Arayüz Tipografisi & High-DPI Desteği:**
+  - `Grift` fontu kaldırılarak Windows'ta net ClearType destekli **Segoe UI / Segoe UI Semibold** (macOS'ta **SF Pro**) tipografisine geçildi; High-DPI desteği ve okunaklı minimum yazı boyutları eklendi.
+- **Tüm v2.1.0 Zero-Trust & Ekosistem Özellikleri Dahil:**
+  - `SHA256SUMS.txt` + Ed25519 bütünlük doğrulamalı Auto-Updater, kalıcı Android Release Keystore, Acil Cihaz İptali/Anahtar Döndürme, Screen Vision (`F7`) gizlilik kara listesi, eklenti izin manifestosu + Watchdog Güvenli Mod, şifreli QR eşleştirme, Hibrit AI Router (Ollama/LM Studio), `Alt+Space` Komut Paleti ve iOS PWA Service Worker (`/sw.js`).
 
 ### İndirme ve Kurulum
 > **Detaylı Kurulum Rehberi (Firebase, Gmail OTP, Release Keystore, Ollama):** [docs/SETUP_GUIDE_v2.1.md](https://github.com/fgud2383/Vorion/blob/main/docs/SETUP_GUIDE_v2.1.md)
 
-1. **Windows:** `VORION-2.1.0-Windows-Setup.exe` *(SmartScreen uyarısı çıkarsa **Ek bilgi → Yine de çalıştır**)*
-2. **macOS:** `VORION-2.1.0-macOS.dmg` *(`VORION.app` → Applications; ilk açılışta **sağ tık → Aç**)*
-3. **Android:** `VORION-2.1.0-Android.apk` *(Play Protect uyumlu, sade giriş + gizli "Şifremi unuttum", AndroidKeyStore AES-256-GCM, Widget, Quick Settings Tile, Wake-on-LAN)*
+1. **Windows:** `VORION-2.2.0-Windows-Setup.exe` *(SmartScreen uyarısı çıkarsa **Ek bilgi → Yine de çalıştır**)*
+2. **macOS:** `VORION-2.2.0-macOS.dmg` *(`VORION.app` → Applications; ilk açılışta **sağ tık → Aç**)*
+3. **Android:** `VORION-2.2.0-Android.apk` *(Play Protect uyumlu, Astra AI Ders/Quiz/Kartlar, sade giriş + gizli "Şifremi unuttum", AndroidKeyStore AES-256-GCM, Widget, Quick Settings Tile, Wake-on-LAN)*
 4. **iOS (iPhone / iPad):** Safari'de `https://fgud2383.github.io/Vorion/` (GitHub Pages `/docs`) veya bilgisayar tüneli üzerinden açıp **Paylaş (⬆) → Ana Ekrana Ekle** ile tam ekran PWA olarak kurun *(Dynamic Island/çentik uyumlu, çevrimdışı Service Worker `/sw.js`, iPhone derin bağlantıları)*.
 5. **Doğrulama:** İndirdiğiniz dosyanın SHA-256 özetini `SHA256SUMS.txt` ile doğrulayabilirsiniz.
