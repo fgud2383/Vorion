@@ -31,7 +31,7 @@ from actions.reminders import get_reminders, add_reminder
 from actions.browser   import browser_control
 from actions.shell     import shell_run
 from actions.whatsapp  import send_whatsapp_message, save_whatsapp_contact
-from actions.media     import play_media, control_media
+from actions.media     import control_media
 from actions.weather   import get_weather_summary
 from actions.screen_vision import analyze_screen
 from actions.macros    import run_macro
@@ -598,10 +598,6 @@ class VorionLive:
                     self._webcam_streamer.stop()
                     self.ui.set_webcam_active(False)
                     result = "Kamera akışı durduruldu."
-            elif name == "play_media":
-                r = await loop.run_in_executor(None, lambda: play_media(
-                    args.get("query", ""), args.get("provider", "auto"), bool(args.get("autoplay", True))))
-                result = r or "Medya oynatma başlatıldı."
             elif name == "control_media":
                 r = await loop.run_in_executor(None, lambda: control_media(args.get("action", "play_pause")))
                 result = r or "Medya komutu uygulandı."

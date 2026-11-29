@@ -281,33 +281,6 @@ TOOL_DECLARATIONS = [
         }
     },
     {
-        "name": "play_media",
-        "description": (
-            "YouTube veya Spotify'da şarkı, müzik veya video açar. "
-            "Kullanıcı belirli bir platform söylerse onu kullan. "
-            "Belirtmezse uygun olanı dene. "
-            "Kullanıcı 'çal', 'oynat', 'aç' diyorsa autoplay=true kullan."
-        ),
-        "parameters": {
-            "type": "OBJECT",
-            "properties": {
-                "query": {
-                    "type": "STRING",
-                    "description": "Şarkı, sanatçı, albüm veya video arama ifadesi"
-                },
-                "provider": {
-                    "type": "STRING",
-                    "description": "auto | youtube | spotify"
-                },
-                "autoplay": {
-                    "type": "BOOLEAN",
-                    "description": "true ise mümkünse doğrudan oynatır"
-                }
-            },
-            "required": ["query"]
-        }
-    },
-    {
         "name": "control_media",
         "description": (
             "Spotify, YouTube veya sistemde çalan şarkıyı duraklatır, başlatır/devam ettirir, "
