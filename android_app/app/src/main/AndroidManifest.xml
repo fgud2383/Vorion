@@ -49,16 +49,6 @@
             </intent-filter>
         </service>
 
-        <service
-            android:name=".VorionNotificationListener"
-            android:exported="false"
-            android:label="V.O.R.I.O.N Bildirim Köprüsü"
-            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
-            <intent-filter>
-                <action android:name="android.service.notification.NotificationListenerService" />
-            </intent-filter>
-        </service>
-
         <receiver
             android:name=".VorionWidgetProvider"
             android:exported="true"

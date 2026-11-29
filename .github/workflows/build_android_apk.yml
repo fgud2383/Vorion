@@ -46,9 +46,11 @@ jobs:
           if [ -f mobile_ui/sw.js ]; then
             cp mobile_ui/sw.js android_app/app/src/main/assets/sw.js
           fi
-          mkdir -p android_app/app/src/main/res/mipmap-xxxhdpi
           if [ -f Icon/vorion.png ]; then
-            cp Icon/vorion.png android_app/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+            for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
+              mkdir -p "android_app/app/src/main/res/mipmap-${d}"
+              cp Icon/vorion.png "android_app/app/src/main/res/mipmap-${d}/ic_launcher.png"
+            done
           fi
 
       - name: Decode Release Keystore (if GitHub Secrets configured)
