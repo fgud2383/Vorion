@@ -1986,170 +1986,412 @@ class VorionUI:
         v = tk.Frame(self._content_host, bg=C_BG)
         self._views["memory"] = v
 
+        # Üst Başlık & Canlı Özet Rozetleri
         hdr = tk.Frame(v, bg=C_BG)
-        hdr.pack(fill="x", padx=28, pady=(20, 12))
-        tk.Label(hdr, text="Kalıcı Hafıza ve Şifreli Kasa", fg=C_TEXT, bg=C_BG, font=font_display(18)).pack(anchor="w")
+        hdr.pack(fill="x", padx=28, pady=(18, 12))
+        hdr_l = tk.Frame(hdr, bg=C_BG)
+        hdr_l.pack(side="left")
+        tk.Label(hdr_l, text="Kalıcı Hafıza ve Şifreli Gizli Kasa", fg=C_TEXT, bg=C_BG, font=font_display(18)).pack(anchor="w")
         tk.Label(
-            hdr,
-            text="Normal hafıza ve parola korumalı gizli kasa (PBKDF2 + Fernet AES) birbirinden ayrı yerel dosyalarda saklanır.",
+            hdr_l,
+            text="Seni tanıyan normal hafıza ile parola korumalı gizli kasa (PBKDF2 + AES Fernet) birbirinden tamamen ayrı saklanır.",
             fg=C_SUBTEXT, bg=C_BG, font=font_body(9),
         ).pack(anchor="w", pady=(3, 0))
+
+        hdr_r = tk.Frame(hdr, bg=C_BG)
+        hdr_r.pack(side="right", pady=6)
+        self._mem_count_badge = tk.Label(
+            hdr_r, text="0 Hafıza", fg=C_PRI, bg="#19140A",
+            font=font_body_bold(9), padx=10, pady=4,
+            highlightthickness=1, highlightbackground="#423011",
+        )
+        self._mem_count_badge.pack(side="left", padx=(0, 8))
+        self._sec_count_badge = tk.Label(
+            hdr_r, text="0 Gizli Kayıt", fg=C_GREEN, bg="#0B1912",
+            font=font_body_bold(9), padx=10, pady=4,
+            highlightthickness=1, highlightbackground="#1A422B",
+        )
+        self._sec_count_badge.pack(side="left", padx=(0, 10))
+        tk.Button(
+            hdr_r, text="↻  Yenile", command=self._refresh_memory_lists,
+            fg=C_TEXT, bg=C_PANEL, activeforeground=C_PRI, activebackground=C_HOVER,
+            font=font_body_bold(9), borderwidth=0, cursor="hand2",
+            highlightthickness=1, highlightbackground=C_BORDER, padx=12, pady=5,
+        ).pack(side="left")
+
         tk.Frame(v, bg=C_BORDER, height=1).pack(fill="x", padx=28)
 
         cols = tk.Frame(v, bg=C_BG)
-        cols.pack(fill="both", expand=True, padx=28, pady=18)
+        cols.pack(fill="both", expand=True, padx=28, pady=16)
         cols.grid_rowconfigure(0, weight=1)
-        cols.grid_columnconfigure(0, weight=6)
-        cols.grid_columnconfigure(1, weight=5)
+        cols.grid_columnconfigure(0, weight=11)
+        cols.grid_columnconfigure(1, weight=10)
 
-        # Left: Kalıcı Hafıza
-        m_card, m_in = self._make_card(cols, padx=18, pady=16)
+        # ══════════════════════════════════════════════════════════════════════
+        # SOL SÜTUN: KALICI HAFIZA
+        # ══════════════════════════════════════════════════════════════════════
+        m_card, m_in = self._make_card(cols, padx=20, pady=18)
         m_card.grid(row=0, column=0, sticky="nsew", padx=(0, 14))
 
         mh = tk.Frame(m_in, bg=C_CARD)
         mh.pack(fill="x", pady=(0, 10))
-        tk.Label(mh, text="Kalıcı Hafıza", fg=C_TEXT, bg=C_CARD, font=font_display(13)).pack(side="left")
-        tk.Button(
-            mh, text="↻ Yenile", command=self._refresh_memory_lists,
-            fg=C_SUBTEXT, bg=C_PANEL, activeforeground=C_PRI, activebackground=C_HOVER,
-            font=font_body_bold(8), borderwidth=0, cursor="hand2",
-            highlightthickness=1, highlightbackground=C_BORDER, padx=10, pady=3,
+        tk.Label(mh, text="●  Kalıcı Hafıza", fg=C_PRI, bg=C_CARD, font=font_display(14)).pack(side="left")
+        tk.Label(
+            mh, text="AI Kişiselleştirme", fg=C_GOLD, bg="#1D170C",
+            font=font_body_bold(9), padx=8, pady=2,
         ).pack(side="right")
 
-        # Add memory form
-        mf = tk.Frame(m_in, bg=C_PANEL, highlightbackground=C_BORDER, highlightthickness=1)
-        mf.pack(fill="x", pady=(0, 12))
-        mf_in = tk.Frame(mf, bg=C_PANEL)
-        mf_in.pack(fill="x", padx=10, pady=8)
+        # Kısa Kullanım Rehberi Kutusu (Kalıcı Hafıza)
+        m_guide = tk.Frame(m_in, bg="#111520", highlightbackground="#2A3142", highlightthickness=1)
+        m_guide.pack(fill="x", pady=(0, 12))
+        tk.Frame(m_guide, bg=C_PRI, width=4).pack(side="left", fill="y")
+        mg_in = tk.Frame(m_guide, bg="#111520")
+        mg_in.pack(side="left", fill="both", expand=True, padx=12, pady=9)
+        tk.Label(
+            mg_in, text="Ne için kullanılır?", fg=C_GOLD, bg="#111520",
+            font=font_body_bold(9), anchor="w",
+        ).pack(fill="x")
+        tk.Label(
+            mg_in,
+            text="Adın, bölümün, sevdiğin araçlar ve aktif projelerin gibi VORION'un her sohbette hatırlamasını istediğin bilgileri tutar.",
+            fg="#D6DCE8", bg="#111520", font=font_body(9), anchor="w", justify="left", wraplength=520,
+        ).pack(fill="x", pady=(1, 5))
+        tk.Label(
+            mg_in, text="Nasıl kullanılır?", fg=C_GOLD, bg="#111520",
+            font=font_body_bold(9), anchor="w",
+        ).pack(fill="x")
+        tk.Label(
+            mg_in,
+            text="Aşağıdan kategori seçip ekle veya sesli olarak \"Bunu hafızana kaydet: ...\" / \"Hafızamda neler var?\" de.",
+            fg=C_SUBTEXT, bg="#111520", font=font_body(9), anchor="w", justify="left", wraplength=520,
+        ).pack(fill="x", pady=(1, 0))
+
+        # Hızlı Kategori Seçici Çipler
         self._mem_cat_var = tk.StringVar(value="tercihler")
+        self._mem_cat_btns: dict[str, tk.Button] = {}
+        cat_row = tk.Frame(m_in, bg=C_CARD)
+        cat_row.pack(fill="x", pady=(0, 8))
+        tk.Label(cat_row, text="Kategori:", fg=C_SUBTEXT, bg=C_CARD, font=font_body_bold(9)).pack(side="left", padx=(0, 8))
+        for cid, clbl in (("kimlik", "Kimlik"), ("tercihler", "Tercihler"), ("projeler", "Projeler"), ("notlar", "Notlar")):
+            b = tk.Button(
+                cat_row, text=clbl, command=lambda c=cid: self._select_mem_category(c),
+                fg="#050608" if cid == "tercihler" else C_SUBTEXT,
+                bg=C_PRI if cid == "tercihler" else C_PANEL,
+                activeforeground="#050608", activebackground=C_GOLD,
+                font=font_body_bold(9), borderwidth=0, cursor="hand2",
+                highlightthickness=1, highlightbackground=C_PRI if cid == "tercihler" else C_BORDER,
+                padx=11, pady=3,
+            )
+            b.pack(side="left", padx=(0, 6))
+            self._mem_cat_btns[cid] = b
+
+        # Yeni Hafıza Ekleme Formu
+        mf = tk.Frame(m_in, bg=C_PANEL, highlightbackground=C_BORDER, highlightthickness=1)
+        mf.pack(fill="x", pady=(0, 10))
+        mf_in = tk.Frame(mf, bg=C_PANEL)
+        mf_in.pack(fill="x", padx=12, pady=10)
         self._mem_key_var = tk.StringVar()
         self._mem_val_var = tk.StringVar()
-        tk.Label(mf_in, text="Kategori", fg=C_SUBTEXT, bg=C_PANEL, font=font_body(8)).grid(row=0, column=0, sticky="w")
-        tk.Label(mf_in, text="Başlık", fg=C_SUBTEXT, bg=C_PANEL, font=font_body(8)).grid(row=0, column=1, sticky="w", padx=6)
-        tk.Label(mf_in, text="Değer", fg=C_SUBTEXT, bg=C_PANEL, font=font_body(8)).grid(row=0, column=2, sticky="w")
-        tk.Entry(mf_in, textvariable=self._mem_cat_var, width=12, fg=C_TEXT, bg=C_CARD, insertbackground=C_PRI,
-                 borderwidth=0, font=font_body(9), highlightthickness=1, highlightbackground=C_BORDER).grid(row=1, column=0, ipady=4, sticky="ew")
-        tk.Entry(mf_in, textvariable=self._mem_key_var, width=16, fg=C_TEXT, bg=C_CARD, insertbackground=C_PRI,
-                 borderwidth=0, font=font_body(9), highlightthickness=1, highlightbackground=C_BORDER).grid(row=1, column=1, padx=6, ipady=4, sticky="ew")
-        tk.Entry(mf_in, textvariable=self._mem_val_var, fg=C_TEXT, bg=C_CARD, insertbackground=C_PRI,
-                 borderwidth=0, font=font_body(9), highlightthickness=1, highlightbackground=C_BORDER).grid(row=1, column=2, ipady=4, sticky="ew")
+        tk.Label(mf_in, text="Başlık (ör. Meslek, Sevdiğim dil)", fg=C_SUBTEXT, bg=C_PANEL, font=font_body(9)).grid(row=0, column=0, sticky="w", pady=(0, 4))
+        tk.Label(mf_in, text="Bilgi / Değer (ör. Python, Mekatronik)", fg=C_SUBTEXT, bg=C_PANEL, font=font_body(9)).grid(row=0, column=1, sticky="w", padx=(10, 0), pady=(0, 4))
+        e_mk = tk.Entry(
+            mf_in, textvariable=self._mem_key_var, width=20, fg=C_TEXT, bg=C_CARD, insertbackground=C_PRI,
+            borderwidth=0, font=font_body(10), highlightthickness=1, highlightbackground=C_BORDER, highlightcolor=C_PRI,
+        )
+        e_mk.grid(row=1, column=0, ipady=6, sticky="ew")
+        e_mv = tk.Entry(
+            mf_in, textvariable=self._mem_val_var, fg=C_TEXT, bg=C_CARD, insertbackground=C_PRI,
+            borderwidth=0, font=font_body(10), highlightthickness=1, highlightbackground=C_BORDER, highlightcolor=C_PRI,
+        )
+        e_mv.grid(row=1, column=1, padx=(10, 0), ipady=6, sticky="ew")
+        e_mv.bind("<Return>", lambda _e: self._ui_add_memory())
         tk.Button(
             mf_in, text="+ Ekle", command=self._ui_add_memory,
             fg="#050608", bg=C_PRI, activeforeground="#050608", activebackground=C_GOLD,
-            font=font_body_bold(8), borderwidth=0, cursor="hand2", padx=12, pady=4,
-        ).grid(row=1, column=3, padx=(8, 0))
-        mf_in.columnconfigure(2, weight=1)
+            font=font_body_bold(9), borderwidth=0, cursor="hand2", padx=16, pady=7,
+        ).grid(row=1, column=2, padx=(10, 0))
+        mf_in.columnconfigure(0, weight=2)
+        mf_in.columnconfigure(1, weight=4)
 
-        self._mem_list_box = tk.Frame(m_in, bg=C_CARD)
-        self._mem_list_box.pack(fill="both", expand=True)
+        # Arama / Filtre Satırı
+        s_row = tk.Frame(m_in, bg=C_CARD)
+        s_row.pack(fill="x", pady=(0, 8))
+        tk.Label(s_row, text="Kayıtlı Bilgiler", fg=C_TEXT, bg=C_CARD, font=font_body_bold(10)).pack(side="left")
+        self._mem_search_var = tk.StringVar()
+        self._mem_search_var.trace_add("write", lambda *_: self._refresh_memory_lists())
+        tk.Entry(
+            s_row, textvariable=self._mem_search_var, width=22, fg=C_TEXT, bg=C_PANEL, insertbackground=C_PRI,
+            borderwidth=0, font=font_body(9), highlightthickness=1, highlightbackground=C_BORDER, highlightcolor=C_PRI,
+        ).pack(side="right", ipady=4)
+        tk.Label(s_row, text="Ara:", fg=C_SUBTEXT, bg=C_CARD, font=font_body(9)).pack(side="right", padx=(0, 6))
 
-        # Right: Şifreli Gizli Kasa
-        s_card, s_in = self._make_card(cols, padx=18, pady=16)
+        # Kaydırılabilir Hafıza Listesi
+        m_scroll_host = tk.Frame(m_in, bg=C_CARD)
+        m_scroll_host.pack(fill="both", expand=True)
+        m_canvas = tk.Canvas(m_scroll_host, bg=C_CARD, highlightthickness=0)
+        m_sb = tk.Scrollbar(m_scroll_host, orient="vertical", command=m_canvas.yview)
+        self._mem_list_box = tk.Frame(m_canvas, bg=C_CARD)
+        self._mem_list_box.bind("<Configure>", lambda _e: m_canvas.configure(scrollregion=m_canvas.bbox("all")))
+        m_win = m_canvas.create_window((0, 0), window=self._mem_list_box, anchor="nw")
+        m_canvas.bind("<Configure>", lambda e: m_canvas.itemconfigure(m_win, width=e.width))
+        m_canvas.configure(yscrollcommand=m_sb.set)
+        m_canvas.pack(side="left", fill="both", expand=True)
+        m_sb.pack(side="right", fill="y")
+
+        # ══════════════════════════════════════════════════════════════════════
+        # SAĞ SÜTUN: ŞİFRELİ GİZLİ KASA
+        # ══════════════════════════════════════════════════════════════════════
+        s_card, s_in = self._make_card(cols, padx=20, pady=18)
         s_card.grid(row=0, column=1, sticky="nsew")
 
-        tk.Label(s_in, text="🔒  Şifreli Gizli Kasa", fg=C_PRI, bg=C_CARD, font=font_display(13)).pack(anchor="w")
+        sh = tk.Frame(s_in, bg=C_CARD)
+        sh.pack(fill="x", pady=(0, 10))
+        tk.Label(sh, text="●  Şifreli Gizli Kasa", fg=C_GREEN, bg=C_CARD, font=font_display(14)).pack(side="left")
         tk.Label(
-            s_in, text="Kayıtlar parolanız olmadan asla çözülmez ve yapay zekaya gönderilmez.",
-            fg=C_SUBTEXT, bg=C_CARD, font=font_body(8),
-        ).pack(anchor="w", pady=(2, 10))
+            sh, text="PBKDF2 + AES Şifreli", fg=C_GREEN, bg="#0B1E14",
+            font=font_body_bold(9), padx=8, pady=2,
+            highlightthickness=1, highlightbackground="#1B432C",
+        ).pack(side="right")
 
-        # Add secret form
+        # Kısa Kullanım Rehberi Kutusu (Gizli Kasa)
+        s_guide = tk.Frame(s_in, bg="#0D1614", highlightbackground="#1E3830", highlightthickness=1)
+        s_guide.pack(fill="x", pady=(0, 12))
+        tk.Frame(s_guide, bg=C_GREEN, width=4).pack(side="left", fill="y")
+        sg_in = tk.Frame(s_guide, bg="#0D1614")
+        sg_in.pack(side="left", fill="both", expand=True, padx=12, pady=9)
+        tk.Label(
+            sg_in, text="Ne için kullanılır?", fg="#4ADE80", bg="#0D1614",
+            font=font_body_bold(9), anchor="w",
+        ).pack(fill="x")
+        tk.Label(
+            sg_in,
+            text="Wi-Fi şifreleri, IBAN, kurtarma kodları veya özel notları parolayla şifreleyerek saklar. Parolan olmadan çözülmez ve yapay zekaya otomatik gönderilmez.",
+            fg="#D6E8DF", bg="#0D1614", font=font_body(9), anchor="w", justify="left", wraplength=460,
+        ).pack(fill="x", pady=(1, 5))
+        tk.Label(
+            sg_in, text="Nasıl kullanılır?", fg="#4ADE80", bg="#0D1614",
+            font=font_body_bold(9), anchor="w",
+        ).pack(fill="x")
+        tk.Label(
+            sg_in,
+            text="Aşağıdan başlık + gizli bilgi + parola girerek kaydet (ya da sesli: \"Bunu gizli kasaya kaydet\"). Görüntülemek için altta parolanı yazıp 'Aç'a bas.",
+            fg=C_SUBTEXT, bg="#0D1614", font=font_body(9), anchor="w", justify="left", wraplength=460,
+        ).pack(fill="x", pady=(1, 0))
+
+        # Şifreli Kayıt Ekleme Formu
         sf = tk.Frame(s_in, bg=C_PANEL, highlightbackground=C_BORDER, highlightthickness=1)
         sf.pack(fill="x", pady=(0, 12))
         sf_in = tk.Frame(sf, bg=C_PANEL)
-        sf_in.pack(fill="x", padx=10, pady=8)
+        sf_in.pack(fill="x", padx=12, pady=10)
         self._sec_key_var = tk.StringVar()
         self._sec_val_var = tk.StringVar()
         self._sec_pass_var = tk.StringVar()
-        for r_idx, (lbl, var, show) in enumerate((
-            ("Başlık (ör. Wifi)", self._sec_key_var, ""),
-            ("Gizli Değer", self._sec_val_var, "*"),
-            ("Parola (min 4)", self._sec_pass_var, "*"),
-        )):
-            tk.Label(sf_in, text=lbl, fg=C_SUBTEXT, bg=C_PANEL, font=font_body(8)).grid(row=r_idx, column=0, sticky="w", pady=3)
-            tk.Entry(
-                sf_in, textvariable=var, show=show, fg=C_TEXT, bg=C_CARD, insertbackground=C_PRI,
-                borderwidth=0, font=font_body(9), highlightthickness=1, highlightbackground=C_BORDER,
-            ).grid(row=r_idx, column=1, sticky="ew", padx=(8, 0), pady=3, ipady=3)
-        sf_in.columnconfigure(1, weight=1)
-        btn_row = tk.Frame(sf_in, bg=C_PANEL)
-        btn_row.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(6, 0))
-        tk.Button(
-            btn_row, text="🔒 Şifrele ve Kaydet", command=self._ui_add_secret,
-            fg="#050608", bg=C_PRI, activeforeground="#050608", activebackground=C_GOLD,
-            font=font_body_bold(8), borderwidth=0, cursor="hand2", padx=12, pady=5,
-        ).pack(side="left")
-        self._sec_status_lbl = tk.Label(btn_row, text="", fg=C_GREEN, bg=C_PANEL, font=font_body(8))
-        self._sec_status_lbl.pack(side="left", padx=(10, 0))
+        self._sec_show_pw = False
 
-        # Unlock / inspect secret
+        tk.Label(sf_in, text="Başlık (ör. Ev Wi-Fi, IBAN)", fg=C_SUBTEXT, bg=C_PANEL, font=font_body(9)).grid(row=0, column=0, sticky="w", pady=(0, 4))
+        tk.Entry(
+            sf_in, textvariable=self._sec_key_var, fg=C_TEXT, bg=C_CARD, insertbackground=C_PRI,
+            borderwidth=0, font=font_body(10), highlightthickness=1, highlightbackground=C_BORDER, highlightcolor=C_GREEN,
+        ).grid(row=0, column=1, columnspan=2, sticky="ew", padx=(10, 0), pady=(0, 6), ipady=5)
+
+        tk.Label(sf_in, text="Gizli Değer", fg=C_SUBTEXT, bg=C_PANEL, font=font_body(9)).grid(row=1, column=0, sticky="w", pady=(0, 4))
+        self._sec_val_entry = tk.Entry(
+            sf_in, textvariable=self._sec_val_var, show="*", fg=C_TEXT, bg=C_CARD, insertbackground=C_PRI,
+            borderwidth=0, font=font_body(10), highlightthickness=1, highlightbackground=C_BORDER, highlightcolor=C_GREEN,
+        )
+        self._sec_val_entry.grid(row=1, column=1, columnspan=2, sticky="ew", padx=(10, 0), pady=(0, 6), ipady=5)
+
+        tk.Label(sf_in, text="Kasa Parolası (min 4)", fg=C_SUBTEXT, bg=C_PANEL, font=font_body(9)).grid(row=2, column=0, sticky="w", pady=(0, 4))
+        self._sec_pass_entry = tk.Entry(
+            sf_in, textvariable=self._sec_pass_var, show="*", fg=C_TEXT, bg=C_CARD, insertbackground=C_PRI,
+            borderwidth=0, font=font_body(10), highlightthickness=1, highlightbackground=C_BORDER, highlightcolor=C_GREEN,
+        )
+        self._sec_pass_entry.grid(row=2, column=1, sticky="ew", padx=(10, 6), pady=(0, 6), ipady=5)
+        self._sec_pass_entry.bind("<Return>", lambda _e: self._ui_add_secret())
+        self._sec_eye_btn = tk.Button(
+            sf_in, text="Göster", command=self._toggle_secret_mask,
+            fg=C_SUBTEXT, bg=C_CARD, activeforeground=C_TEXT, activebackground=C_HOVER,
+            font=font_body_bold(9), borderwidth=0, cursor="hand2",
+            highlightthickness=1, highlightbackground=C_BORDER, padx=10, pady=4,
+        )
+        self._sec_eye_btn.grid(row=2, column=2, pady=(0, 6))
+        sf_in.columnconfigure(1, weight=1)
+
+        btn_row = tk.Frame(sf_in, bg=C_PANEL)
+        btn_row.grid(row=3, column=0, columnspan=3, sticky="ew", pady=(4, 0))
+        tk.Button(
+            btn_row, text="✓  Şifrele ve Kasaya Kaydet", command=self._ui_add_secret,
+            fg="#050608", bg=C_GREEN, activeforeground="#050608", activebackground="#4ADE80",
+            font=font_body_bold(9), borderwidth=0, cursor="hand2", padx=16, pady=7,
+        ).pack(side="left")
+        self._sec_status_lbl = tk.Label(btn_row, text="", fg=C_GREEN, bg=C_PANEL, font=font_body(9))
+        self._sec_status_lbl.pack(side="left", padx=(12, 0))
+
+        # Kasa Açma & Görüntüleme Paneli
         uf = tk.Frame(s_in, bg=C_CARD)
         uf.pack(fill="x", pady=(0, 8))
-        tk.Label(uf, text="Kayıtlı Başlıklar (Açmak için parola girip tıkla):", fg=C_SUBTEXT, bg=C_CARD, font=font_body_bold(8)).pack(anchor="w")
+        tk.Label(uf, text="Kayıtlı Gizli Başlıklar (Açmak için parolayı girip 'Aç'a bas)", fg=C_TEXT, bg=C_CARD, font=font_body_bold(9)).pack(anchor="w")
         self._sec_unlock_pass = tk.StringVar()
         up_row = tk.Frame(uf, bg=C_CARD)
-        up_row.pack(fill="x", pady=(4, 4))
-        tk.Label(up_row, text="Açma Parolası:", fg=C_SUBTEXT, bg=C_CARD, font=font_body(8)).pack(side="left")
+        up_row.pack(fill="x", pady=(6, 6))
+        tk.Label(up_row, text="Açma Parolası:", fg=C_SUBTEXT, bg=C_CARD, font=font_body(9)).pack(side="left")
         tk.Entry(
             up_row, textvariable=self._sec_unlock_pass, show="*", fg=C_TEXT, bg=C_PANEL,
-            insertbackground=C_PRI, borderwidth=0, font=font_body(9),
-            highlightthickness=1, highlightbackground=C_BORDER,
-        ).pack(side="left", fill="x", expand=True, padx=(8, 0), ipady=3)
-        self._sec_reveal_lbl = tk.Label(uf, text="", fg=C_GOLD, bg=C_CARD, font=font_body_bold(9), anchor="w")
-        self._sec_reveal_lbl.pack(fill="x", pady=(2, 0))
+            insertbackground=C_PRI, borderwidth=0, font=font_body(10),
+            highlightthickness=1, highlightbackground=C_BORDER, highlightcolor=C_PRI,
+        ).pack(side="left", fill="x", expand=True, padx=(8, 0), ipady=5)
 
-        self._sec_list_box = tk.Frame(s_in, bg=C_CARD)
-        self._sec_list_box.pack(fill="both", expand=True)
+        self._sec_last_revealed = ""
+        self._sec_reveal_box = tk.Frame(uf, bg="#111916", highlightbackground="#1F4432", highlightthickness=1)
+        self._sec_reveal_lbl = tk.Label(
+            self._sec_reveal_box, text="", fg="#4ADE80", bg="#111916",
+            font=font_body_bold(10), anchor="w", justify="left", wraplength=340,
+        )
+        self._sec_reveal_lbl.pack(side="left", fill="x", expand=True, padx=10, pady=7)
+        self._sec_copy_btn = tk.Button(
+            self._sec_reveal_box, text="Kopyala", command=self._copy_revealed_secret,
+            fg="#050608", bg=C_PRI, activeforeground="#050608", activebackground=C_GOLD,
+            font=font_body_bold(9), borderwidth=0, cursor="hand2", padx=10, pady=4,
+        )
+        self._sec_copy_btn.pack(side="right", padx=(4, 4), pady=5)
+        tk.Button(
+            self._sec_reveal_box, text="Gizle", command=self._hide_revealed_secret,
+            fg=C_SUBTEXT, bg="#111916", activeforeground=C_TEXT, activebackground=C_HOVER,
+            font=font_body(9), borderwidth=0, cursor="hand2", padx=8, pady=4,
+        ).pack(side="right", pady=5)
+
+        # Kaydırılabilir Kasa Başlıkları
+        s_scroll_host = tk.Frame(s_in, bg=C_CARD)
+        s_scroll_host.pack(fill="both", expand=True)
+        s_canvas = tk.Canvas(s_scroll_host, bg=C_CARD, highlightthickness=0)
+        s_sb = tk.Scrollbar(s_scroll_host, orient="vertical", command=s_canvas.yview)
+        self._sec_list_box = tk.Frame(s_canvas, bg=C_CARD)
+        self._sec_list_box.bind("<Configure>", lambda _e: s_canvas.configure(scrollregion=s_canvas.bbox("all")))
+        s_win = s_canvas.create_window((0, 0), window=self._sec_list_box, anchor="nw")
+        s_canvas.bind("<Configure>", lambda e: s_canvas.itemconfigure(s_win, width=e.width))
+        s_canvas.configure(yscrollcommand=s_sb.set)
+        s_canvas.pack(side="left", fill="both", expand=True)
+        s_sb.pack(side="right", fill="y")
+
+    def _select_mem_category(self, cat: str):
+        self._mem_cat_var.set(cat)
+        for cid, btn in getattr(self, "_mem_cat_btns", {}).items():
+            active = (cid == cat)
+            btn.configure(
+                fg="#050608" if active else C_SUBTEXT,
+                bg=C_PRI if active else C_PANEL,
+                highlightbackground=C_PRI if active else C_BORDER,
+            )
+
+    def _toggle_secret_mask(self):
+        self._sec_show_pw = not getattr(self, "_sec_show_pw", False)
+        ch = "" if self._sec_show_pw else "*"
+        self._sec_val_entry.configure(show=ch)
+        self._sec_pass_entry.configure(show=ch)
+        self._sec_eye_btn.configure(text="Gizle" if self._sec_show_pw else "Göster")
+
+    def _copy_revealed_secret(self):
+        if not self._sec_last_revealed:
+            return
+        try:
+            self.root.clipboard_clear()
+            self.root.clipboard_append(self._sec_last_revealed)
+            self._sec_copy_btn.configure(text="Kopyalandı ✓", bg=C_GREEN)
+            self.root.after(1500, lambda: self._sec_copy_btn.configure(text="Kopyala", bg=C_PRI))
+        except Exception:
+            pass
+
+    def _hide_revealed_secret(self):
+        self._sec_last_revealed = ""
+        self._sec_reveal_lbl.configure(text="")
+        self._sec_reveal_box.pack_forget()
 
     def _refresh_memory_lists(self):
         # Persistent memory
         for w in self._mem_list_box.winfo_children():
             w.destroy()
         mem = load_memory()
-        rows: list[tuple[str, str, str]] = []
+        all_rows: list[tuple[str, str, str]] = []
         for cat, bucket in mem.items():
             if isinstance(bucket, dict):
                 for k, v in bucket.items():
                     val = v.get("value", v) if isinstance(v, dict) else v
-                    rows.append((str(cat), str(k), str(val)))
+                    all_rows.append((str(cat), str(k), str(val)))
             else:
-                rows.append(("genel", str(cat), str(bucket)))
+                all_rows.append(("genel", str(cat), str(bucket)))
+
+        if hasattr(self, "_mem_count_badge"):
+            self._mem_count_badge.configure(text=f"{len(all_rows)} Hafıza")
+
+        q = (self._mem_search_var.get().strip().lower() if hasattr(self, "_mem_search_var") else "")
+        rows = [r for r in all_rows if not q or q in r[0].lower() or q in r[1].lower() or q in r[2].lower()]
+
         if not rows:
-            tk.Label(self._mem_list_box, text="Henüz kayıtlı kalıcı hafıza yok.", fg=C_MID, bg=C_CARD, font=font_body(9)).pack(pady=24)
+            empty_txt = (
+                "Aramayla eşleşen kayıt bulunamadı."
+                if q else
+                "Henüz kalıcı hafıza kaydı yok.\nYukarıdan ekleyebilir veya sesli olarak \"Bunu hafızana kaydet\" diyebilirsin."
+            )
+            tk.Label(
+                self._mem_list_box, text=empty_txt, fg=C_MID, bg=C_CARD,
+                font=font_body(9), justify="center",
+            ).pack(pady=28)
         else:
-            for cat, k, val in rows[:14]:
-                r = tk.Frame(self._mem_list_box, bg=C_PANEL, highlightbackground=C_DIVIDER, highlightthickness=1)
-                r.pack(fill="x", pady=3)
-                tk.Label(r, text=f"[{cat}] {k}", fg=C_PRI, bg=C_PANEL, font=font_body_bold(8)).pack(side="left", padx=(8, 6), pady=6)
-                short_v = val if len(val) <= 58 else val[:55] + "..."
-                tk.Label(r, text=short_v, fg=C_TEXT, bg=C_PANEL, font=font_body(9)).pack(side="left", fill="x", expand=True, anchor="w")
+            cat_colors = {
+                "kimlik": ("#38BDF8", "#0C1D2B"),
+                "tercihler": (C_PRI, "#1F170A"),
+                "projeler": ("#C084FC", "#1B1126"),
+                "notlar": ("#4ADE80", "#0C1E14"),
+            }
+            for cat, k, val in rows[:40]:
+                r = tk.Frame(self._mem_list_box, bg=C_PANEL, highlightbackground=C_BORDER, highlightthickness=1)
+                r.pack(fill="x", pady=4, padx=(0, 4))
+                top_r = tk.Frame(r, bg=C_PANEL)
+                top_r.pack(fill="x", padx=10, pady=(7, 3))
+                fg_c, bg_c = cat_colors.get(cat.lower(), (C_GOLD, "#1B1810"))
+                tk.Label(
+                    top_r, text=cat.upper(), fg=fg_c, bg=bg_c,
+                    font=font_body_bold(9), padx=7, pady=1,
+                ).pack(side="left", padx=(0, 8))
+                tk.Label(top_r, text=k, fg=C_TEXT, bg=C_PANEL, font=font_body_bold(10)).pack(side="left")
                 tk.Button(
-                    r, text="✕", command=lambda c=cat, key=k: self._ui_delete_memory(c, key),
+                    top_r, text="Sil", command=lambda c=cat, key=k: self._ui_delete_memory(c, key),
                     fg=C_SUBTEXT, bg=C_PANEL, activeforeground=C_RED, activebackground=C_PANEL,
-                    font=font_body_bold(8), borderwidth=0, cursor="hand2", padx=8,
+                    font=font_body_bold(9), borderwidth=0, cursor="hand2", padx=6,
                 ).pack(side="right")
+                short_v = val if len(val) <= 130 else val[:127] + "..."
+                tk.Label(
+                    r, text=short_v, fg="#CBD5E1", bg=C_PANEL,
+                    font=font_body(9), anchor="w", justify="left", wraplength=500,
+                ).pack(fill="x", padx=10, pady=(0, 8))
 
         # Secret vault keys
         for w in self._sec_list_box.winfo_children():
             w.destroy()
         keys = list_secret_keys()
+        if hasattr(self, "_sec_count_badge"):
+            self._sec_count_badge.configure(text=f"{len(keys)} Gizli Kayıt")
         if not keys:
-            tk.Label(self._sec_list_box, text="Şifreli kasada henüz kayıt yok.", fg=C_MID, bg=C_CARD, font=font_body(9)).pack(pady=16)
+            tk.Label(
+                self._sec_list_box,
+                text="Şifreli kasada henüz kayıt yok.\nÖrn. Wi-Fi şifresi veya IBAN ekleyip parolanla kilitleyebilirsin.",
+                fg=C_MID, bg=C_CARD, font=font_body(9), justify="center",
+            ).pack(pady=24)
         else:
-            for k in keys[:10]:
-                r = tk.Frame(self._sec_list_box, bg=C_PANEL, highlightbackground=C_DIVIDER, highlightthickness=1)
-                r.pack(fill="x", pady=3)
-                tk.Label(r, text=f"🔑  {k}", fg=C_TEXT, bg=C_PANEL, font=font_body_bold(9)).pack(side="left", padx=8, pady=5)
+            for k in keys[:30]:
+                r = tk.Frame(self._sec_list_box, bg=C_PANEL, highlightbackground=C_BORDER, highlightthickness=1)
+                r.pack(fill="x", pady=4, padx=(0, 4))
+                tk.Label(r, text=f"●  {k}", fg=C_TEXT, bg=C_PANEL, font=font_body_bold(10)).pack(side="left", padx=12, pady=8)
                 tk.Button(
                     r, text="Sil", command=lambda key=k: self._ui_delete_secret(key),
                     fg=C_RED, bg=C_PANEL, activeforeground="#FFFFFF", activebackground=C_RED,
-                    font=font_body(8), borderwidth=0, cursor="hand2", padx=8,
-                ).pack(side="right", padx=(2, 4))
+                    font=font_body_bold(9), borderwidth=0, cursor="hand2", padx=10, pady=4,
+                ).pack(side="right", padx=(2, 8))
                 tk.Button(
                     r, text="Aç", command=lambda key=k: self._ui_reveal_secret(key),
-                    fg=C_PRI, bg=C_CARD, activeforeground="#050608", activebackground=C_PRI,
-                    font=font_body_bold(8), borderwidth=0, cursor="hand2", padx=10, pady=2,
-                ).pack(side="right", padx=2)
+                    fg="#050608", bg=C_PRI, activeforeground="#050608", activebackground=C_GOLD,
+                    font=font_body_bold(9), borderwidth=0, cursor="hand2", padx=14, pady=4,
+                ).pack(side="right", padx=4)
 
     def _ui_add_memory(self):
         cat = self._mem_cat_var.get().strip() or "genel"
@@ -2178,14 +2420,26 @@ class VorionUI:
 
     def _ui_reveal_secret(self, key: str):
         ok, res = get_secret(key, self._sec_unlock_pass.get())
+        self._sec_reveal_box.pack(fill="x", pady=(4, 2))
         if ok:
-            self._sec_reveal_lbl.configure(text=f"✓ {key}: {res}", fg=C_GREEN)
+            self._sec_last_revealed = str(res)
+            self._sec_reveal_box.configure(bg="#111916", highlightbackground="#1F4432")
+            self._sec_reveal_lbl.configure(text=f"✓  {key}:  {res}", fg="#4ADE80", bg="#111916")
+            self._sec_copy_btn.configure(state="normal")
         else:
-            self._sec_reveal_lbl.configure(text=f"✕ {res}", fg=C_RED)
+            self._sec_last_revealed = ""
+            self._sec_reveal_box.configure(bg="#1D1114", highlightbackground="#4B1F27")
+            self._sec_reveal_lbl.configure(text=f"✕  {res}", fg="#FCA5A5", bg="#1D1114")
+            self._sec_copy_btn.configure(state="disabled")
 
     def _ui_delete_secret(self, key: str):
         res = delete_secret(key, self._sec_unlock_pass.get())
-        self._sec_reveal_lbl.configure(text=res, fg=C_GOLD if "silindi" in res else C_RED)
+        self._sec_reveal_box.pack(fill="x", pady=(4, 2))
+        self._sec_last_revealed = ""
+        ok = "silindi" in res
+        self._sec_reveal_box.configure(bg="#1A160E" if ok else "#1D1114", highlightbackground="#423315" if ok else "#4B1F27")
+        self._sec_reveal_lbl.configure(text=res, fg=C_GOLD if ok else "#FCA5A5", bg="#1A160E" if ok else "#1D1114")
+        self._sec_copy_btn.configure(state="disabled")
         self._refresh_memory_lists()
 
     # ── VIEW 3: ARAÇLAR KATALOĞU ─────────────────────────────────────────────
@@ -3277,7 +3531,7 @@ class VorionUI:
             return
         rep = cb()
         lines = [
-            "=== SİSTEM SAĞLIĞI RAPORU (v2.3.0) ===",
+            "=== SİSTEM SAĞLIĞI RAPORU (v2.3.1) ===",
             f"Firebase: {rep.get('firebase_status')}",
             f"HMAC-SHA256: {rep.get('hmac_status')}",
             f"AI Motoru: {rep.get('active_ai_engine')}",

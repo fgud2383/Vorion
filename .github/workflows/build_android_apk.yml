@@ -6,7 +6,7 @@ on:
     paths:
       - 'android_app/**'
       - 'mobile_ui/**'
-      - 'installer/Output/VORION-2.3.0-Windows-Setup.exe'
+      - 'installer/Output/VORION-2.3.1-Windows-Setup.exe'
       - '.github/workflows/build_android_apk.yml'
       - '.github/release_notes.md'
   workflow_dispatch:
@@ -53,55 +53,81 @@ jobs:
             done
           fi
 
-      - name: Decode Release Keystore (if GitHub Secrets configured)
+      - name: Restore persistent CI signing keystore cache (fallback when KEYSTORE_BASE64 is unset)
+        uses: actions/cache@v4
+        with:
+          path: ~/.vorion_ci_keystore
+          key: vorion-android-release-keystore-v1
+
+      - name: Prepare Release Keystore (GitHub Secret or Persistent Cached Release Keystore)
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD_SECRET: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS_SECRET: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD_SECRET: ${{ secrets.KEY_PASSWORD }}
+          REPO_ID: ${{ github.repository_id }}
         run: |
-          if [ -n "$KEYSTORE_BASE64" ]; then
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD_SECRET" ] && [ -n "$KEY_ALIAS_SECRET" ]; then
             echo "$KEYSTORE_BASE64" | base64 -d > "$GITHUB_WORKSPACE/android_app/release.keystore"
             echo "VORION_KEYSTORE_PATH=$GITHUB_WORKSPACE/android_app/release.keystore" >> $GITHUB_ENV
-            echo "HAS_RELEASE_KEYSTORE=true" >> $GITHUB_ENV
-            echo "[CI] Kalici Release Keystore cozuldu."
+            echo "KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD_SECRET" >> $GITHUB_ENV
+            echo "KEY_ALIAS=$KEY_ALIAS_SECRET" >> $GITHUB_ENV
+            echo "KEY_PASSWORD=${KEY_PASSWORD_SECRET:-$KEYSTORE_PASSWORD_SECRET}" >> $GITHUB_ENV
+            echo "[CI] Kalici Release Keystore (GitHub Secret) cozuldu."
           else
-            echo "HAS_RELEASE_KEYSTORE=false" >> $GITHUB_ENV
-            echo "[CI] Uyari: KEYSTORE_BASE64 tanimli degil, guvenli yerel fallback ile derleniyor."
+            mkdir -p ~/.vorion_ci_keystore
+            KS_FILE="$HOME/.vorion_ci_keystore/vorion_release.keystore"
+            KS_PASS="vorion-${REPO_ID}-rel2026"
+            if [ ! -f "$KS_FILE" ]; then
+              keytool -genkeypair -v -keystore "$KS_FILE" -storetype PKCS12 \
+                -alias vorion_release -keyalg RSA -keysize 2048 -validity 10000 \
+                -storepass "$KS_PASS" -keypass "$KS_PASS" \
+                -dname "CN=Vorion Robotics, OU=Mobile, O=Vorion Robotics, L=Izmir, C=TR"
+              echo "[CI] Kalici onbellekli Vorion Release Keystore olusturuldu."
+            else
+              echo "[CI] Mevcut onbellekli Vorion Release Keystore geri yuklendi (ayni imza)."
+            fi
+            echo "VORION_KEYSTORE_PATH=$KS_FILE" >> $GITHUB_ENV
+            echo "KEYSTORE_PASSWORD=$KS_PASS" >> $GITHUB_ENV
+            echo "KEY_ALIAS=vorion_release" >> $GITHUB_ENV
+            echo "KEY_PASSWORD=$KS_PASS" >> $GITHUB_ENV
           fi
 
-      - name: Build Android APK (Release Signed)
+      - name: Build Android APK (v1+v2+v3 Release Signed)
         working-directory: android_app
-        env:
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           gradle assembleRelease --no-daemon --stacktrace
 
-      - name: Rename APK
+      - name: Rename & Verify APK Signature (apksigner)
         run: |
           APK_SRC=$(ls android_app/app/build/outputs/apk/release/*.apk | head -n 1)
-          cp "$APK_SRC" VORION-2.3.0-Android.apk
-          ls -lh VORION-2.3.0-Android.apk
+          cp "$APK_SRC" VORION-2.3.1-Android.apk
+          ls -lh VORION-2.3.1-Android.apk
+          APKSIGNER=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1)
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --verbose --print-certs VORION-2.3.1-Android.apk
+          fi
 
-      - name: Upload VORION-2.3.0-Android.apk Artifact
+      - name: Upload VORION-2.3.1-Android.apk Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: VORION-2.3.0-Android-APK
-          path: VORION-2.3.0-Android.apk
+          name: VORION-2.3.1-Android-APK
+          path: VORION-2.3.1-Android.apk
 
-      - name: Publish APK, Windows Setup & SHA256SUMS.txt to v2.3.0 Release
+      - name: Publish APK, Windows Setup & SHA256SUMS.txt to v2.3.1 Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if ! gh release view v2.3.0 >/dev/null 2>&1; then
-            gh release create v2.3.0 --title "V.O.R.I.O.N v2.3.0 — PC Kapalıyken Mobil AI, Wake-on-LAN & Dosya Transferi" --notes-file .github/release_notes.md
+          if ! gh release view v2.3.1 >/dev/null 2>&1; then
+            gh release create v2.3.1 --title "V.O.R.I.O.N v2.3.1 — Yenilenmiş Hafıza & Kasa Arayüzü + Kalıcı Android İmzalama" --notes-file .github/release_notes.md
           fi
-          gh release upload v2.3.0 VORION-2.3.0-Android.apk --clobber
-          if [ -f installer/Output/VORION-2.3.0-Windows-Setup.exe ]; then
-            gh release upload v2.3.0 installer/Output/VORION-2.3.0-Windows-Setup.exe --clobber
+          gh release upload v2.3.1 VORION-2.3.1-Android.apk --clobber
+          if [ -f installer/Output/VORION-2.3.1-Windows-Setup.exe ]; then
+            gh release upload v2.3.1 installer/Output/VORION-2.3.1-Windows-Setup.exe --clobber
           fi
           mkdir -p sums_tmp
-          gh release download v2.3.0 --dir sums_tmp --pattern "VORION-2.3.0-*" --clobber || true
-          (cd sums_tmp && sha256sum VORION-2.3.0-* > ../SHA256SUMS.txt)
+          gh release download v2.3.1 --dir sums_tmp --pattern "VORION-2.3.1-*" --clobber || true
+          (cd sums_tmp && sha256sum VORION-2.3.1-* > ../SHA256SUMS.txt)
           cat SHA256SUMS.txt
-          gh release upload v2.3.0 SHA256SUMS.txt --clobber
-          gh release edit v2.3.0 --title "V.O.R.I.O.N v2.3.0 — PC Kapalıyken Mobil AI, Wake-on-LAN & Dosya Transferi" --notes-file .github/release_notes.md
+          gh release upload v2.3.1 SHA256SUMS.txt --clobber
+          gh release edit v2.3.1 --title "V.O.R.I.O.N v2.3.1 — Yenilenmiş Hafıza & Kasa Arayüzü + Kalıcı Android İmzalama" --notes-file .github/release_notes.md

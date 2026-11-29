@@ -1,20 +1,20 @@
 ╔══════════════════════════════════════════════════════════════╗
-║             V.O.R.I.O.N v2.3.0 — Vorion Robotics             ║
+║             V.O.R.I.O.N v2.3.1 — Vorion Robotics             ║
 ║   Hibrit (Windows • macOS • Android • iOS) AI Asistanı       ║
 ╚══════════════════════════════════════════════════════════════╝
 
-V.O.R.I.O.N v2.3.0; PC kapalıyken bağımsız mobil AI sohbet, girişsiz
+V.O.R.I.O.N v2.3.1; PC kapalıyken bağımsız mobil AI sohbet, girişsiz
 Wake-on-LAN, telefondan PC'ye resim/PDF dosya transferi, Astra AI Ders
-Stüdyosu, yerleşik zamanlayıcı ve Zero-Trust güvenlik sunar.
+Stüdyosu, yenilenmiş Hafıza & Kasa ve Zero-Trust güvenlik sunar.
 
 ─────────────────────────  HIZLI KURULUM  ─────────────────────
 
   ÖNERİLEN (Python gerektirmez):
-    GitHub Releases (v2.3.0) sayfasından hazır paketi indirip kurun:
-    • Windows : VORION-2.3.0-Windows-Setup.exe
+    GitHub Releases (v2.3.1) sayfasından hazır paketi indirip kurun:
+    • Windows : VORION-2.3.1-Windows-Setup.exe
                 (SmartScreen çıkarsa: "Ek bilgi" -> "Yine de çalıştır")
-    • macOS   : VORION-2.3.0-macOS.dmg (ilk açılışta sağ tık -> Aç)
-    • Android : VORION-2.3.0-Android.apk
+    • macOS   : VORION-2.3.1-macOS.dmg (ilk açılışta sağ tık -> Aç)
+    • Android : VORION-2.3.1-Android.apk
     • iOS     : Safari -> Paylaş -> Ana Ekrana Ekle (PWA)
 
   KAYNAK KODDAN ÇALIŞTIRMA (Geliştiriciler):

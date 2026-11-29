@@ -102,8 +102,8 @@ app = BUNDLE(
     info_plist={
         "CFBundleName": "VORION",
         "CFBundleDisplayName": "V.O.R.I.O.N",
-        "CFBundleShortVersionString": "2.3.0",
-        "CFBundleVersion": "2.3.0",
+        "CFBundleShortVersionString": "2.3.1",
+        "CFBundleVersion": "2.3.1",
         "LSMinimumSystemVersion": "12.0",
         "NSHighResolutionCapable": True,
         "NSMicrophoneUsageDescription": "V.O.R.I.O.N sesli sohbet için mikrofon erişimi gerektirir.",

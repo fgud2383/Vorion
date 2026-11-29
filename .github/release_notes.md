@@ -1,25 +1,21 @@
-## V.O.R.I.O.N v2.3.0 — PC Kapalıyken Bağımsız Mobil AI, Girişsiz Wake-on-LAN & Telefondan PC'ye Dosya Transferi
+## V.O.R.I.O.N v2.3.1 — Yenilenmiş Hafıza & Kasa Arayüzü + Kalıcı Android Release İmzalama
 
-**Vorion Robotics** tarafından geliştirilen **V.O.R.I.O.N v2.3.0**; bilgisayarınız kapalıyken bile telefondan VORION ile **sesli ve yazılı konuşma (Bağımsız Mod)**, giriş ekranından dahi tek dokunuşla **Wake-on-LAN (PC Uyandırma)** ve telefondan bilgisayara **Resim, PDF ve belge gönderme** özelliklerini getirir.
+**Vorion Robotics** tarafından geliştirilen **V.O.R.I.O.N v2.3.1**; tamamen yenilenmiş **Kalıcı Hafıza & Şifreli Gizli Kasa** arayüzünü (kısa *"Ne için? & Nasıl kullanılır?"* rehberleriyle birlikte) ve Android'deki *"Paket geçersiz göründüğünden yüklenemedi"* hatasını çözen **kalıcı v1+v2+v3 Release imzalama** yükseltmesini getirir.
 
-### Öne Çıkan v2.3.0 Yenilikleri
-- **PC Kapalıyken Telefondan Sesli & Yazılı AI Sohbet (Bağımsız Mod):**
-  - Artık giriş ekranında takılmadan **`🤖 PC Kapalı — Bağımsız Modda Aç`** butonuyla uygulamaya girip Gemini AI ile çok turlu sohbet edebilirsiniz.
-  - **Android Yerel Türkçe Ses Girişi & Sesli Yanıt (TTS):** Büyük 🎤 çekirdeğine dokunduğunuzda Android yerel Türkçe ses tanıma açılır ve VORION yanıtları Android Türkçe `TextToSpeech` ile sesli okur.
-  - **Otomatik Kasa Senkronizasyonu:** Bilgisayarınız açıkken 1 kez giriş yaptığınızda Gemini API anahtarınız donanım tabanlı **AndroidKeyStore (AES-256-GCM)** kasasına otomatik senkronize edilir *(isterseniz ⚙ Bağımsız Mod Ayarları'ndan manuel de girebilirsiniz)*.
-- **Giriş Ekranından & Uygulama İçinden Otomatik Wake-on-LAN:**
-  - PC açıkken bağlandığınızda bilgisayarınızın gerçek **MAC adresi** telefona otomatik kaydedilir.
-  - PC kapalıyken hem **Giriş Ekranı** üzerindeki **`⚡ PC'yi Uyandır (Wake-on-LAN)`** butonundan hem de Bağımsız Mod içinden *"PC'yi uyandır"* diyerek bilgisayarı açabilirsiniz (tüm aktif yerel ağlara UDP Port 9 & 7 çoklu yayın).
-- **Telefondan PC'ye Resim, PDF ve Dosya Gönderme (`📤 PC'ye Dosya`):**
-  - Telefon galerisinden veya dosya yöneticisinden tekli ya da **çoklu** resim (`.jpg`, `.png`, `.webp`), `.pdf`, Word/Excel/PowerPoint, `.zip`, ses/video dosyalarını (32 MB'a kadar) tek dokunuşla PC'deki **`İndirilenler\VORION_Gelen`** klasörüne gönderin.
-  - Zero-Trust güvenlik gereği çalıştırılabilir zararlı uzantılar (`.exe`, `.bat`, `.ps1`, `.cmd`, `.vbs`) ve Path Traversal girişimleri sunucu tarafında otomatik engellenir.
-- **Tüm v2.2.0 Yenilikleri Dahil:** Astra AI Ders & Notlar Stüdyosu (zengin Markdown, tıklanabilir Quiz, çevrilebilir Ezber Kartları), yerleşik alarm sesli zamanlayıcı (`set_timer` + `TimerAlarm.wav`) ve ClearType / High-DPI `Segoe UI` arayüz tipografisi.
+### Öne Çıkan v2.3.1 Yenilikleri
+- **Android Kalıcı Release İmzalama (v1 + v2 + v3 + `apksigner` Doğrulaması):**
+  - Artık GitHub Actions her derlemede rastgele değişen `Android Debug` anahtarı yerine **kalıcı Vorion Robotics Release Keystore** (GitHub Secret veya önbellekli kalıcı CI keystore) ile `v1 + v2 + v3` imzalama yapar ve `apksigner verify` ile doğrular.
+  - **Önemli Tek Seferlik Not:** Telefonunuzda eski debug anahtarlı bir VORION sürümü yüklüyse yalnızca bu seferliğine eski uygulamayı kaldırıp `VORION-2.3.1-Android.apk` dosyasını kurun; bundan sonraki tüm güncellemeler silmeden doğrudan üzerine kurulabilecektir.
+- **Yenilenmiş Kalıcı Hafıza & Şifreli Gizli Kasa Arayüzü:**
+  - Her iki bölüm için kısa, anlaşılır **"Ne için kullanılır? / Nasıl kullanılır?"** rehber kutuları eklendi.
+  - Hızlı kategori çipleri (`Kimlik`, `Tercihler`, `Projeler`, `Notlar`), anlık arama/filtreleme, canlı kayıt sayaçları, parola Göster/Gizle düğmesi ve çözülen gizli kayıtlar için **Kopyala / Gizle** çubuğu eklendi.
+- **Tüm v2.3.0 Özellikleri Dahil:** PC kapalıyken bağımsız mobil AI sohbet + Android Türkçe ses tanıma & TTS, giriş ekranından Wake-on-LAN + otomatik MAC senkronizasyonu, telefondan PC'ye çoklu resim/PDF/belge gönderme (`İndirilenler\VORION_Gelen`), Astra AI Ders Stüdyosu ve yerleşik alarm sesli zamanlayıcı.
 
 ### İndirme ve Kurulum
-> **Detaylı Kurulum Rehberi (Firebase, Gmail OTP, Release Keystore, Ollama):** [docs/SETUP_GUIDE_v2.1.md](https://github.com/fgud2383/Vorion/blob/main/docs/SETUP_GUIDE_v2.1.md)
+> **Detaylı Kurulum Rehberi:** [docs/SETUP_GUIDE_v2.1.md](https://github.com/fgud2383/Vorion/blob/main/docs/SETUP_GUIDE_v2.1.md)
 
-1. **Windows:** `VORION-2.3.0-Windows-Setup.exe` *(SmartScreen uyarısı çıkarsa **Ek bilgi → Yine de çalıştır**)*
-2. **macOS:** `VORION-2.3.0-macOS.dmg` *(`VORION.app` → Applications; ilk açılışta **sağ tık → Aç**)*
-3. **Android:** `VORION-2.3.0-Android.apk` *(Play Protect uyumlu, Bağımsız Mod AI + Yerel Türkçe Ses/TTS + Wake-on-LAN + Çoklu Dosya Transferi)*
-4. **iOS (iPhone / iPad):** Safari'de `https://fgud2383.github.io/Vorion/` veya bilgisayar tüneli üzerinden açıp **Paylaş (⬆) → Ana Ekrana Ekle** ile tam ekran PWA olarak kurun.
+1. **Windows:** `VORION-2.3.1-Windows-Setup.exe` *(SmartScreen uyarısı çıkarsa **Ek bilgi → Yine de çalıştır**)*
+2. **macOS:** `VORION-2.3.1-macOS.dmg` *(`VORION.app` → Applications; ilk açılışta **sağ tık → Aç**)*
+3. **Android:** `VORION-2.3.1-Android.apk` *(Kalıcı v1+v2+v3 imzalı, Play Protect uyumlu)*
+4. **iOS (iPhone / iPad):** Safari'de `https://fgud2383.github.io/Vorion/` → **Paylaş (⬆) → Ana Ekrana Ekle**.
 5. **Doğrulama:** İndirdiğiniz dosyanın SHA-256 özetini `SHA256SUMS.txt` ile doğrulayabilirsiniz.

@@ -12,8 +12,8 @@ android {
         applicationId = "com.vorionrobotics.vorion"
         minSdk = 24
         targetSdk = 35
-        versionCode = 5
-        versionName = "2.3.0"
+        versionCode = 6
+        versionName = "2.3.1"
     }
 
     val ksPath = System.getenv("VORION_KEYSTORE_PATH") ?: ""
@@ -29,6 +29,9 @@ android {
                 storePassword = ksPassword
                 keyAlias = kAlias
                 keyPassword = if (kPassword.isNotEmpty()) kPassword else ksPassword
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
             }
         }
     }

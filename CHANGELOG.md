@@ -1,5 +1,15 @@
 # Değişiklik Günlüğü (Changelog)
 
+## [v2.3.1] — 2026-11-29
+### Android İmzalama & Paket Geçerliliği Düzeltmesi
+- Her derlemede rastgele değişen `Android Debug` anahtarı nedeniyle oluşan *"Paket geçersiz göründüğünden yüklenemedi"* hatası giderildi.
+- `android_app/app/build.gradle.kts` üzerinde **v1 + v2 + v3** imzalama etkinleştirildi; GitHub Actions iş akışına kalıcı önbellekli **Vorion Robotics Release Keystore** (veya `KEYSTORE_BASE64` Secret) + **`apksigner verify`** doğrulama adımı eklendi.
+
+### Yenilenmiş Hafıza & Şifreli Gizli Kasa Arayüzü
+- `ui.py` içindeki **Kalıcı Hafıza** ve **Şifreli Gizli Kasa** ekranı baştan tasarlandı: kısa *"Ne için kullanılır? / Nasıl kullanılır?"* rehber kutuları, tıklanabilir kategori çipleri, anlık arama, kayıt sayaçları, parola Göster/Gizle ve çözülen gizli değer için tek tık Kopyala/Gizle çubuğu eklendi.
+
+---
+
 ## [v2.3.0] — 2026-11-29
 ### PC Kapalıyken Bağımsız Mobil AI & Sesli Konuşma
 - Giriş ekranına **`🤖 PC Kapalı — Bağımsız Modda Aç`** ve **`⚡ PC'yi Uyandır (Wake-on-LAN)`** butonları eklendi; bilgisayar kapalıyken artık uygulamaya doğrudan girilebiliyor.

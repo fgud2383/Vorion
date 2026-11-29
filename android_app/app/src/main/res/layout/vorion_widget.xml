@@ -24,7 +24,7 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="V.O.R.I.O.N v2.0"
+            android:text="V.O.R.I.O.N"
             android:textColor="#F5A11C"
             android:textSize="14sp"
             android:textStyle="bold" />
