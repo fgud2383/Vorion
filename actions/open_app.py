@@ -7,6 +7,43 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
+
+MAC_APP_ALIASES = {
+    "safari":           "Safari",
+    "chrome":           "Google Chrome",
+    "google chrome":    "Google Chrome",
+    "firefox":          "Firefox",
+    "terminal":         "Terminal",
+    "finder":           "Finder",
+    "dosya gezgini":    "Finder",
+    "spotify":          "Spotify",
+    "vscode":           "Visual Studio Code",
+    "vs code":          "Visual Studio Code",
+    "code":             "Visual Studio Code",
+    "discord":          "Discord",
+    "slack":            "Slack",
+    "whatsapp":         "WhatsApp",
+    "telegram":         "Telegram",
+    "zoom":             "zoom.us",
+    "notes":            "Notes",
+    "notlar":           "Notes",
+    "not defteri":      "Notes",
+    "calculator":       "Calculator",
+    "hesap makinesi":   "Calculator",
+    "settings":         "System Settings",
+    "ayarlar":          "System Settings",
+    "photos":           "Photos",
+    "fotoğraflar":      "Photos",
+    "maps":             "Maps",
+    "haritalar":        "Maps",
+    "mail":             "Mail",
+    "calendar":         "Calendar",
+    "takvim":           "Calendar",
+    "music":            "Music",
+    "müzik":            "Music",
+    "notion":           "Notion",
+}
 
 
 APP_ALIASES = {
@@ -71,6 +108,16 @@ def open_app(app_name: str) -> str:
         return "Uygulama adı belirtilmedi."
 
     normalized = app_name.lower().strip()
+    if sys.platform == "darwin":
+        mac_target = MAC_APP_ALIASES.get(normalized, app_name)
+        try:
+            res = subprocess.run(["open", "-a", mac_target], capture_output=True, text=True, timeout=10)
+            if res.returncode == 0:
+                return f"{app_name} açıldı."
+        except Exception as e:
+            return f"'{app_name}' açılamadı: {e}"
+        return f"'{app_name}' Mac üzerinde bulunamadı."
+
     resolved = APP_ALIASES.get(normalized, app_name)
 
     # URI scheme (ms-settings: vb.)

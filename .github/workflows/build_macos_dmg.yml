@@ -1,0 +1,73 @@
+name: Build VORION macOS DMG
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - '**.py'
+      - 'mobile_ui/**'
+      - 'vorion_macos.spec'
+      - 'requirements.txt'
+      - '.github/workflows/build_macos_dmg.yml'
+  workflow_dispatch:
+
+jobs:
+  build-macos:
+    runs-on: macos-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install PortAudio & Python dependencies
+        run: |
+          brew install portaudio python-tk@3.12 || brew install portaudio
+          PORTAUDIO_PREFIX="$(brew --prefix portaudio)"
+          export CFLAGS="-I${PORTAUDIO_PREFIX}/include"
+          export LDFLAGS="-L${PORTAUDIO_PREFIX}/lib"
+          python3 -m pip install --upgrade pip
+          python3 -m pip install -r requirements.txt pyinstaller
+
+      - name: Generate macOS .icns icon
+        run: |
+          mkdir -p Icon/vorion.iconset
+          for sz in 16 32 64 128 256 512; do
+            sips -z $sz $sz Icon/vorion.png --out Icon/vorion.iconset/icon_${sz}x${sz}.png >/dev/null
+            sz2=$((sz * 2))
+            sips -z $sz2 $sz2 Icon/vorion.png --out Icon/vorion.iconset/icon_${sz}x${sz}@2x.png >/dev/null
+          done
+          iconutil -c icns Icon/vorion.iconset -o Icon/vorion.icns
+          rm -rf Icon/vorion.iconset
+
+      - name: Build VORION.app with PyInstaller
+        run: |
+          python3 -m PyInstaller --noconfirm --clean vorion_macos.spec
+
+      - name: Package VORION-1.0.0-macOS.dmg
+        run: |
+          mkdir -p dmg_stage
+          cp -R dist/VORION.app dmg_stage/
+          ln -s /Applications dmg_stage/Applications
+          hdiutil create -volname "V.O.R.I.O.N" -srcfolder dmg_stage -ov -format UDZO VORION-1.0.0-macOS.dmg
+          ls -lh VORION-1.0.0-macOS.dmg
+
+      - name: Upload VORION-1.0.0-macOS.dmg Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: VORION-1.0.0-macOS-DMG
+          path: VORION-1.0.0-macOS.dmg
+
+      - name: Publish macOS DMG to v1.0.0 Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload v1.0.0 VORION-1.0.0-macOS.dmg --clobber
+          if [ -f .github/release_notes.md ]; then
+            gh release edit v1.0.0 --title "V.O.R.I.O.N v1.0.0 - Windows, macOS & Android/iOS" --notes-file .github/release_notes.md
+          fi

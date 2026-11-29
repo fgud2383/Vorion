@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import ctypes
 import subprocess
+import sys
 import urllib.parse
 import webbrowser
 
@@ -31,14 +32,52 @@ _MEDIA_VK = {
 }
 
 
+def _control_media_macos(key: str) -> None:
+    if key in ("volume_up", "volume_down", "mute"):
+        if key == "mute":
+            script = "set volume output muted not (output muted of (get volume settings))"
+        elif key == "volume_up":
+            script = "set volume output volume ((output volume of (get volume settings)) + 10)"
+        else:
+            script = "set volume output volume ((output volume of (get volume settings)) - 10)"
+        subprocess.run(["osascript", "-e", script], check=False, timeout=5)
+        return
+    cmd_map = {
+        "play_pause": "playpause",
+        "pause": "pause",
+        "durdur": "pause",
+        "play": "play",
+        "resume": "play",
+        "baslat": "play",
+        "next": "next track",
+        "sonraki": "next track",
+        "prev": "previous track",
+        "previous": "previous track",
+        "onceki": "previous track",
+        "stop": "pause",
+    }
+    as_cmd = cmd_map.get(key, "playpause")
+    script = (
+        f'if application "Spotify" is running then\n'
+        f'  tell application "Spotify" to {as_cmd}\n'
+        f'else if application "Music" is running then\n'
+        f'  tell application "Music" to {as_cmd}\n'
+        f'end if'
+    )
+    subprocess.run(["osascript", "-e", script], check=False, timeout=5)
+
+
 def control_media(action: str = "play_pause") -> str:
     """Spotify / YouTube / sistem medyasında oynat-duraklat, sonraki, önceki, ses kontrolü."""
     key = (action or "play_pause").strip().lower().replace(" ", "_")
-    vk = _MEDIA_VK.get(key, 0xB3)
     try:
-        user32 = ctypes.windll.user32
-        user32.keybd_event(vk, 0, 0, 0)
-        user32.keybd_event(vk, 0, 2, 0)  # KEYEVENTF_KEYUP
+        if sys.platform == "darwin":
+            _control_media_macos(key)
+        else:
+            vk = _MEDIA_VK.get(key, 0xB3)
+            user32 = ctypes.windll.user32
+            user32.keybd_event(vk, 0, 0, 0)
+            user32.keybd_event(vk, 0, 2, 0)  # KEYEVENTF_KEYUP
     except Exception as exc:
         return f"Medya kontrolü başarısız: {exc}"
     labels = {
@@ -100,7 +139,10 @@ def _play_spotify(query: str, autoplay: bool = True) -> str:
     encoded_query = urllib.parse.quote(query.strip())
     search_url = f"spotify:search:{encoded_query}"
     try:
-        subprocess.run(["start", "", search_url], shell=True, timeout=10)
+        if sys.platform == "darwin":
+            subprocess.Popen(["open", search_url])
+        else:
+            subprocess.run(["start", "", search_url], shell=True, timeout=10)
     except Exception as exc:
         return f"Spotify açılamadı: {exc}"
     return f"Spotify'da '{query}' araması açıldı."

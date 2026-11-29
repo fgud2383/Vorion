@@ -8,6 +8,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import time
 import unicodedata
 import urllib.parse
@@ -231,11 +232,16 @@ def _open_whatsapp_desktop_via_scheme(phone_number: str, message: str, include_t
     else:
         url = f"whatsapp://send?phone={phone_number}"
     try:
-        # os.startfile protokol şemasını cmd penceresi açmadan güvenilir başlatır
-        os.startfile(url)  # type: ignore[attr-defined]
+        if os.name == "nt":
+            os.startfile(url)  # type: ignore[attr-defined]
+        else:
+            subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", url])
     except Exception:
         try:
-            subprocess.run(["cmd", "/c", "start", "", url], timeout=10)
+            if os.name == "nt":
+                subprocess.run(["cmd", "/c", "start", "", url], timeout=10)
+            else:
+                webbrowser.open(url)
         except Exception as exc:
             return False, f"WhatsApp Desktop açılamadı: {exc}"
     return True, "WhatsApp Desktop sohbeti açıldı."

@@ -18,12 +18,15 @@ import hmac
 import io
 import json
 import os
+import platform
 import re
 import secrets
 import shutil
 import socket
 import ssl
 import subprocess
+import sys
+import tarfile
 import threading
 import time
 import urllib.request
@@ -57,6 +60,14 @@ def _get_lan_ip() -> str:
 
 def _get_active_window_title() -> str:
     try:
+        if sys.platform == "darwin":
+            res = subprocess.run(
+                ["osascript", "-e", 'tell application "System Events" to get name of first application process whose frontmost is true'],
+                capture_output=True, text=True, timeout=2,
+            )
+            return res.stdout.strip()
+        if not sys.platform.startswith("win"):
+            return ""
         hwnd = ctypes.windll.user32.GetForegroundWindow()
         length = ctypes.windll.user32.GetWindowTextLengthW(hwnd)
         if length <= 0:
@@ -66,6 +77,19 @@ def _get_active_window_title() -> str:
         return buf.value.strip()
     except Exception:
         return ""
+
+
+def _lock_workstation() -> tuple[bool, str]:
+    try:
+        if sys.platform.startswith("win"):
+            ctypes.windll.user32.LockWorkStation()
+            return True, "Bilgisayar kilitlendi."
+        if sys.platform == "darwin":
+            subprocess.Popen(["pmset", "displaysleepnow"])
+            return True, "Mac ekranı kilitlendi."
+        return False, "Bu platformda kilitleme desteklenmiyor."
+    except Exception as exc:
+        return False, f"Kilitlenemedi: {exc}"
 
 
 def _capture_jpeg_bytes(max_w: int = 1280, quality: int = 72) -> bytes | None:
@@ -111,7 +135,12 @@ def _open_known_folder(folder_key: str) -> tuple[bool, str]:
             if alt.exists():
                 target = alt
     try:
-        os.startfile(str(target))
+        if sys.platform.startswith("win"):
+            os.startfile(str(target))
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", str(target)])
+        else:
+            subprocess.Popen(["xdg-open", str(target)])
         return True, ok_msg
     except Exception as exc:
         return False, f"Klasör açılamadı: {exc}"
@@ -173,7 +202,7 @@ def _execute_remote_input(payload: dict) -> tuple[bool, str]:
                     pass
                 pyperclip.copy(txt)
                 time.sleep(0.04)
-                pyautogui.hotkey("ctrl", "v")
+                pyautogui.hotkey("command" if sys.platform == "darwin" else "ctrl", "v")
                 time.sleep(0.04)
                 if payload.get("enter"):
                     pyautogui.press("enter")
@@ -441,11 +470,7 @@ class VorionRemoteServer:
             self.push_log(f"VORION: {msg}")
             return msg
         if any(k in low for k in ("bilgisayarı kilitle", "ekranı kilitle", "pc kilitle", "kilitle")):
-            try:
-                ctypes.windll.user32.LockWorkStation()
-                msg = "Bilgisayar kilitlendi."
-            except Exception as exc:
-                msg = f"Kilitlenemedi: {exc}"
+            _, msg = _lock_workstation()
             self.push_log(f"VORION: {msg}")
             return msg
 
@@ -466,11 +491,8 @@ class VorionRemoteServer:
             _, msg = _open_known_folder("documents")
             return msg
         if action == "lock_pc":
-            try:
-                ctypes.windll.user32.LockWorkStation()
-                return "Bilgisayar ekranı kilitlendi."
-            except Exception as exc:
-                return f"Kilitlenemedi: {exc}"
+            _, msg = _lock_workstation()
+            return msg
         if action == "analyze_screen":
             if self.on_command:
                 threading.Thread(
@@ -702,7 +724,7 @@ class VorionRemoteServer:
                         logs = [x for x in server_ref._logs if x["id"] > since]
                         audio_id = server_ref._audio_seq
                     batt = psutil.sensors_battery()
-                    disk_root = os.environ.get("SystemDrive", "C:") + "\\"
+                    disk_root = (os.environ.get("SystemDrive", "C:") + "\\") if sys.platform.startswith("win") else "/"
                     st = server_ref.get_ui_state() if server_ref.get_ui_state else "AKTİF"
                     self._send_json(200, {
                         "state": st,
@@ -883,13 +905,34 @@ class VorionRemoteServer:
         found = shutil.which("cloudflared")
         if found:
             return Path(found)
-        local_bin = data_path("bin", "cloudflared.exe")
+        is_mac = (sys.platform == "darwin")
+        bin_name = "cloudflared" if is_mac else "cloudflared.exe"
+        local_bin = data_path("bin", bin_name)
         if local_bin.exists() and local_bin.stat().st_size > 1_000_000:
             return local_bin
         self._tunnel_status = "Cloudflare tüneli indiriliyor (~35 MB)..."
         self._notify_status()
         try:
             local_bin.parent.mkdir(parents=True, exist_ok=True)
+            if is_mac:
+                arch = "arm64" if platform.machine().lower() in ("arm64", "aarch64") else "amd64"
+                url = f"https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-darwin-{arch}.tgz"
+                tgz_path = local_bin.with_suffix(".tgz")
+                req = urllib.request.Request(url, headers={"User-Agent": "VORION-Remote/1.0"})
+                with urllib.request.urlopen(req, timeout=60) as resp, open(tgz_path, "wb") as out:
+                    shutil.copyfileobj(resp, out)
+                with tarfile.open(tgz_path, "r:gz") as tf:
+                    member = next((m for m in tf.getmembers() if m.name.endswith("cloudflared")), None)
+                    if not member:
+                        raise RuntimeError("cloudflared arşivi geçersiz")
+                    fsrc = tf.extractfile(member)
+                    if fsrc is None:
+                        raise RuntimeError("cloudflared çıkarılamadı")
+                    with open(local_bin, "wb") as dst:
+                        shutil.copyfileobj(fsrc, dst)
+                os.chmod(local_bin, 0o755)
+                tgz_path.unlink(missing_ok=True)
+                return local_bin
             tmp = local_bin.with_suffix(".tmp")
             req = urllib.request.Request(_CLOUDFLARED_URL, headers={"User-Agent": "VORION-Remote/1.0"})
             with urllib.request.urlopen(req, timeout=60) as resp, open(tmp, "wb") as out:

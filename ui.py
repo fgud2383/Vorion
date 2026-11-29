@@ -185,6 +185,14 @@ _CREATE_NO_WINDOW = getattr(_sp, "CREATE_NO_WINDOW", 0)
 
 def _play_audio_file(path: Path, volume: float):
     vol = max(0.0, min(1.0, float(volume)))
+    if sys.platform == "darwin":
+        return _sp.Popen(
+            ["afplay", "-v", f"{vol:.2f}", str(path)],
+            stdout=_sp.DEVNULL,
+            stderr=_sp.DEVNULL,
+        )
+    if not sys.platform.startswith("win"):
+        return _sp.Popen(["true"], stdout=_sp.DEVNULL, stderr=_sp.DEVNULL)
     uri = str(path).replace("\\", "/")
     script = (
         "Add-Type -AssemblyName presentationCore;"
@@ -2207,7 +2215,12 @@ class VorionUI:
 
     def _open_data_folder(self):
         try:
-            os.startfile(str(data_path()))
+            if sys.platform.startswith("win"):
+                os.startfile(str(data_path()))
+            elif sys.platform == "darwin":
+                _sp.Popen(["open", str(data_path())])
+            else:
+                _sp.Popen(["xdg-open", str(data_path())])
         except Exception as exc:
             self.write_log(f"SYS: Klasör açılamadı — {exc}")
 

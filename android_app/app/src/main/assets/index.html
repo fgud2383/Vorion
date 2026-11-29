@@ -46,10 +46,31 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 8px 12px;
+      padding: calc(8px + env(safe-area-inset-top)) 12px 8px;
       border-bottom: 1px solid var(--border);
       background: var(--bg);
       flex-shrink: 0;
+    }
+    .ios-install-banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 12px;
+      background: #141923;
+      border-bottom: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--text);
+    }
+    .ios-install-banner.show { display: flex; }
+    .ios-install-banner b { color: var(--amber); }
+    .ios-install-close {
+      background: none;
+      border: none;
+      color: var(--muted);
+      font-size: 16px;
+      padding: 2px 6px;
+      cursor: pointer;
     }
     .brand {
       font-weight: 800;
@@ -674,10 +695,37 @@
     }
 
     function doLogout() {
+      const oldTok = token;
       token = '';
       localStorage.removeItem('vorion_token');
+      if (oldTok && serverBase) {
+        fetch(apiUrl('/api/logout'), {
+          method: 'POST',
+          headers: { 'Authorization': 'Bearer ' + oldTok, 'Content-Type': 'application/json' },
+          body: '{}',
+        }).catch(() => {});
+      }
       showLogin('Oturum kapatıldı.');
     }
+
+    (function initIosInstallBanner() {
+      const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent || '');
+      const isStandalone = window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
+      if (isIos && !isStandalone && !localStorage.getItem('vorion_ios_banner_dismissed')) {
+        window.addEventListener('DOMContentLoaded', () => {
+          const header = document.querySelector('header');
+          if (!header) return;
+          const bar = document.createElement('div');
+          bar.className = 'ios-install-banner show';
+          bar.innerHTML = '<span>📱 iPhone uygulama modu: <b>Paylaş (⬆) → Ana Ekrana Ekle</b></span><button class="ios-install-close" aria-label="Kapat">✕</button>';
+          bar.querySelector('.ios-install-close').onclick = () => {
+            bar.classList.remove('show');
+            localStorage.setItem('vorion_ios_banner_dismissed', '1');
+          };
+          header.insertAdjacentElement('afterend', bar);
+        });
+      }
+    })();
 
     async function apiFetch(url, opts = {}) {
       const headers = Object.assign({ 'Content-Type': 'application/json' }, opts.headers || {});
@@ -1008,9 +1056,41 @@
     }
 
     function tryHandleAndroidLocalCommand(clean) {
-      if (typeof window.VorionAndroid === 'undefined') return false;
       const low = clean.toLocaleLowerCase('tr-TR');
       if (low.includes('bilgisayarda') || low.includes('pc\'de') || low.includes('pcde')) return false;
+
+      // iOS / Tarayıcı derin bağlantı desteği (Android köprüsü yoksa)
+      if (typeof window.VorionAndroid === 'undefined') {
+        const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent || '');
+        if (!isIos) return false;
+        if (low === 'spotify aç' || low === 'spotifyi aç' || low === 'spotify ac') {
+          window.location.href = 'spotify:';
+          appendMsg('Siz: ' + clean);
+          appendMsg('VORION: iPhone\'da Spotify açılıyor...');
+          return true;
+        }
+        if (low === 'youtube aç' || low === 'youtube ac') {
+          window.location.href = 'youtube://';
+          appendMsg('Siz: ' + clean);
+          appendMsg('VORION: iPhone\'da YouTube açılıyor...');
+          return true;
+        }
+        if (low === 'whatsapp aç' || low === 'whatsapp ac') {
+          window.location.href = 'whatsapp://';
+          appendMsg('Siz: ' + clean);
+          appendMsg('VORION: iPhone\'da WhatsApp açılıyor...');
+          return true;
+        }
+        const telMatch = clean.match(/(\+?\d[\d\s\-]{8,16}\d)\s*(ara|çaldır|caldir)/i);
+        if (telMatch) {
+          const digits = telMatch[1].replace(/[^\d+]/g, '');
+          window.location.href = 'tel:' + digits;
+          appendMsg('Siz: ' + clean);
+          appendMsg('VORION: iPhone araması başlatılıyor (' + digits + ')...');
+          return true;
+        }
+        return false;
+      }
 
       // 0. Spotify / Şarkı durdur, başlat, sonraki, önceki
       if (low.includes('şarkı') || low.includes('müzik') || low.includes('spotify')) {

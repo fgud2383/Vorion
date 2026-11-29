@@ -5,6 +5,8 @@ import base64
 import ctypes
 import json
 import os
+import subprocess
+import sys
 from ctypes import wintypes
 
 from paths import data_path
@@ -19,6 +21,46 @@ _SENSITIVE_KEYS = frozenset({
     "remote_sync_topic",
 })
 _DPAPI_PREFIX = "dpapi:v1:"
+_KEYCHAIN_PREFIX = "keychain:v1:"
+_KEYCHAIN_SERVICE = "com.vorionrobotics.vorion"
+
+
+def _keychain_protect(key: str, plaintext: str) -> str:
+    """macOS Keychain (Apple Anahtar Zinciri) ile şifreli saklama."""
+    if not plaintext or sys.platform != "darwin":
+        return plaintext
+    if plaintext.startswith(_KEYCHAIN_PREFIX):
+        return plaintext
+    try:
+        subprocess.run(
+            [
+                "security", "add-generic-password",
+                "-U", "-a", key, "-s", _KEYCHAIN_SERVICE, "-w", plaintext,
+            ],
+            check=True, capture_output=True, timeout=5,
+        )
+        return _KEYCHAIN_PREFIX + key
+    except Exception:
+        return plaintext
+
+
+def _keychain_unprotect(value: str) -> str:
+    if not value or not isinstance(value, str) or not value.startswith(_KEYCHAIN_PREFIX):
+        return value
+    if sys.platform != "darwin":
+        return ""
+    key = value[len(_KEYCHAIN_PREFIX):]
+    try:
+        res = subprocess.run(
+            [
+                "security", "find-generic-password",
+                "-a", key, "-s", _KEYCHAIN_SERVICE, "-w",
+            ],
+            check=True, capture_output=True, text=True, timeout=5,
+        )
+        return res.stdout.strip()
+    except Exception:
+        return ""
 
 
 class _DATA_BLOB(ctypes.Structure):
@@ -112,6 +154,8 @@ def load_app_config() -> dict:
                 if k in _SENSITIVE_KEYS and isinstance(v, str) and v.strip():
                     if v.startswith(_DPAPI_PREFIX):
                         config[k] = _dpapi_unprotect(v)
+                    elif v.startswith(_KEYCHAIN_PREFIX):
+                        config[k] = _keychain_unprotect(v)
                     else:
                         config[k] = v
                         needs_migration = True
@@ -119,7 +163,7 @@ def load_app_config() -> dict:
                     config[k] = v
     except Exception:
         pass
-    if needs_migration and os.name == "nt":
+    if needs_migration and (os.name == "nt" or sys.platform == "darwin"):
         try:
             save_app_config({})
         except Exception:
@@ -137,7 +181,10 @@ def save_app_config(updates: dict) -> dict:
     for k in _SENSITIVE_KEYS:
         val = to_write.get(k)
         if isinstance(val, str) and val.strip():
-            to_write[k] = _dpapi_protect(val)
+            if os.name == "nt":
+                to_write[k] = _dpapi_protect(val)
+            elif sys.platform == "darwin":
+                to_write[k] = _keychain_protect(k, val)
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     tmp_path = CONFIG_PATH.with_suffix(".tmp")
     tmp_path.write_text(

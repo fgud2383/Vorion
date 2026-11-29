@@ -4,18 +4,19 @@
 
 # V.O.R.I.O.N
 
-**Windows + Android Gerçek Zamanlı Sesli, Görsel ve Uzaktan Kontrollü Yapay Zeka Asistanı**
+**Windows • macOS • Android • iOS Gerçek Zamanlı Sesli, Görsel ve Uzaktan Kontrollü Yapay Zeka Asistanı**
 
-[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Android-F59E0B?style=for-the-badge)](https://github.com/fgud2383/Vorion/releases/tag/v1.0.0)
+[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Android%20%7C%20iOS-F59E0B?style=for-the-badge)](https://github.com/fgud2383/Vorion/releases/tag/v1.0.0)
 [![AI](https://img.shields.io/badge/Powered%20by-Google%20Gemini%20Live%20API-1E293B?style=for-the-badge&logo=google&logoColor=F59E0B)](https://aistudio.google.com/apikey)
-[![Security](https://img.shields.io/badge/Security-DPAPI%20%2B%20AES--Fernet%20%2B%20PBKDF2-10B981?style=for-the-badge)](#-güvenlik-ve-gizlilik)
+[![Security](https://img.shields.io/badge/Security-DPAPI%20%7C%20Keychain%20%7C%20AES--Fernet-10B981?style=for-the-badge)](#-güvenlik-ve-gizlilik)
 [![Release](https://img.shields.io/badge/Sürüm-v1.0.0-F59E0B?style=for-the-badge)](https://github.com/fgud2383/Vorion/releases/tag/v1.0.0)
 
 <br />
 
-[**Windows Setup İndir (.exe)**](https://github.com/fgud2383/Vorion/releases/download/v1.0.0/VORION-1.0.0-Windows-Setup.exe) &nbsp;•&nbsp;
-[**Android Uygulaması İndir (.apk)**](https://github.com/fgud2383/Vorion/releases/download/v1.0.0/VORION-1.0.0-Android.apk) &nbsp;•&nbsp;
-[**Tüm Sürümler**](https://github.com/fgud2383/Vorion/releases)
+[**Windows Setup (.exe)**](https://github.com/fgud2383/Vorion/releases/download/v1.0.0/VORION-1.0.0-Windows-Setup.exe) &nbsp;•&nbsp;
+[**macOS Kurulum (.dmg)**](https://github.com/fgud2383/Vorion/releases/download/v1.0.0/VORION-1.0.0-macOS.dmg) &nbsp;•&nbsp;
+[**Android (.apk)**](https://github.com/fgud2383/Vorion/releases/download/v1.0.0/VORION-1.0.0-Android.apk) &nbsp;•&nbsp;
+[**iOS (iPhone / iPad)**](#-ios-iphone--ipad)
 
 </div>
 
@@ -95,10 +96,20 @@ V.O.R.I.O.N, kullanıcı verilerini korumak ve dış tehditlere karşı dayanık
 2. [Google AI Studio](https://aistudio.google.com/apikey) üzerinden ücretsiz bir **Gemini API Anahtarı** alın.
 3. İlk açılış ekranında API anahtarınızı ve hava durumu şehrinizi kaydedip başlayın.
 
+### macOS (Apple Silicon & Intel)
+1. [**VORION-1.0.0-macOS.dmg**](https://github.com/fgud2383/Vorion/releases/download/v1.0.0/VORION-1.0.0-macOS.dmg) dosyasını indirin ve `VORION.app` uygulamasını **Applications** klasörüne sürükleyin.
+2. İlk açılışta Apple geliştirici imzası uyarısı çıkarsa `VORION.app` üzerine **sağ tıklayıp → Aç (Open)** deyin.
+3. API anahtarınız macOS'ta **Apple Keychain (Anahtar Zinciri)** içinde şifreli saklanır.
+
 ### Android
 1. [**VORION-1.0.0-Android.apk**](https://github.com/fgud2383/Vorion/releases/download/v1.0.0/VORION-1.0.0-Android.apk) dosyasını telefonunuza indirip kurun.
 2. Bilgisayardaki V.O.R.I.O.N uygulamasında **Mobil Erişim** sekmesinden kullanıcı adı + şifre oluşturup **Uzaktan Erişimi Başlat** butonuna basın.
 3. Android uygulamasını açıp aynı kullanıcı adı ve şifreyle giriş yapın.
+
+### iOS (iPhone / iPad)
+1. Bilgisayarda **Mobil Erişim**'i başlattıktan sonra iPhone'da Safari üzerinden V.O.R.I.O.N mobil arayüzünü açın *(App Store veya geliştirici hesabı gerekmez)*.
+2. Safari alt menüsünden **Paylaş (⬆) → Ana Ekrana Ekle** seçeneğine dokunun.
+3. Ana ekrandaki **V.O.R.I.O.N** simgesinden tam ekran uygulama gibi açıp kullanıcı adı + şifrenizle 4G/5G üzerinden bağlanın *(Dynamic Island/çentik uyumlu, canlı PC kontrolü, dosya yükleme, ders/özet ve `tel:` / Spotify / YouTube / WhatsApp derin bağlantıları desteklenir)*.
 
 ---
 

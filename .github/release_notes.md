@@ -17,4 +17,6 @@
 
 ### İndirme ve Kurulum
 1. **Windows:** `VORION-1.0.0-Windows-Setup.exe` dosyasını indirip kurun (Python gerekmez).
-2. **Android:** `VORION-1.0.0-Android.apk` dosyasını telefona kurup bilgisayardaki **Mobil Erişim** sekmesinde belirlediğiniz kullanıcı adı ve şifreyle giriş yapın.
+2. **macOS:** `VORION-1.0.0-macOS.dmg` dosyasını indirip `VORION.app`'ı Applications klasörüne sürükleyin (ilk açılışta sağ tık → Aç). API anahtarı Apple Keychain ile şifrelenir.
+3. **Android:** `VORION-1.0.0-Android.apk` dosyasını telefona kurup bilgisayardaki **Mobil Erişim** sekmesinde belirlediğiniz kullanıcı adı ve şifreyle giriş yapın.
+4. **iOS (iPhone / iPad):** Safari üzerinden V.O.R.I.O.N mobil arayüzünü açıp **Paylaş → Ana Ekrana Ekle** ile tam ekran uygulama olarak kurun.

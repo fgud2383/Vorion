@@ -49,6 +49,10 @@ def app_data_dir() -> Path:
             base = os.environ.get("LOCALAPPDATA") or os.environ.get("APPDATA") or str(Path.home())
             d = Path(base) / "VORION"
             legacy = Path(base) / "JARVIS"
+        elif sys.platform == "darwin":
+            base = Path.home() / "Library" / "Application Support"
+            d = base / "VORION"
+            legacy = base / "JARVIS"
         else:
             d = Path.home() / ".vorion"
             legacy = Path.home() / ".jarvis"

@@ -647,19 +647,27 @@ class VorionLive:
 
 
 def _acquire_single_instance_mutex():
-    """Aynı anda birden fazla VORION penceresi/örneği açılmasını engeller."""
-    if os.name != "nt":
-        return None
+    """Aynı anda birden fazla VORION penceresi/örneği açılmasını engeller (Windows + macOS)."""
+    if os.name == "nt":
+        try:
+            import ctypes
+            kernel32 = ctypes.windll.kernel32
+            handle = kernel32.CreateMutexW(None, False, "Local\\VORION_ROBOTICS_SINGLE_INSTANCE")
+            ERROR_ALREADY_EXISTS = 183
+            if kernel32.GetLastError() == ERROR_ALREADY_EXISTS:
+                if handle:
+                    kernel32.CloseHandle(handle)
+                return False
+            return handle
+        except Exception:
+            return None
     try:
-        import ctypes
-        kernel32 = ctypes.windll.kernel32
-        handle = kernel32.CreateMutexW(None, False, "Local\\VORION_ROBOTICS_SINGLE_INSTANCE")
-        ERROR_ALREADY_EXISTS = 183
-        if kernel32.GetLastError() == ERROR_ALREADY_EXISTS:
-            if handle:
-                kernel32.CloseHandle(handle)
-            return False
-        return handle
+        import fcntl
+        lock_file = open("/tmp/vorion_robotics_single_instance.lock", "w")
+        fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return lock_file
+    except OSError:
+        return False
     except Exception:
         return None
 
