@@ -1,0 +1,11 @@
+{
+  "name": "Retro Terminal",
+  "bg": "#030A04",
+  "panel": "#061408",
+  "card": "#091D0C",
+  "border": "#14421C",
+  "primary": "#22C55E",
+  "accent": "#4ADE80",
+  "text": "#DCFCE7",
+  "subtext": "#4D7C5A"
+}

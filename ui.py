@@ -541,6 +541,8 @@ class VorionUI:
         self.root.bind("<Escape>",    lambda e: self._esc_action())
         self.root.bind("<F5>",        lambda e: self._toggle_pause())
         self.root.bind("<F6>",        lambda e: self._toggle_webcam_ui())
+        self.root.bind("<F7>",        lambda e: self._quick_screen_vision())
+        self.root.bind("<Control-Shift-V>", lambda e: self._quick_screen_vision())
         self.root.bind("<F11>",       lambda e: self._toggle_fullscreen())
         self.root.bind("<Control-f>", lambda e: self._toggle_fullscreen())
 
@@ -2554,6 +2556,14 @@ class VorionUI:
             pass
 
     # ── Webcam ───────────────────────────────────────────────────────────────
+    def _quick_screen_vision(self):
+        if self.on_text_command:
+            threading.Thread(
+                target=self.on_text_command,
+                args=("Ekrana bak: aktif penceredeki hataları, kodları veya içeriği kısaca analiz et.",),
+                daemon=True,
+            ).start()
+
     def set_webcam_active(self, active: bool):
         self._webcam_active = bool(active)
         def _apply():

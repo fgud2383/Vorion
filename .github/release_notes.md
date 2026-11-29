@@ -1,22 +1,18 @@
-## V.O.R.I.O.N v1.0.0 — Windows + Android Sürümü
+## V.O.R.I.O.N v2.0.0 — Hibrit Zero-Trust Ekosistem (Windows, macOS, Android & iOS)
 
-**Vorion Robotics** tarafından geliştirilen, Gemini Live API tabanlı gerçek zamanlı sesli yapay zeka asistanı, etkileşimli masaüstü maskotu (**Vori**), ders/not çalışma platformu ve linksiz 4G/5G Android uzaktan kontrol ekosistemi.
+**Vorion Robotics** tarafından geliştirilen V.O.R.I.O.N v2.0.0; **PC kapalıyken bile bağımsız çalışabilen Android uygulaması**, **Zero-Trust HMAC-SHA256 bulut komut güvenliği**, **Yerel Mini RAG**, **akıllı dosya düzenleyici**, **dinamik Vori maskotu** ve **Arduino/ESP32 donanım köprüsü** ile tam bir kişisel yapay zeka ekosistemine dönüştü.
 
-### Öne Çıkan Özellikler
-- **6 Sekmeli Obsidian & Amber Arayüz:** Ana Ekran, Ders & Notlar, Hafıza & Kasa, Araçlar, Mobil Erişim ve Ayarlar.
-- **Linksiz Mobil Uzaktan Erişim (Android APK):** Link girmeden kullanıcı adı + şifre ile 4G/5G üzerinden canlı PC kontrolü, dosya yükleme, rehber senkronizasyonu ve akıllı WhatsApp mesajı hazırlama.
-- **Ders & Not Defteri Asistanı:** PDF, fotoğraf, Word (.docx) ve metin yükleme; istendiğinde Özet Çıkar, Ders Anlat ve Quiz Üret.
-- **Spotify & Medya Kontrolü:** Bilgisayarda ve telefonda şarkı başlatma, duraklatma, parça değiştirme.
-
-### Güvenlik Güncellemesi
-- API anahtarları diskte **Windows DPAPI** ile şifreli saklanır (yalnızca senin Windows hesabın çözebilir).
-- Mobil girişte **kaba kuvvet koruması**: 5 hatalı denemede IP adresi 5 dakika engellenir.
-- **PBKDF2-SHA256 (210.000 iterasyon)** parola özeti, 256-bit oturum anahtarı ve 24 saatlik oturum süresi.
-- Güvenlik HTTP başlıkları ve tehlikeli komut engelleme listesi genişletildi.
-- **Düzeltme:** Kapattıktan sonra kendi kendine açılıp kapanma sorunu giderildi (tekil örnek kilidi + temiz kapanış).
+### Öne Çıkan v2.0 Yenilikleri
+- **Zero-Trust Güvenlik Mimarisi:** Strict Allowlist Command Dispatcher (ham shell RCE yok), kanonik JSON HMAC-SHA256 imzalama, UUID v4 tek kullanımlık nonce replay koruması, 30 sn canlı pencere, 15/dk hız sınırı, `security_audit.log`, Windows DPAPI / macOS Keychain / AndroidKeyStore AES-256-GCM ve `cleartextTrafficPermitted="false"` + CSP sertleştirilmiş Android WebView.
+- **Hibrit Bulut Köprüsü & Wake-on-LAN:** PC kapalıyken bağımsız Android AI + `pending_on_boot` imzalı görev kuyruğu, PC açılışında otomatik senkronizasyon + LAN Magic Packet PC uyandırma.
+- **Gmail 6 Haneli Kodla "Şifremi Unuttum" & Pano Paylaşımı:** Masaüstü ve mobilde Gmail OTP ile şifre sıfırlama, mevcut şifre değiştirme, tek dokunuşla telefon ↔ PC pano paylaşımı ve PC Uyut/Kilitle.
+- **Görsel Zeka (`F7`) & Yerel Belge Asistanı (Mini RAG):** Path-Traversal korumalı izinli klasörlerde PDF/TXT/MD/datasheet indeksleme ve kaynak dosya + sayfa/bölüm gösterimli yanıtlar.
+- **Dinamik Maskot, Ses Kişilikleri & Temalar:** Fare imleci takip eden Vori gözleri, 50 dk mola hatırlatması, Oyun/Odak modu farkındalığı, Edge-TTS/Piper profilleri (*Ciddi/Teknik*, *Esprili*, *Kısa*) ve JSON temalar.
+- **Akıllı Dosya Düzenleyici, Hassas Filtreli Pano Geçmişi & Android Widget/Tile:** İndirilenleri otomatik kategorize etme, API anahtarı/parola filtreli son 20 pano geçmişi, Android Ana Ekran Widget'ı, Quick Settings Tile ve OTP filtreli Bildirim Köprüsü.
+- **Atölye & Otomasyon:** Arduino/ESP32 USB Seri Port & Wi-Fi köprüsü, Özel Makrolar, Çevrimdışı Komut Motoru, Eklenti Mimarisi (`plugins/`), Görev Takipçisi ve GitHub Auto-Updater.
 
 ### İndirme ve Kurulum
-1. **Windows:** `VORION-1.0.0-Windows-Setup.exe` dosyasını indirip kurun (Python gerekmez).
-2. **macOS:** `VORION-1.0.0-macOS.dmg` dosyasını indirip `VORION.app`'ı Applications klasörüne sürükleyin (ilk açılışta sağ tık → Aç). API anahtarı Apple Keychain ile şifrelenir.
-3. **Android:** `VORION-1.0.0-Android.apk` dosyasını telefona kurup bilgisayardaki **Mobil Erişim** sekmesinde belirlediğiniz kullanıcı adı ve şifreyle giriş yapın.
-4. **iOS (iPhone / iPad):** Safari üzerinden V.O.R.I.O.N mobil arayüzünü açıp **Paylaş → Ana Ekrana Ekle** ile tam ekran uygulama olarak kurun.
+1. **Windows:** `VORION-2.0.0-Windows-Setup.exe` (Python gerekmez)
+2. **macOS:** `VORION-2.0.0-macOS.dmg` (`VORION.app` -> Applications; ilk açılışta sağ tık -> Aç)
+3. **Android:** `VORION-2.0.0-Android.apk`
+4. **iOS:** Safari üzerinden açıp **Paylaş -> Ana Ekrana Ekle**

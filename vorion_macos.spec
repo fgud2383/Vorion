@@ -5,7 +5,7 @@ block_cipher = None
 ROOT = Path(SPECPATH)
 
 datas = []
-for folder in ("Icon", "SFX", "Fonts", "core", "mobile_ui"):
+for folder in ("Icon", "SFX", "Fonts", "core", "mobile_ui", "themes"):
     p = ROOT / folder
     if p.exists():
         datas.append((str(p), folder))
@@ -102,8 +102,8 @@ app = BUNDLE(
     info_plist={
         "CFBundleName": "VORION",
         "CFBundleDisplayName": "V.O.R.I.O.N",
-        "CFBundleShortVersionString": "1.0.0",
-        "CFBundleVersion": "1.0.0",
+        "CFBundleShortVersionString": "2.0.0",
+        "CFBundleVersion": "2.0.0",
         "LSMinimumSystemVersion": "12.0",
         "NSHighResolutionCapable": True,
         "NSMicrophoneUsageDescription": "V.O.R.I.O.N sesli sohbet için mikrofon erişimi gerektirir.",

@@ -100,6 +100,10 @@ class MascotOverlay:
         self._fy = 0.0
         self._ox = width / 2
         self._oy = 62
+        self._session_start = time.monotonic()
+        self._last_break_remind = self._session_start
+        self._pointer_dx = 0.0
+        self._pointer_dy = 0.0
 
         self.win = tk.Toplevel(root)
         self.win.overrideredirect(True)
@@ -364,7 +368,23 @@ class MascotOverlay:
         elif self.state == "ERROR":
             px, py = 0.0, 1.0
         else:
-            px, py = math.sin(self.phase * 0.5) * 1.5, 0.0
+            # Fare imlecini yumuşak şekilde gözlerle takip et
+            try:
+                mx, my = self.win.winfo_pointerxy()
+                cx = self.win.winfo_rootx() + self.width / 2
+                cy = self.win.winfo_rooty() + 120
+                dx, dy = mx - cx, my - cy
+                dist = math.hypot(dx, dy) or 1.0
+                px = max(-3.5, min(3.5, (dx / dist) * 3.2))
+                py = max(-2.5, min(2.5, (dy / dist) * 2.2))
+            except Exception:
+                px, py = math.sin(self.phase * 0.5) * 1.5, 0.0
+
+        # 50 dakika kesintisiz oturumda su/mola hatırlatması (Oyun Modunda sessiz)
+        now_m = time.monotonic()
+        if self.state not in ("GAMING", "ERROR") and (now_m - self._last_break_remind) >= 3000.0:
+            self._last_break_remind = now_m
+            self.say("💧 50 dakikadır ekrandasın — biraz su içip gözlerini dinlendir!", duration_ms=6500)
 
         lx1, ly1 = self._p(70, 91 - 12 * e)
         lx2, ly2 = self._p(94, 91 + 12 * e)

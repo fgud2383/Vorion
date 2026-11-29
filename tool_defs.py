@@ -572,5 +572,44 @@ TOOL_DECLARATIONS = [
             },
             "required": ["process_name"]
         }
+    },
+    {
+        "name": "search_local_documents",
+        "description": "Kullanıcının izin verdiği yerel klasördeki PDF, TXT, MD ve datasheet belgelerinde arama yapar (Mini RAG); kaynak dosya ve sayfa/bölüm numarasıyla yanıt verir.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "query": {"type": "STRING", "description": "Aranacak soru veya anahtar kavram"},
+                "reindex": {"type": "BOOLEAN", "description": "true ise arama öncesi izinli klasörleri yeniden indeksler"}
+            },
+            "required": ["query"]
+        }
+    },
+    {
+        "name": "organize_downloads",
+        "description": "İndirilenler klasöründeki dosyaları uzantılarına göre (PDF, görsel, arşiv, 3D model, kod vb.) güvenli alt klasörlere düzenler.",
+        "parameters": {"type": "OBJECT", "properties": {}}
+    },
+    {
+        "name": "get_clipboard_history",
+        "description": "Son 20 kopyalanan metin veya link geçmişinde arama yapar (hassas şifre/API anahtarları filtrelenmiştir). 'Az önce kopyaladığım linki aç' gibi isteklerde kullan.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "kind": {"type": "STRING", "description": "any | url"},
+                "keyword": {"type": "STRING", "description": "İsteğe bağlı anahtar kelime"}
+            }
+        }
+    },
+    {
+        "name": "set_personality",
+        "description": "VORION konuşma kişiliğini değiştirir: technical (Ciddi/Teknik), witty (Esprili/Samimi), concise (Kısa/Özet).",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "profile": {"type": "STRING", "description": "technical | witty | concise"}
+            },
+            "required": ["profile"]
+        }
     }
 ]

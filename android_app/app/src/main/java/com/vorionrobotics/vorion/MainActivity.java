@@ -54,11 +54,13 @@ public class MainActivity extends AppCompatActivity {
     private static final int REQ_FILE = 1002;
     private WebView webView;
     private ValueCallback<Uri[]> filePathCallback;
+    private SecureVault secureVault;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        secureVault = new SecureVault(this);
 
         requestNeededPermissions();
 
@@ -86,8 +88,12 @@ public class MainActivity extends AppCompatActivity {
         ws.setJavaScriptEnabled(true);
         ws.setDomStorageEnabled(true);
         ws.setMediaPlaybackRequiresUserGesture(false);
-        ws.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
-        ws.setAllowFileAccess(true);
+        // Zero-Trust WebView Sertleştirme (yalnızca HTTPS, yerel dosya erişimi kapalı)
+        ws.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        ws.setAllowFileAccess(false);
+        ws.setAllowContentAccess(false);
+        ws.setAllowFileAccessFromFileURLs(false);
+        ws.setAllowUniversalAccessFromFileURLs(false);
 
         webView.addJavascriptInterface(new VorionAndroidBridge(), "VorionAndroid");
 
@@ -438,6 +444,36 @@ public class MainActivity extends AppCompatActivity {
                     cm.setPrimaryClip(ClipData.newPlainText("VORION", text == null ? "" : text));
                 }
             } catch (Exception ignored) {}
+        }
+
+        @JavascriptInterface
+        public boolean saveVaultSecret(String key, String value) {
+            return secureVault != null && secureVault.saveSecret(key, value);
+        }
+
+        @JavascriptInterface
+        public boolean hasVaultSecret(String key) {
+            return secureVault != null && secureVault.hasSecret(key);
+        }
+
+        @JavascriptInterface
+        public String signCloudCommand(String actionId, String paramsJson, String mode) {
+            if (secureVault == null) return "{\"ok\":false,\"error\":\"Kasa hazır değil.\"}";
+            return secureVault.buildSignedCommandJson(actionId, paramsJson, mode);
+        }
+
+        @JavascriptInterface
+        public String callStandaloneAI(String prompt) {
+            if (secureVault == null) return "{\"ok\":false,\"error\":\"Kasa hazır değil.\"}";
+            return secureVault.callGeminiStandalone(prompt);
+        }
+
+        @JavascriptInterface
+        public String sendWakeOnLan(String macAddress, String broadcastIp) {
+            String targetMac = (macAddress != null && !macAddress.trim().isEmpty())
+                    ? macAddress.trim()
+                    : (secureVault != null ? secureVault.getSecret("pc_mac") : "");
+            return SecureVault.sendWakeOnLan(targetMac, broadcastIp);
         }
     }
 

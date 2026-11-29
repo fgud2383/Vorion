@@ -20,6 +20,10 @@ _SENSITIVE_KEYS = frozenset({
     "youtube_api_key",
     "remote_sync_topic",
     "remote_gmail_app_pass",
+    "device_shared_secret",
+    "firebase_api_key",
+    "firebase_password",
+    "firebase_refresh_token",
 })
 _DPAPI_PREFIX = "dpapi:v1:"
 _KEYCHAIN_PREFIX = "keychain:v1:"

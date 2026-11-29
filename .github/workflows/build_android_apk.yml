@@ -52,20 +52,23 @@ jobs:
 
       - name: Rename APK
         run: |
-          cp android_app/app/build/outputs/apk/debug/app-debug.apk VORION-1.0.0-Android.apk
+          cp android_app/app/build/outputs/apk/debug/app-debug.apk VORION-2.0.0-Android.apk
 
-      - name: Upload VORION-1.0.0-Android.apk
+      - name: Upload VORION-2.0.0-Android.apk
         uses: actions/upload-artifact@v4
         with:
-          name: VORION-1.0.0-Android-APK
-          path: VORION-1.0.0-Android.apk
+          name: VORION-2.0.0-Android-APK
+          path: VORION-2.0.0-Android.apk
 
-      - name: Publish APK & latest Windows Setup to v1.0.0 Release
+      - name: Publish APK & latest Windows Setup to v2.0.0 Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release upload v1.0.0 VORION-1.0.0-Android.apk --clobber
-          if [ -f installer/Output/VORION-1.0.0-Windows-Setup.exe ]; then
-            gh release upload v1.0.0 installer/Output/VORION-1.0.0-Windows-Setup.exe --clobber
+          if ! gh release view v2.0.0 >/dev/null 2>&1; then
+            gh release create v2.0.0 --title "V.O.R.I.O.N v2.0.0 — Hibrit Zero-Trust Ekosistem" --notes-file .github/release_notes.md
           fi
-          gh release edit v1.0.0 --title "V.O.R.I.O.N v1.0.0 - Windows Setup & Android APK" --notes-file .github/release_notes.md
+          gh release upload v2.0.0 VORION-2.0.0-Android.apk --clobber
+          if [ -f installer/Output/VORION-2.0.0-Windows-Setup.exe ]; then
+            gh release upload v2.0.0 installer/Output/VORION-2.0.0-Windows-Setup.exe --clobber
+          fi
+          gh release edit v2.0.0 --title "V.O.R.I.O.N v2.0.0 — Hibrit Zero-Trust Ekosistem (Windows, macOS, Android & iOS)" --notes-file .github/release_notes.md

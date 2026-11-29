@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#050608" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' https: data: blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; media-src 'self' https: data: blob:; connect-src 'self' https: wss:;" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="V.O.R.I.O.N" />
@@ -506,6 +507,7 @@
         <button class="act-btn" onclick="quickAction('analyze_screen')"><span class="act-ico">🔍</span>Ekran Analiz</button>
         <button class="act-btn" onclick="quickAction('sleep_pc')"><span class="act-ico">🌙</span>PC Uyut</button>
         <button class="act-btn" onclick="quickAction('lock_pc')"><span class="act-ico">🔒</span>PC Kilitle</button>
+        <button class="act-btn" onclick="triggerWakeOnLan()"><span class="act-ico">⚡</span>PC Uyandır</button>
       </section>
 
       <div class="grid-title" id="studyHeader" style="display:none;justify-content:space-between;align-items:center;">
@@ -1417,6 +1419,53 @@
     });
 
     let lastNotifId = 0;
+    let pcIsOnline = false;
+
+    function updateHybridBadge(online) {
+      pcIsOnline = !!online;
+      const dot = document.getElementById('connDot');
+      const txt = document.getElementById('connText');
+      if (dot) dot.style.background = pcIsOnline ? '#22C55E' : '#6B7280';
+      if (txt) txt.textContent = pcIsOnline ? 'PC Bağlı' : 'Bağımsız Mobil Mod';
+    }
+
+    function triggerWakeOnLan() {
+      if (window.VorionAndroid && typeof window.VorionAndroid.sendWakeOnLan === 'function') {
+        let mac = localStorage.getItem('vorion_pc_mac') || '';
+        if (!mac) {
+          mac = prompt('PC MAC Adresini girin (ör. AA:BB:CC:DD:EE:FF):') || '';
+          if (mac.trim()) localStorage.setItem('vorion_pc_mac', mac.trim());
+        }
+        if (!mac.trim()) return;
+        const res = window.VorionAndroid.sendWakeOnLan(mac.trim(), '255.255.255.255');
+        appendMsg('VORION: ⚡ ' + res);
+        if (window.VorionAndroid.vibrate) window.VorionAndroid.vibrate(100);
+      } else {
+        appendMsg('SYS: Wake-on-LAN yalnızca Android uygulamasında aynı Wi-Fi ağında çalışır.');
+      }
+    }
+
+    function queueSignedBootCommand(actionId, paramsObj = {}) {
+      if (!window.VorionAndroid || typeof window.VorionAndroid.signCloudCommand !== 'function') {
+        appendMsg('SYS: İmzalı bekleyen görev Android uygulamasında desteklenir.');
+        return false;
+      }
+      try {
+        const signed = JSON.parse(window.VorionAndroid.signCloudCommand(actionId, JSON.stringify(paramsObj), 'pending_on_boot'));
+        if (!signed.ok) {
+          appendMsg('ERR: ' + (signed.error || 'İmzalama başarısız'));
+          return false;
+        }
+        const pending = JSON.parse(localStorage.getItem('vorion_pending_boot') || '[]');
+        pending.push(signed.packet);
+        localStorage.setItem('vorion_pending_boot', JSON.stringify(pending));
+        appendMsg('VORION: 🕒 PC açıldığında çalıştırılmak üzere kuyruğa alındı (HMAC-SHA256 imzalı: ' + actionId + ').');
+        return true;
+      } catch (e) {
+        appendMsg('ERR: Kuyruklama hatası.');
+        return false;
+      }
+    }
 
     function toggleForgotBox() {
       const box = document.getElementById('forgotBox');
@@ -1515,8 +1564,7 @@
       try {
         const res = await apiFetch('/api/status?since=' + lastLogId + '&since_notif=' + lastNotifId);
         const data = await res.json();
-        document.getElementById('connDot').style.background = '#22C55E';
-        document.getElementById('connText').textContent = data.state || 'Bağlı';
+        updateHybridBadge(true);
         document.getElementById('sCpu').textContent = Math.round(data.cpu || 0) + '%';
         document.getElementById('sRam').textContent = Math.round(data.ram || 0) + '%';
         document.getElementById('sDisk').textContent = Math.round(data.disk || 0) + '%';
@@ -1551,8 +1599,7 @@
         }
       } catch (e) {
         if (e.message !== 'unauthorized') {
-          document.getElementById('connDot').style.background = '#EF4444';
-          document.getElementById('connText').textContent = 'Yeniden bağlanıyor...';
+          updateHybridBadge(false);
         }
       }
     }

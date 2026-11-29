@@ -1,0 +1,281 @@
+package com.vorionrobotics.vorion;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
+import android.util.Base64;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
+import java.net.InetAddress;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.security.KeyStore;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Locale;
+import java.util.UUID;
+
+import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.Mac;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
+import javax.crypto.spec.SecretKeySpec;
+import javax.net.ssl.HttpsURLConnection;
+
+/**
+ * V.O.R.I.O.N v2.0 — Donanım Tabanlı AndroidKeyStore (AES-256-GCM) Kasası,
+ * Kanonik HMAC-SHA256 Komut İmzalayıcı, Bağımsız Gemini HTTPS İstemcisi ve Wake-on-LAN.
+ */
+public final class SecureVault {
+    private static final String KEY_ALIAS = "vorion_v2_master_aes";
+    private static final String PREF_NAME = "vorion_secure_vault_v2";
+    private static final String ANDROID_KEYSTORE = "AndroidKeyStore";
+    private static final String TRANSFORMATION = "AES/GCM/NoPadding";
+
+    private final SharedPreferences prefs;
+
+    public SecureVault(Context ctx) {
+        this.prefs = ctx.getApplicationContext().getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE);
+    }
+
+    private SecretKey getOrCreateMasterKey() throws Exception {
+        KeyStore ks = KeyStore.getInstance(ANDROID_KEYSTORE);
+        ks.load(null);
+        if (!ks.containsAlias(KEY_ALIAS)) {
+            KeyGenerator kg = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE);
+            KeyGenParameterSpec spec = new KeyGenParameterSpec.Builder(
+                    KEY_ALIAS,
+                    KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT
+            )
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setKeySize(256)
+                    .build();
+            kg.init(spec);
+            return kg.generateKey();
+        }
+        return ((KeyStore.SecretKeyEntry) ks.getEntry(KEY_ALIAS, null)).getSecretKey();
+    }
+
+    public boolean saveSecret(String key, String plaintext) {
+        if (key == null || key.trim().isEmpty()) return false;
+        try {
+            if (plaintext == null || plaintext.isEmpty()) {
+                prefs.edit().remove(key).apply();
+                return true;
+            }
+            Cipher cipher = Cipher.getInstance(TRANSFORMATION);
+            cipher.init(Cipher.ENCRYPT_MODE, getOrCreateMasterKey());
+            byte[] iv = cipher.getIV();
+            byte[] enc = cipher.doFinal(plaintext.getBytes(StandardCharsets.UTF_8));
+            String combined = Base64.encodeToString(iv, Base64.NO_WRAP)
+                    + ":"
+                    + Base64.encodeToString(enc, Base64.NO_WRAP);
+            prefs.edit().putString(key, combined).apply();
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    public String getSecret(String key) {
+        if (key == null || key.trim().isEmpty()) return "";
+        try {
+            String stored = prefs.getString(key, "");
+            if (stored == null || !stored.contains(":")) return "";
+            String[] parts = stored.split(":", 2);
+            byte[] iv = Base64.decode(parts[0], Base64.NO_WRAP);
+            byte[] enc = Base64.decode(parts[1], Base64.NO_WRAP);
+            Cipher cipher = Cipher.getInstance(TRANSFORMATION);
+            cipher.init(Cipher.DECRYPT_MODE, getOrCreateMasterKey(), new GCMParameterSpec(128, iv));
+            byte[] dec = cipher.doFinal(enc);
+            return new String(dec, StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    public boolean hasSecret(String key) {
+        return !getSecret(key).isEmpty();
+    }
+
+    /** Python json.dumps(sort_keys=True, separators=(",", ":")) ile birebir uyumlu kanonik JSON */
+    public static String canonicalizeJson(Object obj) throws Exception {
+        if (obj == null || obj == JSONObject.NULL) return "null";
+        if (obj instanceof String) return JSONObject.quote((String) obj);
+        if (obj instanceof Boolean || obj instanceof Number) return obj.toString();
+        if (obj instanceof JSONObject) {
+            JSONObject jo = (JSONObject) obj;
+            List<String> keys = new ArrayList<>();
+            Iterator<String> it = jo.keys();
+            while (it.hasNext()) keys.add(it.next());
+            Collections.sort(keys);
+            StringBuilder sb = new StringBuilder("{");
+            for (int i = 0; i < keys.size(); i++) {
+                if (i > 0) sb.append(",");
+                String k = keys.get(i);
+                sb.append(JSONObject.quote(k)).append(":").append(canonicalizeJson(jo.get(k)));
+            }
+            sb.append("}");
+            return sb.toString();
+        }
+        if (obj instanceof JSONArray) {
+            JSONArray ja = (JSONArray) obj;
+            StringBuilder sb = new StringBuilder("[");
+            for (int i = 0; i < ja.length(); i++) {
+                if (i > 0) sb.append(",");
+                sb.append(canonicalizeJson(ja.get(i)));
+            }
+            sb.append("]");
+            return sb.toString();
+        }
+        return JSONObject.quote(obj.toString());
+    }
+
+    public static String hmacSha256Hex(String secret, String message) throws Exception {
+        Mac mac = Mac.getInstance("HmacSHA256");
+        mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+        byte[] digest = mac.doFinal(message.getBytes(StandardCharsets.UTF_8));
+        StringBuilder sb = new StringBuilder(digest.length * 2);
+        for (byte b : digest) {
+            sb.append(String.format(Locale.US, "%02x", b & 0xff));
+        }
+        return sb.toString();
+    }
+
+    /** DEVICE_SHARED_SECRET JS'ye çıkmadan native Java içinde imzalı bulut paketi üretir. */
+    public String buildSignedCommandJson(String actionId, String paramsJson, String mode) {
+        try {
+            String secret = getSecret("device_shared_secret");
+            if (secret.length() < 16) {
+                return "{\"ok\":false,\"error\":\"DEVICE_SHARED_SECRET ayarlanmamış.\"}";
+            }
+            String safeMode = "pending_on_boot".equals(mode) ? "pending_on_boot" : "live";
+            JSONObject paramsObj = (paramsJson != null && !paramsJson.trim().isEmpty())
+                    ? new JSONObject(paramsJson)
+                    : new JSONObject();
+            long ts = System.currentTimeMillis() / 1000L;
+            String nonce = UUID.randomUUID().toString();
+
+            JSONObject canonical = new JSONObject();
+            canonical.put("action_id", actionId);
+            canonical.put("mode", safeMode);
+            canonical.put("nonce", nonce);
+            canonical.put("params", paramsObj);
+            canonical.put("timestamp", ts);
+
+            String canonicalStr = canonicalizeJson(canonical);
+            String sig = hmacSha256Hex(secret, canonicalStr);
+
+            JSONObject packet = new JSONObject();
+            packet.put("action_id", actionId);
+            packet.put("params", paramsObj);
+            packet.put("mode", safeMode);
+            packet.put("timestamp", ts);
+            packet.put("nonce", nonce);
+            packet.put("signature", sig);
+            packet.put("status", "queued");
+
+            JSONObject wrap = new JSONObject();
+            wrap.put("ok", true);
+            wrap.put("packet", packet);
+            return wrap.toString();
+        } catch (Exception e) {
+            return "{\"ok\":false,\"error\":\"İmzalama hatası: " + e.getMessage() + "\"}";
+        }
+    }
+
+    /** PC kapalıyken bağımsız modda Gemini API'sine doğrudan HTTPS çağrısı yapar (anahtar JS'ye sızmaz). */
+    public String callGeminiStandalone(String prompt) {
+        try {
+            String apiKey = getSecret("gemini_api_key");
+            if (apiKey.isEmpty()) {
+                return "{\"ok\":false,\"error\":\"Bağımsız mobil mod için Gemini API anahtarı ayarlanmamış.\"}";
+            }
+            String endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key="
+                    + java.net.URLEncoder.encode(apiKey, "UTF-8");
+            URL url = new URL(endpoint);
+            HttpsURLConnection conn = (HttpsURLConnection) url.openConnection();
+            conn.setRequestMethod("POST");
+            conn.setConnectTimeout(12000);
+            conn.setReadTimeout(20000);
+            conn.setDoOutput(true);
+            conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+
+            JSONObject part = new JSONObject().put("text", "Sen V.O.R.I.O.N mobil asistanısın. Kısa, net ve Türkçe yanıt ver.\n\nKullanıcı: " + prompt);
+            JSONObject content = new JSONObject().put("parts", new JSONArray().put(part));
+            JSONObject body = new JSONObject().put("contents", new JSONArray().put(content));
+
+            try (OutputStream os = conn.getOutputStream()) {
+                os.write(body.toString().getBytes(StandardCharsets.UTF_8));
+            }
+            int code = conn.getResponseCode();
+            BufferedReader br = new BufferedReader(new InputStreamReader(
+                    code >= 200 && code < 300 ? conn.getInputStream() : conn.getErrorStream(),
+                    StandardCharsets.UTF_8
+            ));
+            StringBuilder sb = new StringBuilder();
+            String line;
+            while ((line = br.readLine()) != null) sb.append(line);
+            br.close();
+
+            if (code < 200 || code >= 300) {
+                return new JSONObject().put("ok", false).put("error", "Gemini HTTP " + code).toString();
+            }
+            JSONObject resp = new JSONObject(sb.toString());
+            String reply = resp.getJSONArray("candidates")
+                    .getJSONObject(0)
+                    .getJSONObject("content")
+                    .getJSONArray("parts")
+                    .getJSONObject(0)
+                    .getString("text");
+            return new JSONObject().put("ok", true).put("reply", reply.trim()).toString();
+        } catch (Exception e) {
+            return "{\"ok\":false,\"error\":\"Bağımsız AI hatası: " + e.getMessage() + "\"}";
+        }
+    }
+
+    /** Aynı Wi-Fi ağındaki kapalı PC'yi uyandırmak için doğrulamalı Wake-on-LAN Magic Packet gönderir. */
+    public static String sendWakeOnLan(String macStr, String broadcastIp) {
+        try {
+            if (macStr == null) return "MAC adresi belirtilmedi.";
+            String cleanMac = macStr.trim().replace("-", ":");
+            if (!cleanMac.matches("^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$")) {
+                return "Geçersiz MAC adresi formatı (ör. AA:BB:CC:DD:EE:FF).";
+            }
+            String[] hex = cleanMac.split(":");
+            byte[] macBytes = new byte[6];
+            for (int i = 0; i < 6; i++) {
+                macBytes[i] = (byte) Integer.parseInt(hex[i], 16);
+            }
+            byte[] packetBytes = new byte[6 + 16 * 6];
+            for (int i = 0; i < 6; i++) packetBytes[i] = (byte) 0xff;
+            for (int i = 6; i < packetBytes.length; i += 6) {
+                System.arraycopy(macBytes, 0, packetBytes, i, 6);
+            }
+            String targetIp = (broadcastIp == null || broadcastIp.trim().isEmpty())
+                    ? "255.255.255.255"
+                    : broadcastIp.trim();
+            InetAddress address = InetAddress.getByName(targetIp);
+            DatagramPacket packet = new DatagramPacket(packetBytes, packetBytes.length, address, 9);
+            try (DatagramSocket socket = new DatagramSocket()) {
+                socket.setBroadcast(true);
+                socket.send(packet);
+            }
+            return "Wake-on-LAN Magic Packet gönderildi (" + cleanMac.toUpperCase(Locale.US) + ").";
+        } catch (Exception e) {
+            return "Wake-on-LAN hatası: " + e.getMessage();
+        }
+    }
+}

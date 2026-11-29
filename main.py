@@ -11,6 +11,7 @@ import datetime
 import threading
 import traceback
 import os
+import sys
 import time
 import re
 from pathlib import Path
@@ -35,11 +36,16 @@ from actions.weather   import get_weather_summary
 from actions.screen_vision import analyze_screen
 from actions.macros    import run_macro
 from actions.iot_bridge import iot_control, register_iot_device, list_serial_ports
+from actions.file_organizer import organize_folder_safe
 from core.offline_commands import try_offline_command
 from core.context_modes import ContextModeMonitor
 from core.auto_updater import check_for_updates
 from core.plugin_manager import plugin_registry
 from core.task_watcher import TaskWatcher
+from core.cloud_bridge import HybridCloudBridge
+from core.local_rag import LocalMiniRAG
+from core.clipboard_history import SmartClipboardHistory
+from core.voice_profiles import get_personality_prompt_addon, set_personality_profile
 from paths import resource_dir
 
 try:
@@ -232,6 +238,16 @@ class VorionLive:
             on_mode_change=_on_context_mode,
         )
         self._context_monitor.start()
+
+        # Zero-Trust Hibrit Bulut Köprüsü (Firebase RTDB: pending_on_boot + live)
+        self._cloud_bridge = HybridCloudBridge(on_log=self.ui.write_log)
+        if self._cloud_bridge.start():
+            self.ui.write_log("SYS: ☁️ Zero-Trust Hibrit Bulut Köprüsü aktif (pending_on_boot + canlı dinleme).")
+
+        # Yerel Belge Asistanı (Mini RAG) ve Hassas Veri Filtreli Pano Geçmişi
+        self._local_rag = LocalMiniRAG()
+        self._clipboard_history = SmartClipboardHistory(maxlen=20, filter_sensitive=True)
+        self._clipboard_history.start()
 
         def _bg_update_check():
             try:
@@ -548,6 +564,20 @@ class VorionLive:
                 r = await loop.run_in_executor(None, lambda: self._task_watcher.watch_process(
                     args.get("process_name", ""), args.get("label", "")))
                 result = r or "Görev takibe alındı."
+            elif name == "search_local_documents":
+                def _do_rag():
+                    if args.get("reindex"):
+                        self._local_rag.index_allowed_folders()
+                    return self._local_rag.answer_query(args.get("query", ""))
+                result = await loop.run_in_executor(None, _do_rag)
+            elif name == "organize_downloads":
+                result = await loop.run_in_executor(None, lambda: organize_folder_safe(audit_logger=self._cloud_bridge.audit))
+            elif name == "get_clipboard_history":
+                hit = self._clipboard_history.find_latest(args.get("kind", "any"), args.get("keyword", ""))
+                result = f"Bulunan pano kaydı: {hit}" if hit else "Pano geçmişinde eşleşen kayıt bulunamadı."
+            elif name == "set_personality":
+                _, msg = set_personality_profile(args.get("profile", "technical"))
+                result = msg
             else:
                 plugin_res = plugin_registry.call_tool(name, args)
                 result = plugin_res if plugin_res is not None else f"Bilinmeyen araç: {name}"
@@ -762,6 +792,11 @@ def main():
         os._exit(0)
 
     ui = VorionUI()
+    if "--background" in sys.argv:
+        try:
+            ui.root.withdraw()
+        except Exception:
+            pass
 
     mascot = None
     if MascotOverlay is not None:
@@ -787,6 +822,11 @@ def main():
                     pass
                 try:
                     v._remote_server.stop()
+                except Exception:
+                    pass
+                try:
+                    if hasattr(v, "_cloud_bridge"):
+                        v._cloud_bridge.stop()
                 except Exception:
                     pass
         except Exception:

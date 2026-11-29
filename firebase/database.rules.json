@@ -1,0 +1,23 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "users": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid && $uid === 'REPLACE_WITH_YOUR_OWNER_UID'",
+        ".write": "auth != null && auth.uid === $uid && $uid === 'REPLACE_WITH_YOUR_OWNER_UID'",
+        "device_status": {
+          ".validate": "newData.hasChildren(['pc_online', 'last_seen']) && newData.child('pc_online').isBoolean() && newData.child('last_seen').isNumber()"
+        },
+        "commands": {
+          "$command_id": {
+            ".validate": "newData.hasChildren(['action_id', 'mode', 'timestamp', 'nonce', 'signature', 'status']) && newData.child('action_id').isString() && (newData.child('mode').val() === 'live' || newData.child('mode').val() === 'pending_on_boot') && newData.child('timestamp').isNumber() && newData.child('nonce').isString() && newData.child('nonce').val().length >= 16 && newData.child('signature').isString() && newData.child('signature').val().length === 64 && (newData.child('status').val() === 'queued' || newData.child('status').val() === 'executed' || newData.child('status').val() === 'rejected' || newData.child('status').val() === 'failed')"
+          }
+        },
+        "memory": {
+          ".validate": "newData.isObject() || newData.isNull()"
+        }
+      }
+    }
+  }
+}

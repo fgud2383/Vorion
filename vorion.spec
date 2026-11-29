@@ -7,7 +7,7 @@ ROOT = Path(SPECPATH)
 # NOT: config/ ve memory/ klasorleri komple eklenmez; yoksa api_keys.json ve
 # kisisel hafiza .exe'nin icine girip paylasilirdi. Sadece ornek ayar dosyasi eklenir.
 datas = []
-for folder in ("Icon", "SFX", "Fonts", "core", "mobile_ui"):
+for folder in ("Icon", "SFX", "Fonts", "core", "mobile_ui", "themes"):
     p = ROOT / folder
     if p.exists():
         datas.append((str(p), folder))

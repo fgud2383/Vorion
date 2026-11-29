@@ -49,25 +49,28 @@ jobs:
         run: |
           python3 -m PyInstaller --noconfirm --clean vorion_macos.spec
 
-      - name: Package VORION-1.0.0-macOS.dmg
+      - name: Package VORION-2.0.0-macOS.dmg
         run: |
           mkdir -p dmg_stage
           cp -R dist/VORION.app dmg_stage/
           ln -s /Applications dmg_stage/Applications
-          hdiutil create -volname "V.O.R.I.O.N" -srcfolder dmg_stage -ov -format UDZO VORION-1.0.0-macOS.dmg
-          ls -lh VORION-1.0.0-macOS.dmg
+          hdiutil create -volname "V.O.R.I.O.N v2.0" -srcfolder dmg_stage -ov -format UDZO VORION-2.0.0-macOS.dmg
+          ls -lh VORION-2.0.0-macOS.dmg
 
-      - name: Upload VORION-1.0.0-macOS.dmg Artifact
+      - name: Upload VORION-2.0.0-macOS.dmg Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: VORION-1.0.0-macOS-DMG
-          path: VORION-1.0.0-macOS.dmg
+          name: VORION-2.0.0-macOS-DMG
+          path: VORION-2.0.0-macOS.dmg
 
-      - name: Publish macOS DMG to v1.0.0 Release
+      - name: Publish macOS DMG to v2.0.0 Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release upload v1.0.0 VORION-1.0.0-macOS.dmg --clobber
+          if ! gh release view v2.0.0 >/dev/null 2>&1; then
+            gh release create v2.0.0 --title "V.O.R.I.O.N v2.0.0 — Hibrit Zero-Trust Ekosistem" --notes-file .github/release_notes.md
+          fi
+          gh release upload v2.0.0 VORION-2.0.0-macOS.dmg --clobber
           if [ -f .github/release_notes.md ]; then
-            gh release edit v1.0.0 --title "V.O.R.I.O.N v1.0.0 - Windows, macOS & Android/iOS" --notes-file .github/release_notes.md
+            gh release edit v2.0.0 --title "V.O.R.I.O.N v2.0.0 — Hibrit Zero-Trust Ekosistem (Windows, macOS, Android & iOS)" --notes-file .github/release_notes.md
           fi

@@ -1,0 +1,16 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Varsayilan: her sey kapali (Zero-Trust)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Yalnizca tek OWNER_UID erisebilir
+    match /users/{uid}/{subpath=**} {
+      allow read, write: if request.auth != null
+        && request.auth.uid == uid
+        && uid == "REPLACE_WITH_YOUR_OWNER_UID";
+    }
+  }
+}
