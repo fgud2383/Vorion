@@ -43,9 +43,15 @@ from core.auto_updater import check_for_updates
 from core.plugin_manager import plugin_registry
 from core.task_watcher import TaskWatcher
 from core.cloud_bridge import HybridCloudBridge
+from core.security_crypto import generate_device_shared_secret
 from core.local_rag import LocalMiniRAG
 from core.clipboard_history import SmartClipboardHistory
 from core.voice_profiles import get_personality_prompt_addon, set_personality_profile
+from core.watchdog import StartupWatchdog
+from core.qr_pairing import OneTimeQRPairing
+from core.health_backup import get_system_health_report, export_encrypted_backup, import_encrypted_backup
+from core.ai_router import HybridAIRouter
+from core.memory_compressor import TokenCostTracker
 from paths import resource_dir
 
 try:
@@ -205,10 +211,49 @@ class VorionLive:
         self.ui.on_remote_change_password    = self._remote_server.change_current_password
         self.ui.update_remote_info(self._remote_server.get_info())
 
-        # Eklentiler, Görev Takipçisi, Aktif Pencere Modları ve Otomatik Güncelleme
+        # Watchdog (Ardışık 2 çökmede Güvenli Mod), Hibrit AI Router, QR Eşleştirme ve Gecikmeli Yükleme
         self._lock_fn = _lock_workstation
         self._sleep_fn = _sleep_workstation
-        plugin_registry.load_all()
+        self._watchdog = StartupWatchdog()
+        safe_mode, wd_msg = self._watchdog.begin_startup()
+        if safe_mode:
+            self.ui.write_log(f"SYS: 🛡️ {wd_msg}")
+        self._qr_pairing = OneTimeQRPairing()
+        self._ai_router = HybridAIRouter()
+        self._token_tracker = TokenCostTracker()
+
+        self.ui.on_emergency_rotate = lambda: self._cloud_bridge.emergency_revoke_and_rotate_secret(self._remote_server)
+        self.ui.on_create_qr_pairing = lambda: self._qr_pairing.create_pairing_bundle(
+            device_shared_secret=self._cloud_bridge._get_shared_secret() or generate_device_shared_secret(),
+            username=self._remote_server.username,
+            firebase_db_url=self._cloud_bridge.db_url,
+            owner_uid=self._cloud_bridge.owner_uid,
+        )
+        self.ui.on_get_health_report = lambda: get_system_health_report(
+            cloud_bridge=self._cloud_bridge,
+            plugin_registry=plugin_registry,
+            watchdog=self._watchdog,
+            ai_router=self._ai_router,
+        )
+        self.ui.on_export_backup = lambda dst, pw: export_encrypted_backup(dst, pw)
+        self.ui.on_import_backup = lambda src, pw: import_encrypted_backup(src, pw)[:2]
+        self.ui.on_palette_command = self._handle_palette_command
+
+        def _lazy_init_background():
+            try:
+                plugin_registry.load_all(
+                    safe_mode=safe_mode,
+                    disabled_plugins=self._watchdog.disabled_plugins,
+                    watchdog=self._watchdog,
+                )
+            except Exception:
+                pass
+            try:
+                self._watchdog.mark_boot_healthy()
+            except Exception:
+                pass
+
+        threading.Thread(target=_lazy_init_background, daemon=True, name="LazyInit").start()
 
         def _on_task_done(title: str, body: str):
             self.ui.write_log(f"SYS: ✅ {title} — {body}")
@@ -313,6 +358,34 @@ class VorionLive:
                 self.ui.focus_panel("system", duration_ms=5200)
         elif tool_name in ("get_weather", "set_weather_location"):
             self.ui.focus_panel("weather", duration_ms=5600)
+
+    def _handle_palette_command(self, text: str):
+        raw = (text or "").strip()
+        if not raw:
+            return
+        low = raw.lower()
+        if low.startswith("/makro "):
+            res = run_macro(raw[7:].strip()) or "Makro bulunamadı."
+            self.ui.write_log(f"VORION (Palet): {res}")
+            return
+        if low.startswith("/rag "):
+            res = self._local_rag.answer_query(raw[5:].strip())
+            self.ui.write_log(f"VORION (Mini RAG): {res}")
+            return
+        if low.startswith("/pano"):
+            kw = raw[5:].strip()
+            hit = self._clipboard_history.find_latest("any", kw)
+            self.ui.write_log(f"VORION (Pano): {hit or 'Kayıt bulunamadı.'}")
+            return
+        if low.startswith("/iot "):
+            parts = raw[5:].strip().split(" ", 1)
+            res = iot_control(parts[0], parts[1] if len(parts) > 1 else "STATUS")
+            self.ui.write_log(f"VORION (IoT): {res}")
+            return
+        if low.startswith("/saglik"):
+            self.ui._click_health_report()
+            return
+        self._on_text_command(raw)
 
     def _on_text_command(self, text: str):
         if self._paused:

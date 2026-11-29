@@ -7,15 +7,20 @@ from __future__ import annotations
 import ctypes
 import io
 import mimetypes
+import subprocess
+import sys
 import tempfile
 import time
+from ctypes import wintypes
 from pathlib import Path
 
+import psutil
 from google import genai
 from google.genai import errors, types
 from PIL import Image, ImageStat
 
 from app_config import get_app_config_value
+from core.security_crypto import AuditLogger
 
 try:
     import mss
@@ -33,30 +38,111 @@ VISION_MODELS = (
 VISION_MAX_DIMENSION = 1800
 VISION_MAX_INLINE_BYTES = 5_500_000
 
+# Zero-Trust Ekran Okuma (F7) Gizlilik Kara Listesi
+PRIVACY_BLACKLIST_PROCESSES = frozenset({
+    "bitwarden.exe", "bitwarden", "keepass.exe", "keepassxc.exe", "keepassxc",
+    "1password.exe", "1password", "lastpass.exe", "dashlane.exe", "nordpass.exe",
+    "protonpass.exe", "enpass.exe",
+})
 
-def _get_active_window_title() -> str:
+PRIVACY_BLACKLIST_TITLE_KEYWORDS = (
+    "bitwarden", "keepass", "1password", "lastpass", "dashlane", "nordpass",
+    "internet bankacılığı", "garanti bbva", "iş bankası", "isbank", "ziraat bankası",
+    "akbank", "yapı kredi", "yapikredi", "qnb finansbank", "enpara", "papara",
+    "binance", "coinbase", "paypal", "kredi kartı", "iban",
+    ".env", "api_keys.json", "secrets.json", "secret_memory", "id_rsa", "private key",
+    "release.keystore",
+)
+
+
+def _get_active_window_info() -> tuple[str, str]:
+    """(window_title, process_name) döndürür (Windows & macOS)."""
+    if sys.platform == "darwin":
+        try:
+            res = subprocess.run(
+                ["osascript", "-e", 'tell application "System Events" to get name of first application process whose frontmost is true'],
+                capture_output=True, text=True, timeout=2,
+            )
+            app = res.stdout.strip()
+            return app, app.lower()
+        except Exception:
+            return "", ""
+    if not sys.platform.startswith("win"):
+        return "", ""
     try:
         hwnd = ctypes.windll.user32.GetForegroundWindow()
         length = ctypes.windll.user32.GetWindowTextLengthW(hwnd)
-        if length <= 0:
-            return ""
-        buf = ctypes.create_unicode_buffer(length + 1)
-        ctypes.windll.user32.GetWindowTextW(hwnd, buf, length + 1)
-        return buf.value.strip()
+        title = ""
+        if length > 0:
+            buf = ctypes.create_unicode_buffer(length + 1)
+            ctypes.windll.user32.GetWindowTextW(hwnd, buf, length + 1)
+            title = buf.value.strip()
+        pid = wintypes.DWORD(0)
+        ctypes.windll.user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        proc_name = ""
+        if pid.value:
+            try:
+                proc_name = (psutil.Process(pid.value).name() or "").strip().lower()
+            except Exception:
+                proc_name = ""
+        return title, proc_name
     except Exception:
-        return ""
+        return "", ""
 
 
-def _capture_active_window() -> tuple[bool, str, str]:
+def _get_active_window_title() -> str:
+    return _get_active_window_info()[0]
+
+
+def check_vision_privacy_block(title: str, process_name: str = "") -> tuple[bool, str]:
+    """Hassas pencere açıksa (True, sebep) döndürür ve yakalamayı engeller."""
+    proc_low = (process_name or "").strip().lower()
+    title_low = (title or "").strip().lower()
+    if proc_low in PRIVACY_BLACKLIST_PROCESSES:
+        return True, f"Şifre yöneticisi açık olduğu için ekran analizi engellendi ({process_name})."
+    for kw in PRIVACY_BLACKLIST_TITLE_KEYWORDS:
+        if kw in title_low:
+            return True, f"Hassas pencere tespit edildi ('{kw}') — gizlilik için ekran görüntüsü yapay zekaya gönderilmedi."
+    return False, ""
+
+
+def _select_monitor_for_active_window(sct) -> dict:
+    """Çoklu monitör + Yüksek DPI ortamında aktif pencerenin bulunduğu monitörü seçer."""
+    monitors = sct.monitors
+    if len(monitors) <= 2 or not sys.platform.startswith("win"):
+        return monitors[1] if len(monitors) > 1 else monitors[0]
+    try:
+        hwnd = ctypes.windll.user32.GetForegroundWindow()
+        rect = wintypes.RECT()
+        if ctypes.windll.user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+            cx = (rect.left + rect.right) // 2
+            cy = (rect.top + rect.bottom) // 2
+            for mon in monitors[1:]:
+                if (
+                    mon["left"] <= cx < mon["left"] + mon["width"]
+                    and mon["top"] <= cy < mon["top"] + mon["height"]
+                ):
+                    return mon
+    except Exception:
+        pass
+    return monitors[1]
+
+
+def _capture_active_window(allow_sensitive: bool = False) -> tuple[bool, str, str]:
     """Ekran görüntüsü al. (ok, file_path, window_title) döndürür."""
     if not HAS_MSS:
         return False, "mss kütüphanesi kurulu değil. 'pip install mss' ile kur.", ""
 
-    window_title = _get_active_window_title()
+    window_title, proc_name = _get_active_window_info()
+    if not allow_sensitive:
+        blocked, reason = check_vision_privacy_block(window_title, proc_name)
+        if blocked:
+            AuditLogger().write("VISION_PRIVACY", action_id="SCREEN_VISION", status="BLOCKED", detail=f"{proc_name} | {window_title[:80]}")
+            return False, f"🛡️ Gizlilik Koruması: {reason}", window_title
 
     try:
         with mss.mss() as sct:
-            monitor = sct.monitors[1]  # birinci gerçek monitör
+            monitor = _select_monitor_for_active_window(sct)
             screenshot = sct.grab(monitor)
             img = Image.frombytes("RGB", screenshot.size, screenshot.bgra, "raw", "BGRX")
     except Exception as exc:
@@ -64,7 +150,7 @@ def _capture_active_window() -> tuple[bool, str, str]:
 
     try:
         handle = tempfile.NamedTemporaryFile(
-            prefix="jarvis-screen-", suffix=".png", delete=False
+            prefix="vorion-screen-", suffix=".png", delete=False
         )
         tmp_path = Path(handle.name)
         handle.close()

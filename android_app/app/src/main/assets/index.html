@@ -1565,6 +1565,12 @@
         const res = await apiFetch('/api/status?since=' + lastLogId + '&since_notif=' + lastNotifId);
         const data = await res.json();
         updateHybridBadge(true);
+        // Aynı odada çift uyanma (Dual Wake-Word) önleyici
+        window.vorionWakeSuppressedByPc = !!data.pc_active_recently;
+        if (window.vorionWakeSuppressedByPc) {
+          const hint = document.getElementById('voiceHint');
+          if (hint) hint.textContent = '🖥 PC şu an aktif — çift uyanma koruması devrede (manuel dokunabilirsin)';
+        }
         document.getElementById('sCpu').textContent = Math.round(data.cpu || 0) + '%';
         document.getElementById('sRam').textContent = Math.round(data.ram || 0) + '%';
         document.getElementById('sDisk').textContent = Math.round(data.disk || 0) + '%';
@@ -1607,6 +1613,11 @@
     if (!token) showLogin();
     else { pollStatus(); syncPhoneContactsToPC(); }
     setInterval(pollStatus, 2500);
+
+    // iOS / Android PWA Service Worker (Çevrimdışı Önbellek + Web Push)
+    if ('serviceWorker' in navigator && location.protocol === 'https:') {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    }
   </script>
 </body>
 </html>

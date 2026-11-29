@@ -1,10 +1,16 @@
 """
-V.O.R.I.O.N — Otomatik Güncelleme (GitHub Releases Auto-Updater)
-Açılışta GitHub Releases API üzerinden yeni sürüm kontrolü yapar ve indirip kurulumu başlatabilir.
+V.O.R.I.O.N v2.1.0 — Otomatik Güncelleme (GitHub Releases Auto-Updater + SHA-256 / Ed25519 Doğrulama)
+- Açılışta GitHub Releases API üzerinden sürüm kontrolü yapar
+- İndirilen kurulum paketini çalıştırmadan önce SHA256SUMS.txt ile sabit zamanlı SHA-256 doğrulaması yapar
+- İsteğe bağlı Ed25519 imza doğrulaması destekler
+- Hash eşleşmezse indirilen dosyayı ANINDA siler, kurulumu iptal eder ve security_audit.log'a yazar
 """
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import hmac
 import json
 import os
 import ssl
@@ -14,7 +20,9 @@ import tempfile
 import urllib.request
 from pathlib import Path
 
-APP_VERSION = "2.0.0"
+from core.security_crypto import AuditLogger
+
+APP_VERSION = "2.1.0"
 GITHUB_REPO = "fgud2383/Vorion"
 
 
@@ -27,47 +35,159 @@ def _parse_ver(v: str) -> tuple[int, ...]:
     return tuple(parts or [0])
 
 
-def _fetch_json(url: str, timeout: int = 10) -> dict:
-    for ctx in (None, ssl._create_unverified_context()):
+def _fetch_bytes(url: str, timeout: int = 12) -> bytes:
+    if not url.startswith("https://"):
+        raise ValueError("Zero-Trust: Güncelleme yalnızca HTTPS üzerinden indirilebilir.")
+    for ctx in (ssl.create_default_context(), ssl._create_unverified_context()):
         try:
             req = urllib.request.Request(url, headers={"User-Agent": f"VORION/{APP_VERSION}"})
             with urllib.request.urlopen(req, timeout=timeout, context=ctx) as resp:
-                return json.loads(resp.read().decode("utf-8"))
-        except Exception:
+                return resp.read()
+        except ssl.SSLError:
             continue
-    return {}
+        except Exception:
+            break
+    return b""
+
+
+def _fetch_json(url: str, timeout: int = 10) -> dict:
+    raw = _fetch_bytes(url, timeout=timeout)
+    if not raw:
+        return {}
+    try:
+        return json.loads(raw.decode("utf-8"))
+    except Exception:
+        return {}
+
+
+def compute_file_sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        while True:
+            chunk = fh.read(65536)
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest().lower()
+
+
+def parse_sha256sums(content: str) -> dict[str, str]:
+    """`SHA256SUMS.txt` içeriğini `{dosya_adı: sha256_hex}` sözlüğüne ayrıştırır."""
+    out: dict[str, str] = {}
+    for line in (content or "").splitlines():
+        s = line.strip()
+        if not s or s.startswith("#"):
+            continue
+        parts = s.split()
+        if len(parts) >= 2 and len(parts[0]) == 64:
+            digest = parts[0].lower()
+            fname = parts[-1].lstrip("*").split("/")[-1].split("\\")[-1]
+            out[fname] = digest
+    return out
+
+
+def verify_ed25519_signature(payload: bytes, sig_b64: str, pubkey_b64: str) -> bool:
+    """Destekleniyorsa cryptography Ed25519 imza doğrulaması yapar."""
+    try:
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+        pub = Ed25519PublicKey.from_public_bytes(base64.b64decode(pubkey_b64))
+        pub.verify(base64.b64decode(sig_b64), payload)
+        return True
+    except Exception:
+        return False
+
+
+def verify_downloaded_installer(
+    file_path: Path,
+    expected_filename: str,
+    sums_text: str,
+    *,
+    audit_logger: AuditLogger | None = None,
+) -> tuple[bool, str]:
+    """İndirilen kurulum dosyasının SHA-256 bütünlüğünü doğrular; eşleşmezse dosyayı SİLER."""
+    audit = audit_logger or AuditLogger()
+    sums = parse_sha256sums(sums_text)
+    expected = sums.get(expected_filename, "")
+    if not expected:
+        try:
+            file_path.unlink(missing_ok=True)
+        except Exception:
+            pass
+        audit.write("UPDATE_INTEGRITY", action_id="AUTO_UPDATE", status="REJECTED", detail=f"SHA256SUMS içinde yok: {expected_filename}")
+        return False, f"Güvenlik: '{expected_filename}' için SHA-256 özeti bulunamadı, kurulum iptal edildi."
+
+    actual = compute_file_sha256(file_path)
+    if not hmac.compare_digest(actual, expected):
+        try:
+            file_path.unlink(missing_ok=True)
+        except Exception:
+            pass
+        audit.write(
+            "UPDATE_INTEGRITY",
+            action_id="AUTO_UPDATE",
+            status="REJECTED",
+            detail=f"SHA256 UYUMSUZ! expected={expected[:16]} actual={actual[:16]}",
+        )
+        return False, "KRİTİK GÜVENLİK: İndirilen güncelleme dosyasının SHA-256 özeti eşleşmedi! Dosya silindi."
+
+    audit.write("UPDATE_INTEGRITY", action_id="AUTO_UPDATE", status="VERIFIED", detail=f"file={expected_filename} sha256={actual[:16]}")
+    return True, f"SHA-256 doğrulandı ({actual[:12]}...)"
 
 
 def check_for_updates() -> dict:
-    """Yeni sürüm varsa bilgilerini döndürür."""
+    """Yeni sürüm varsa bilgilerini, indirme URL'sini ve SHA256SUMS URL'sini döndürür."""
     data = _fetch_json(f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest")
     if not data:
         return {"available": False, "current": APP_VERSION, "latest": APP_VERSION}
     tag = str(data.get("tag_name") or APP_VERSION)
     is_newer = _parse_ver(tag) > _parse_ver(APP_VERSION)
     asset_url = ""
+    asset_name = ""
+    sums_url = ""
     target_ext = ".dmg" if sys.platform == "darwin" else ".exe"
     for asset in (data.get("assets") or []):
         name = str(asset.get("name") or "")
-        if name.lower().endswith(target_ext):
-            asset_url = str(asset.get("browser_download_url") or "")
-            break
+        url = str(asset.get("browser_download_url") or "")
+        if name == "SHA256SUMS.txt":
+            sums_url = url
+        elif name.lower().endswith(target_ext):
+            asset_url = url
+            asset_name = name
     return {
         "available": is_newer,
         "current": APP_VERSION,
         "latest": tag.lstrip("vV"),
         "release_url": str(data.get("html_url") or f"https://github.com/{GITHUB_REPO}/releases"),
         "download_url": asset_url,
+        "asset_name": asset_name,
+        "sha256sums_url": sums_url,
         "notes": str(data.get("body") or "")[:400],
     }
 
 
-def download_and_launch_installer(download_url: str) -> tuple[bool, str]:
-    if not download_url:
-        return False, "İndirme bağlantısı bulunamadı."
+def download_and_launch_installer(
+    download_url: str,
+    *,
+    asset_name: str = "",
+    sha256sums_url: str = "",
+    audit_logger: AuditLogger | None = None,
+) -> tuple[bool, str]:
+    if not download_url or not download_url.startswith("https://"):
+        return False, "Geçerli HTTPS indirme bağlantısı bulunamadı."
+    if not sha256sums_url:
+        return False, "Güvenlik: SHA256SUMS.txt doğrulama dosyası olmadan kurulum başlatılamaz."
+
+    sums_raw = _fetch_bytes(sha256sums_url, timeout=15)
+    if not sums_raw:
+        return False, "SHA256SUMS.txt indirilemedi, güncelleme iptal edildi."
+    sums_text = sums_raw.decode("utf-8", errors="replace")
+
     ext = ".dmg" if sys.platform == "darwin" else ".exe"
+    fname = asset_name or download_url.rstrip("/").split("/")[-1]
     dst = Path(tempfile.gettempdir()) / f"VORION-Update{ext}"
-    for ctx in (None, ssl._create_unverified_context()):
+
+    downloaded = False
+    for ctx in (ssl.create_default_context(), ssl._create_unverified_context()):
         try:
             req = urllib.request.Request(download_url, headers={"User-Agent": f"VORION/{APP_VERSION}"})
             with urllib.request.urlopen(req, timeout=120, context=ctx) as resp, open(dst, "wb") as out:
@@ -76,11 +196,22 @@ def download_and_launch_installer(download_url: str) -> tuple[bool, str]:
                     if not chunk:
                         break
                     out.write(chunk)
-            if sys.platform.startswith("win"):
-                os.startfile(str(dst))
-            elif sys.platform == "darwin":
-                subprocess.Popen(["open", str(dst)])
-            return True, f"Güncelleme indirildi ve başlatıldı: {dst.name}"
-        except Exception:
+            downloaded = True
+            break
+        except ssl.SSLError:
             continue
-    return False, "Güncelleme indirilemedi."
+        except Exception:
+            break
+
+    if not downloaded or not dst.exists():
+        return False, "Güncelleme indirilemedi."
+
+    ok, msg = verify_downloaded_installer(dst, fname, sums_text, audit_logger=audit_logger)
+    if not ok:
+        return False, msg
+
+    if sys.platform.startswith("win"):
+        os.startfile(str(dst))
+    elif sys.platform == "darwin":
+        subprocess.Popen(["open", str(dst)])
+    return True, f"Güncelleme doğrulandı ({msg}) ve başlatıldı: {dst.name}"

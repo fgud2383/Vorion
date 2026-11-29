@@ -20,9 +20,9 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from app_config import get_app_config_value
+from app_config import get_app_config_value, save_app_config
 from core.command_dispatcher import SafeCommandDispatcher
-from core.security_crypto import AuditLogger, CommandSecurityGuard
+from core.security_crypto import AuditLogger, CommandSecurityGuard, generate_device_shared_secret
 from paths import data_path
 
 
@@ -230,6 +230,39 @@ class HybridCloudBridge:
             return True
         except Exception:
             return False
+
+    def emergency_revoke_and_rotate_secret(self, remote_server=None) -> tuple[bool, str]:
+        """
+        Acil Cihaz İptali ve Anahtar Döndürme (Key Rotation):
+        - Yeni 256-bit DEVICE_SHARED_SECRET üretip DPAPI/Keychain'e kaydeder
+        - Yerel uzaktan erişim oturumlarını anında iptal eder
+        - Buluttaki bekleyen komutları temizler ve eski cihazın erişimini keser
+        """
+        new_secret = generate_device_shared_secret()
+        save_app_config({
+            "device_shared_secret": new_secret,
+            "secret_rotated_at": int(time.time()),
+        })
+        if remote_server is not None:
+            try:
+                with remote_server._lock:
+                    remote_server._tokens.clear()
+            except Exception:
+                pass
+        if self._id_token and self.db_url:
+            try:
+                self._http_json("DELETE", self._rtdb_url("commands"), timeout=8)
+                self._http_json(
+                    "PUT",
+                    self._rtdb_url("device_status"),
+                    {"pc_online": self._online, "last_seen": int(time.time()), "key_rotated_at": int(time.time())},
+                    timeout=8,
+                )
+            except Exception:
+                pass
+        self.audit.write("KEY_ROTATION", action_id="EMERGENCY_REVOKE", status="EXECUTED", detail="Yeni 256-bit DEVICE_SHARED_SECRET üretildi ve eski oturumlar iptal edildi.")
+        self._log("SYS: 🚨 Acil anahtar yenileme tamamlandı — eski cihazların erişimi anında kesildi.")
+        return True, "Yeni kriptografik anahtar oluşturuldu ve tüm eski telefon oturumları iptal edildi."
 
     def start(self) -> bool:
         if self._running:

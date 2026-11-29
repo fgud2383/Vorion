@@ -10,8 +10,14 @@ config/api_keys.json
 config/iot_devices.json
 config/macros.json
 config/cloud_config.json
+config/watchdog_state.json
+config/rag_folders.json
 .env
 *.env
+*.keystore
+*.jks
+keystore.b64
+*.vorionbackup
 security_audit.log
 memory/memory.json
 memory/phone_book.json
@@ -20,6 +26,8 @@ memory/quick_notes.json
 memory/ui_reminders.json
 memory/shared_notes.json
 memory/used_nonces.json
+memory/local_rag_index.json
+memory/token_usage.json
 dist/
 build/
 android_app/.gradle/

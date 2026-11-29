@@ -543,6 +543,7 @@ class VorionUI:
         self.root.bind("<F6>",        lambda e: self._toggle_webcam_ui())
         self.root.bind("<F7>",        lambda e: self._quick_screen_vision())
         self.root.bind("<Control-Shift-V>", lambda e: self._quick_screen_vision())
+        self.root.bind("<Alt-space>", lambda e: self._open_command_palette())
         self.root.bind("<F11>",       lambda e: self._toggle_fullscreen())
         self.root.bind("<Control-f>", lambda e: self._toggle_fullscreen())
 
@@ -1810,7 +1811,22 @@ class VorionUI:
             text="Link kopyalaman gerekmez — telefon uygulamasından sadece kullanıcı adı ve şifrenle giriş yap.",
             fg=C_SUBTEXT, bg=C_CARD, font=font_body(8), anchor="w", justify="left", wraplength=520,
         )
-        self._remote_hint_lbl.pack(fill="x")
+        self._remote_hint_lbl.pack(fill="x", pady=(0, 8))
+
+        sec_row = tk.Frame(rm_in, bg=C_CARD)
+        sec_row.pack(fill="x")
+        tk.Button(
+            sec_row, text="📱  QR Eşleştirme Üret", command=self._click_qr_pairing,
+            fg=C_PRI, bg=C_PANEL, activeforeground="#050608", activebackground=C_PRI,
+            font=font_body_bold(8), borderwidth=0, highlightthickness=1, highlightbackground=C_PRI,
+            cursor="hand2", pady=6,
+        ).pack(side="left", fill="x", expand=True, padx=(0, 6))
+        tk.Button(
+            sec_row, text="🚨  Acil Bağlantı Kes / Anahtar Yenile", command=self._click_emergency_rotate,
+            fg=C_RED, bg="#1B0D10", activeforeground="#FFFFFF", activebackground=C_RED,
+            font=font_body_bold(8), borderwidth=0, highlightthickness=1, highlightbackground=C_RED,
+            cursor="hand2", pady=6,
+        ).pack(side="left", fill="x", expand=True)
 
         # Right: Password Reset (Gmail OTP) & Change Current Password Card
         g_card, g_in = self._make_card(cols, padx=22, pady=20)
@@ -1995,7 +2011,28 @@ class VorionUI:
             fg=C_SUBTEXT, bg=C_PANEL, activeforeground=C_PRI, activebackground=C_HOVER,
             font=font_body_bold(8), borderwidth=0, cursor="hand2",
             highlightthickness=1, highlightbackground=C_BORDER, pady=7,
-        ).pack(fill="x")
+        ).pack(fill="x", pady=(0, 8))
+
+        hb_row = tk.Frame(l_in, bg=C_CARD)
+        hb_row.pack(fill="x")
+        tk.Button(
+            hb_row, text="🩺  Sistem Sağlığı", command=self._click_health_report,
+            fg=C_GREEN, bg=C_PANEL, activeforeground="#050608", activebackground=C_GREEN,
+            font=font_body_bold(8), borderwidth=0, highlightthickness=1, highlightbackground=C_BORDER,
+            cursor="hand2", pady=6,
+        ).pack(side="left", fill="x", expand=True, padx=(0, 4))
+        tk.Button(
+            hb_row, text="💾  Şifreli Yedek Al", command=self._click_export_backup,
+            fg=C_PRI, bg=C_PANEL, activeforeground="#050608", activebackground=C_PRI,
+            font=font_body_bold(8), borderwidth=0, highlightthickness=1, highlightbackground=C_BORDER,
+            cursor="hand2", pady=6,
+        ).pack(side="left", fill="x", expand=True, padx=(4, 4))
+        tk.Button(
+            hb_row, text="📥  Yedek Yükle", command=self._click_import_backup,
+            fg=C_TEXT, bg=C_PANEL, activeforeground=C_PRI, activebackground=C_HOVER,
+            font=font_body_bold(8), borderwidth=0, highlightthickness=1, highlightbackground=C_BORDER,
+            cursor="hand2", pady=6,
+        ).pack(side="left", fill="x", expand=True, padx=(4, 0))
 
         # Right: Debug Console
         r_card, r_in = self._make_card(cols, padx=18, pady=16)
@@ -2563,6 +2600,138 @@ class VorionUI:
                 args=("Ekrana bak: aktif penceredeki hataları, kodları veya içeriği kısaca analiz et.",),
                 daemon=True,
             ).start()
+
+    def _open_command_palette(self):
+        """Alt+Space Spotlight / Raycast tarzı hızlı komut paleti."""
+        if getattr(self, "_palette_win", None) and self._palette_win.winfo_exists():
+            self._palette_win.lift()
+            return
+        win = tk.Toplevel(self.root)
+        self._palette_win = win
+        win.overrideredirect(True)
+        win.attributes("-topmost", True)
+        win.configure(bg=C_PRI)
+        sw, sh = win.winfo_screenwidth(), win.winfo_screenheight()
+        pw, ph = 640, 128
+        win.geometry(f"{pw}x{ph}+{(sw - pw)//2}+{(sh - ph)//3}")
+
+        inner = tk.Frame(win, bg=C_CARD, padx=16, pady=14)
+        inner.pack(fill="both", expand=True, padx=1, pady=1)
+        tk.Label(
+            inner,
+            text="⚡ V.O.R.I.O.N Hızlı Komut Paleti  (Alt+Space)  •  /makro · /rag · /pano · /iot · /saglik",
+            fg=C_PRI, bg=C_CARD, font=font_body_bold(8), anchor="w",
+        ).pack(fill="x", pady=(0, 8))
+
+        p_var = tk.StringVar()
+        ent = tk.Entry(
+            inner, textvariable=p_var, fg=C_TEXT, bg=C_PANEL, insertbackground=C_PRI,
+            borderwidth=0, font=font_body(12), highlightthickness=1, highlightbackground=C_PRI,
+        )
+        ent.pack(fill="x", ipady=8)
+        ent.focus_force()
+
+        def _close(_e=None):
+            try:
+                win.destroy()
+            except Exception:
+                pass
+
+        def _submit(_e=None):
+            cmd = p_var.get().strip()
+            _close()
+            if not cmd:
+                return
+            cb = getattr(self, "on_palette_command", None) or self.on_text_command
+            if cb:
+                threading.Thread(target=cb, args=(cmd,), daemon=True).start()
+
+        ent.bind("<Return>", _submit)
+        ent.bind("<Escape>", _close)
+        win.bind("<Escape>", _close)
+
+    def _click_emergency_rotate(self):
+        cb = getattr(self, "on_emergency_rotate", None)
+        if not cb:
+            return
+        ok, msg = cb()
+        self._rm_acc_msg.configure(text=msg, fg=C_GREEN if ok else C_RED)
+        self.write_log(f"SYS: {msg}")
+
+    def _click_qr_pairing(self):
+        cb = getattr(self, "on_create_qr_pairing", None)
+        if not cb:
+            return
+        try:
+            bundle = cb()
+            pin = bundle.get("pin", "")
+            uri = bundle.get("qr_uri", "")
+            self._rm_acc_msg.configure(
+                text=f"📱 5 dk geçerli QR Eşleştirme PIN: {pin} (URI panoya kopyalandı)",
+                fg=C_PRI,
+            )
+            try:
+                self.root.clipboard_clear()
+                self.root.clipboard_append(uri)
+            except Exception:
+                pass
+            self.write_log(f"SYS: Tek kullanımlık QR eşleştirme üretildi (PIN: {pin}, 5 dk geçerli).")
+        except Exception as exc:
+            self._rm_acc_msg.configure(text=f"QR üretilemedi: {exc}", fg=C_RED)
+
+    def _click_health_report(self):
+        cb = getattr(self, "on_get_health_report", None)
+        if not cb:
+            return
+        rep = cb()
+        lines = [
+            "=== SİSTEM SAĞLIĞI RAPORU (v2.1.0) ===",
+            f"Firebase: {rep.get('firebase_status')}",
+            f"HMAC-SHA256: {rep.get('hmac_status')}",
+            f"AI Motoru: {rep.get('active_ai_engine')}",
+            f"Karakter Profili: {rep.get('active_tts_profile')} | Tema: {rep.get('active_theme')}",
+            f"Güvenli Mod (Watchdog): {'AKTİF' if rep.get('safe_mode') else 'Normal'} | Eklenti: {rep.get('loaded_plugins')}",
+            f"Seri Portlar: {rep.get('serial_ports')}",
+            "--- Son 5 Güvenlik Denetim Kaydı ---",
+        ] + (rep.get("recent_audit_logs") or ["(Henüz kayıt yok)"])
+        for ln in lines:
+            self.write_debug(ln, level="INFO")
+        self.write_log("SYS: 🩺 Sistem Sağlığı raporu sağdaki Debug Günlüğü'ne yazıldı.")
+
+    def _click_export_backup(self):
+        cb = getattr(self, "on_export_backup", None)
+        if not cb:
+            return
+        from tkinter import filedialog, simpledialog
+        dst = filedialog.asksaveasfilename(
+            title="Şifreli Yedek Kaydet",
+            defaultextension=".vorionbackup",
+            filetypes=[("VORION Şifreli Yedek", "*.vorionbackup")],
+        )
+        if not dst:
+            return
+        pw = simpledialog.askstring("Şifreli Yedekleme", "Yedek parolası belirleyin (en az 6 karakter):", show="*", parent=self.root)
+        if not pw:
+            return
+        ok, msg = cb(dst, pw)
+        self.write_log(f"SYS: {msg}")
+
+    def _click_import_backup(self):
+        cb = getattr(self, "on_import_backup", None)
+        if not cb:
+            return
+        from tkinter import filedialog, simpledialog
+        src = filedialog.askopenfilename(
+            title="Şifreli Yedek Seç",
+            filetypes=[("VORION Şifreli Yedek", "*.vorionbackup")],
+        )
+        if not src:
+            return
+        pw = simpledialog.askstring("Şifreli Yedek Geri Yükle", "Yedek parolasını girin:", show="*", parent=self.root)
+        if not pw:
+            return
+        ok, msg = cb(src, pw)
+        self.write_log(f"SYS: {msg}")
 
     def set_webcam_active(self, active: bool):
         self._webcam_active = bool(active)

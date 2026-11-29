@@ -1,18 +1,22 @@
-## V.O.R.I.O.N v2.0.0 — Hibrit Zero-Trust Ekosistem (Windows, macOS, Android & iOS)
+## V.O.R.I.O.N v2.1.0 — Zero-Trust Güvenlik, Hibrit AI Router & Hızlı Komut Paleti
 
-**Vorion Robotics** tarafından geliştirilen V.O.R.I.O.N v2.0.0; **PC kapalıyken bile bağımsız çalışabilen Android uygulaması**, **Zero-Trust HMAC-SHA256 bulut komut güvenliği**, **Yerel Mini RAG**, **akıllı dosya düzenleyici**, **dinamik Vori maskotu** ve **Arduino/ESP32 donanım köprüsü** ile tam bir kişisel yapay zeka ekosistemine dönüştü.
+**Vorion Robotics** tarafından geliştirilen V.O.R.I.O.N v2.1.0; CI/CD bütünlük güvenliği (`SHA256SUMS.txt` + kalıcı Android Release Keystore), yerel LLM desteği (**Ollama / LM Studio**), **`Alt+Space` Hızlı Komut Paleti**, **Screen Vision gizlilik kara listesi**, **eklenti izin manifestosu + Watchdog Güvenli Mod** ve **iOS PWA Service Worker** yükseltmelerini getirir.
 
-### Öne Çıkan v2.0 Yenilikleri
-- **Zero-Trust Güvenlik Mimarisi:** Strict Allowlist Command Dispatcher (ham shell RCE yok), kanonik JSON HMAC-SHA256 imzalama, UUID v4 tek kullanımlık nonce replay koruması, 30 sn canlı pencere, 15/dk hız sınırı, `security_audit.log`, Windows DPAPI / macOS Keychain / AndroidKeyStore AES-256-GCM ve `cleartextTrafficPermitted="false"` + CSP sertleştirilmiş Android WebView.
-- **Hibrit Bulut Köprüsü & Wake-on-LAN:** PC kapalıyken bağımsız Android AI + `pending_on_boot` imzalı görev kuyruğu, PC açılışında otomatik senkronizasyon + LAN Magic Packet PC uyandırma.
-- **Gmail 6 Haneli Kodla "Şifremi Unuttum" & Pano Paylaşımı:** Masaüstü ve mobilde Gmail OTP ile şifre sıfırlama, mevcut şifre değiştirme, tek dokunuşla telefon ↔ PC pano paylaşımı ve PC Uyut/Kilitle.
-- **Görsel Zeka (`F7`) & Yerel Belge Asistanı (Mini RAG):** Path-Traversal korumalı izinli klasörlerde PDF/TXT/MD/datasheet indeksleme ve kaynak dosya + sayfa/bölüm gösterimli yanıtlar.
-- **Dinamik Maskot, Ses Kişilikleri & Temalar:** Fare imleci takip eden Vori gözleri, 50 dk mola hatırlatması, Oyun/Odak modu farkındalığı, Edge-TTS/Piper profilleri (*Ciddi/Teknik*, *Esprili*, *Kısa*) ve JSON temalar.
-- **Akıllı Dosya Düzenleyici, Hassas Filtreli Pano Geçmişi & Android Widget/Tile:** İndirilenleri otomatik kategorize etme, API anahtarı/parola filtreli son 20 pano geçmişi, Android Ana Ekran Widget'ı, Quick Settings Tile ve OTP filtreli Bildirim Köprüsü.
-- **Atölye & Otomasyon:** Arduino/ESP32 USB Seri Port & Wi-Fi köprüsü, Özel Makrolar, Çevrimdışı Komut Motoru, Eklenti Mimarisi (`plugins/`), Görev Takipçisi ve GitHub Auto-Updater.
+### Öne Çıkan v2.1.0 Yenilikleri
+- **Release Bütünlüğü & Kalıcı Android İmzalama:** Otomatik `SHA256SUMS.txt` üretimi, Auto-Updater tarafında kurulum öncesi SHA-256 / Ed25519 bütünlük doğrulaması ve GitHub Secrets destekli kalıcı `release.keystore` imzalaması.
+- **Acil Cihaz İptali & Anahtar Döndürme:** Tek tıkla yeni 256-bit `DEVICE_SHARED_SECRET` üretip tüm eski cihaz oturumlarını anında kesme.
+- **Screen Vision (`F7`) Gizlilik Koruması:** Şifre yöneticileri (Bitwarden/KeePass/1Password), banka sekmeleri ve `.env`/`secret` pencereleri açıkken ekran yakalamayı otomatik engeller; çoklu monitörde aktif pencere monitörünü yakalar.
+- **Eklenti İzin Manifestosu & Watchdog Güvenli Mod:** `manifest.json` tabanlı izin denetimi ve ardışık 2 çökmede otomatik eklentisiz Güvenli Mod.
+- **QR Eşleştirme, Çift Uyanma Önleyici & Android Doze Koruması:** 5 dk geçerli AES-256-GCM tek kullanımlık QR eşleştirme, PC aktifken Android uyandırma bastırma ve hafif `VorionForegroundService`.
+- **Sistem Sağlığı & Şifreli Yedekleme:** Tek bakışta sistem sağlığı raporu + PBKDF2-SHA256 + AES-256-GCM `.vorionbackup` Dışa/İçe Aktar.
+- **Hibrit AI Router (Ollama / LM Studio) & `Alt+Space` Komut Paleti:** Gizli Mini RAG sorguları yerel LLM'de kalır; bulut kotası/internet sorununda otomatik yerel modele geçer.
+- **Rolling Memory Sıkıştırma, Token/Maliyet Sayacı & iOS PWA Service Worker (`/sw.js`).**
 
 ### İndirme ve Kurulum
-1. **Windows:** `VORION-2.0.0-Windows-Setup.exe` (Python gerekmez)
-2. **macOS:** `VORION-2.0.0-macOS.dmg` (`VORION.app` -> Applications; ilk açılışta sağ tık -> Aç)
-3. **Android:** `VORION-2.0.0-Android.apk`
-4. **iOS:** Safari üzerinden açıp **Paylaş -> Ana Ekrana Ekle**
+> **Detaylı Kurulum Rehberi (Firebase, Gmail OTP, Release Keystore, Ollama):** [docs/SETUP_GUIDE_v2.1.md](https://github.com/fgud2383/Vorion/blob/main/docs/SETUP_GUIDE_v2.1.md)
+
+1. **Windows:** `VORION-2.1.0-Windows-Setup.exe` *(SmartScreen uyarısı çıkarsa **Ek bilgi → Yine de çalıştır**)*
+2. **macOS:** `VORION-2.1.0-macOS.dmg` *(`VORION.app` → Applications; ilk açılışta **sağ tık → Aç**)*
+3. **Android:** `VORION-2.1.0-Android.apk`
+4. **iOS (iPhone / iPad):** Safari'de V.O.R.I.O.N mobil arayüzünü açıp **Paylaş (⬆) → Ana Ekrana Ekle** ile tam ekran PWA olarak kurun.
+5. **Doğrulama:** İndirdiğiniz dosyanın SHA-256 özetini `SHA256SUMS.txt` ile doğrulayabilirsiniz.

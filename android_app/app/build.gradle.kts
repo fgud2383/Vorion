@@ -1,3 +1,5 @@
+import java.io.File
+
 plugins {
     id("com.android.application")
 }
@@ -10,13 +12,35 @@ android {
         applicationId = "com.vorionrobotics.vorion"
         minSdk = 24
         targetSdk = 35
-        versionCode = 2
-        versionName = "2.0.0"
+        versionCode = 3
+        versionName = "2.1.0"
+    }
+
+    val ksPath = System.getenv("VORION_KEYSTORE_PATH") ?: ""
+    val ksPassword = System.getenv("KEYSTORE_PASSWORD") ?: ""
+    val kAlias = System.getenv("KEY_ALIAS") ?: ""
+    val kPassword = System.getenv("KEY_PASSWORD") ?: ""
+    val hasReleaseKeystore = ksPath.isNotEmpty() && File(ksPath).exists() && ksPassword.isNotEmpty() && kAlias.isNotEmpty()
+
+    signingConfigs {
+        if (hasReleaseKeystore) {
+            create("release") {
+                storeFile = File(ksPath)
+                storePassword = ksPassword
+                keyAlias = kAlias
+                keyPassword = if (kPassword.isNotEmpty()) kPassword else ksPassword
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfig = if (hasReleaseKeystore) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 

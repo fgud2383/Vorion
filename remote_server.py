@@ -775,6 +775,22 @@ class VorionRemoteServer:
                     self._send_json(200, manifest)
                     return
 
+                if path == "/sw.js":
+                    sw_file = resource_path("mobile_ui", "sw.js")
+                    if sw_file.exists():
+                        raw = sw_file.read_bytes()
+                        self.send_response(200)
+                        self.send_header("Content-Type", "application/javascript; charset=utf-8")
+                        self.send_header("Service-Worker-Allowed", "/")
+                        self.send_header("Cache-Control", "no-cache")
+                        self.send_header("Content-Length", str(len(raw)))
+                        self.end_headers()
+                        self.wfile.write(raw)
+                        return
+                    self.send_response(404)
+                    self.end_headers()
+                    return
+
                 if path == "/icon.png":
                     icon_file = resource_path("Icon", "vorion.png")
                     if icon_file.exists():
@@ -931,6 +947,11 @@ class VorionRemoteServer:
                     batt = psutil.sensors_battery()
                     disk_root = (os.environ.get("SystemDrive", "C:") + "\\") if sys.platform.startswith("win") else "/"
                     st = server_ref.get_ui_state() if server_ref.get_ui_state else "AKTİF"
+                    try:
+                        from core.dual_wake_guard import is_pc_actively_used
+                        pc_active_recently = is_pc_actively_used(120.0)
+                    except Exception:
+                        pc_active_recently = False
                     self._send_json(200, {
                         "state": st,
                         "username": server_ref.username,
@@ -939,6 +960,7 @@ class VorionRemoteServer:
                         "disk": psutil.disk_usage(disk_root).percent,
                         "battery": batt.percent if batt else 100.0,
                         "active_window": _get_active_window_title(),
+                        "pc_active_recently": pc_active_recently,
                         "latest_audio_id": audio_id,
                         "logs": logs,
                         "notifications": notifs,

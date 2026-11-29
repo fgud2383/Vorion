@@ -2,78 +2,72 @@
 
 <img src="Icon/vorion.png" alt="V.O.R.I.O.N Logo" width="110" />
 
-# V.O.R.I.O.N v2.0
+# V.O.R.I.O.N v2.1.0
 
-**Hibrit (Windows + macOS + Android + iOS) Zero-Trust Yapay Zeka Asistanı & Kişisel Ekosistem**
+**Hibrit (Windows • macOS • Android • iOS) Zero-Trust Yapay Zeka Asistanı, Yerel LLM Router & Kişisel Ekosistem**
 
-[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Android%20%7C%20iOS-F59E0B?style=for-the-badge)](https://github.com/fgud2383/Vorion/releases/tag/v2.0.0)
-[![AI](https://img.shields.io/badge/Powered%20by-Google%20Gemini%20Live%20API-1E293B?style=for-the-badge&logo=google&logoColor=F59E0B)](https://aistudio.google.com/apikey)
-[![Security](https://img.shields.io/badge/Zero--Trust-HMAC--SHA256%20%7C%20Keystore%20%7C%20DPAPI-10B981?style=for-the-badge)](#-zero-trust-siber-güvenlik-mimarisi)
-[![Release](https://img.shields.io/badge/Sürüm-v2.0.0-F59E0B?style=for-the-badge)](https://github.com/fgud2383/Vorion/releases/tag/v2.0.0)
+[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Android%20%7C%20iOS-F59E0B?style=for-the-badge)](https://github.com/fgud2383/Vorion/releases/tag/v2.1.0)
+[![AI](https://img.shields.io/badge/AI-Gemini%20Live%20%2B%20Ollama%20%2F%20LM%20Studio-1E293B?style=for-the-badge&logo=google&logoColor=F59E0B)](https://aistudio.google.com/apikey)
+[![Security](https://img.shields.io/badge/Zero--Trust-HMAC%20%7C%20SHA256SUMS%20%7C%20Keystore%20%7C%20Watchdog-10B981?style=for-the-badge)](#-zero-trust-siber-güvenlik-mimarisi)
+[![Release](https://img.shields.io/badge/Sürüm-v2.1.0-F59E0B?style=for-the-badge)](https://github.com/fgud2383/Vorion/releases/tag/v2.1.0)
 
 <br />
 
-[**Windows Setup v2.0 (.exe)**](https://github.com/fgud2383/Vorion/releases/download/v2.0.0/VORION-2.0.0-Windows-Setup.exe) &nbsp;•&nbsp;
-[**macOS Kurulum v2.0 (.dmg)**](https://github.com/fgud2383/Vorion/releases/download/v2.0.0/VORION-2.0.0-macOS.dmg) &nbsp;•&nbsp;
-[**Android v2.0 (.apk)**](https://github.com/fgud2383/Vorion/releases/download/v2.0.0/VORION-2.0.0-Android.apk) &nbsp;•&nbsp;
-[**iOS (iPhone / iPad)**](#-ios-iphone--ipad)
+[**Windows Setup v2.1.0 (.exe)**](https://github.com/fgud2383/Vorion/releases/download/v2.1.0/VORION-2.1.0-Windows-Setup.exe) &nbsp;•&nbsp;
+[**macOS Kurulum v2.1.0 (.dmg)**](https://github.com/fgud2383/Vorion/releases/download/v2.1.0/VORION-2.1.0-macOS.dmg) &nbsp;•&nbsp;
+[**Android v2.1.0 (.apk)**](https://github.com/fgud2383/Vorion/releases/download/v2.1.0/VORION-2.1.0-Android.apk) &nbsp;•&nbsp;
+[**SHA256SUMS.txt**](https://github.com/fgud2383/Vorion/releases/download/v2.1.0/SHA256SUMS.txt) &nbsp;•&nbsp;
+[**İlk Kurulum Rehberi**](docs/SETUP_GUIDE_v2.1.md)
 
 </div>
 
 ---
 
-**V.O.R.I.O.N v2.0**, [Vorion Robotics](https://www.instagram.com/vorionrobotics/) tarafından geliştirilen; **PC kapalıyken bile bağımsız çalışan Android uygulaması**, **PC açıldığında otomatik senkronizasyon ve bekleyen görev (`pending_on_boot`) yürütme**, **Zero-Trust HMAC-SHA256 komut doğrulaması**, **Yerel Belge Asistanı (Mini RAG)**, **etkileşimli Vori masaüstü maskotu** ve **Arduino/ESP32 donanım köprüsü** sunan kapsamlı yapay zeka ekosistemidir.
+**V.O.R.I.O.N v2.1.0**, [Vorion Robotics](https://www.instagram.com/vorionrobotics/) tarafından geliştirilen; **Zero-Trust bulut güvenliği**, **SHA-256 doğrulamalı Auto-Updater**, **Hibrit AI Router (Gemini + yerel Ollama/LM Studio)**, **`Alt+Space` Komut Paleti**, **eklenti izin manifestosu + Watchdog Güvenli Mod**, **tek kullanımlık şifreli QR eşleştirme**, **Screen Vision gizlilik kara listesi** ve **Android Doze korumalı hibrit ekosistem** sunan yeni nesil yapay zeka asistanıdır.
 
 ---
 
-## Hibrit Sistem Mimarisi (v2.0)
+## Hibrit Sistem Mimarisi (v2.1.0)
 
 ```mermaid
 flowchart LR
-    subgraph Mobile ["Android / iOS Uygulamasi"]
-        UI["Hardened WebView + CSP"]
-        Vault["AndroidKeyStore AES-256-GCM<br/>HMAC-SHA256 Signer + Standalone AI"]
-        WoL["Wake-on-LAN / Widget / QS Tile"]
+    subgraph Mobile ["Android / iOS PWA (SW + Web Push)"]
+        UI["Hardened WebView + CSP + Dual-Wake Guard"]
+        Vault["AndroidKeyStore AES-256-GCM<br/>HMAC-SHA256 + QR Pairing + Standalone AI"]
+        BG["Foreground Service (Doze Guard) + Widget + QS Tile"]
     end
 
     subgraph Cloud ["Zero-Trust Firebase RTDB (OWNER_UID Lock)"]
-        Status["device_status<br/>pc_online + last_seen"]
+        Status["device_status<br/>pc_online + pc_active_recently"]
         CmdQ["commands<br/>live / pending_on_boot"]
-        Mem["memory<br/>Ortak Not & Hafiza"]
+        Mem["memory (Rolling Summary)"]
     end
 
-    subgraph Desktop ["Windows / macOS Masaüstü"]
-        Bridge["HybridCloudBridge<br/>Exponential Backoff"]
-        Guard["CommandSecurityGuard<br/>HMAC + Nonce + 30s + 15/dk"]
-        Allow["Strict Allowlist Dispatcher<br/>No Raw Shell RCE"]
-        Core["Gemini Live + Mini RAG + Vori + IoT"]
+    subgraph Desktop ["Windows / macOS Masaüstü (Watchdog Safe Mode)"]
+        Bridge["HybridCloudBridge + Key Rotation"]
+        Guard["CommandSecurityGuard + Audit Log"]
+        Router["Hybrid AI Router<br/>Gemini Cloud <-> Local Ollama / LM Studio"]
+        Tools["Alt+Space Palette + Vision Privacy Filter + Mini RAG + IoT"]
     end
 
     UI <--> Vault
     Vault -- "PC Kapali: Direkt HTTPS Gemini" --> AI[(Google Gemini API)]
     Vault -- "HMAC Imzali Komutlar" --> CmdQ
-    Vault <--> Status
-    Vault <--> Mem
-    WoL -. "LAN Magic Packet" .-> Desktop
     Bridge <--> Cloud
-    Bridge --> Guard --> Allow --> Core
+    Bridge --> Guard --> Router --> Tools
 ```
 
 ---
 
 ## Ekran Görüntüleri
 
-### Masaüstü Arayüzü (Obsidian & Amber HUD + Vori Maskotu)
-
-| Ana Ekran & Canlı HUD | Ders, Not Defterleri & Özet Asistanı |
+| Ana Ekran & Canlı HUD | Ders, Not Defterleri & Mini RAG |
 | :---: | :---: |
 | ![V.O.R.I.O.N Ana Ekran](docs/screenshots/desktop-home.png) | ![V.O.R.I.O.N Ders ve Notlar](docs/screenshots/desktop-study.png) |
 
-| Kalıcı Hafıza & Şifreli Gizli Kasa | Linksiz Mobil Uzaktan Erişim (4G/5G + Gmail OTP) |
+| Kalıcı Hafıza & Şifreli Gizli Kasa | Mobil Erişim, QR Eşleştirme & Gmail OTP |
 | :---: | :---: |
 | ![V.O.R.I.O.N Hafıza ve Kasa](docs/screenshots/desktop-vault.png) | ![V.O.R.I.O.N Mobil Erişim](docs/screenshots/desktop-remote.png) |
-
-### Android Uygulaması (Hibrit Mod + Canlı PC Kontrolü)
 
 <div align="center">
   <img src="docs/screenshots/mobile-home.jpg" alt="V.O.R.I.O.N Android Ana Ekran" width="290" />
@@ -83,59 +77,40 @@ flowchart LR
 
 ---
 
-## v2.0 Yenilikleri ve Öne Çıkan Özellikler
+## v2.1.0 Yenilikleri
 
-### 1. Hibrit Ekosistem, Bulut Köprüsü & Wake-on-LAN
-- **PC Kapalıyken Bağımsız Mobil Mod:** Android uygulaması doğrudan Gemini API'sine HTTPS üzerinden bağlanır; masaüstü komutlarını HMAC-SHA256 ile imzalayıp `pending_on_boot` olarak kuyruğa alır.
-- **PC Açıldığında Otomatik Senkronizasyon:** Windows/Mac uygulaması arka planda (`--background`) başlar, önce bekleyen görevleri sırayla çalıştırır, sonra canlı dinlemeye geçer.
-- **Wake-on-LAN (⚡ PC Uyandır):** Aynı Wi-Fi ağında kapalı PC'yi tek dokunuşla uyandırır.
-- **Gmail 6 Haneli Kodla "Şifremi Unuttum" & Pano Paylaşımı:** Mobil giriş şifresi sıfırlama, tek dokunuşla telefon ↔ PC pano aktarımı, PC Uyut/Kilitle ve medya kontrolü.
-
-### 2. Görsel Zeka (Screen Vision) & Yerel Belge Asistanı (Mini RAG)
-- **Tek Tuşla Ekran Analizi (`F7` / `Ctrl+Shift+V`):** Aktif penceredeki kod hatalarını, şemaları veya yabancı dildeki uyarıları anında açıklar.
-- **Yerel Mini RAG:** Yalnızca izinli klasörlerdeki PDF, TXT, MD ve datasheet belgelerini indeksler; sorulara `[Dosya Adı • Sayfa/Bölüm]` kaynak göstererek yanıt verir.
-
-### 3. Dinamik Vori Maskotu, Ses Kişilikleri & Temalar
-- **Canlı Masaüstü Maskotu:** Fare imlecini gözleriyle takip eder, 50 dakikalık kesintisiz oturumda su/mola hatırlatması yapar; Oyun Modunda (`GAMING`) bildirimleri susturur, kod/ders sırasında Odak Moduna (`FOCUS`) geçer.
-- **Doğal Seslendirme & Karakter Profilleri:** **Edge-TTS** + çevrimdışı **Piper TTS** desteği; *Ciddi/Teknik*, *Esprili/Samimi* ve *Kısa/Özet* modları.
-- **JSON Tema Paketleri:** `themes/` altında Obsidian Amber, Siberpunk Neon, Minimal Karanlık ve Retro Terminal.
-
-### 4. Akıllı Dosya Düzenleyici, Pano Geçmişi, Android Widget & IoT
-- **Akıllı Dosya Düzenleyici:** İndirilenleri PDF, Görsel, Arşiv, 3D Model (`.stl`, `.3mf`, `.step`), Kod ve Medya klasörlerine güvenli taşır.
-- **Hassas Veri Filtreli Pano Geçmişi:** Son 20 kopyalanan metni/linki tutar; API anahtarlarını, JWT tokenları ve şifreleri otomatik hariç tutar.
-- **Android Pratik Özellikler:** Ana Ekran **Widget**'ı, Bildirim Paneli **Quick Settings Tile**, izinli uygulamalar (WhatsApp/Gmail/Telegram) için OTP filtreli Bildirim Köprüsü ve titreşim/pil/bildirim native arayüzü.
-- **Atölye & Donanım Entegrasyonu:** Arduino/ESP32 USB Seri Port + yerel Wi-Fi HTTP kontrolü, Özel Makrolar, Çevrimdışı Komut Motoru, Eklenti Mimarisi (`plugins/`), Uzun Görev Takipçisi ve Otomatik Güncelleyici.
+- **CI/CD & Release Bütünlüğü:** Kalıcı Android Release Keystore desteği (`KEYSTORE_BASE64`), otomatik `SHA256SUMS.txt` üretimi ve kurulum öncesi sabit zamanlı **SHA-256 / Ed25519 bütünlük doğrulamalı Auto-Updater** (hash uyuşmazsa dosya silinir ve `security_audit.log`'a yazılır).
+- **Acil Cihaz İptali & Anahtar Döndürme:** Mobil Erişim sekmesindeki tek butonla yeni 256-bit `DEVICE_SHARED_SECRET` üretilir, eski telefon oturumları ve bekleyen bulut komutları anında iptal edilir.
+- **Screen Vision (`F7`) Gizlilik Kara Listesi & Çoklu Monitör:** Bitwarden/KeePass/1Password, banka sekmeleri ve `.env`/`secret` pencereleri açıkken ekran yakalamayı otomatik engeller; çoklu monitörde aktif pencerenin bulunduğu monitörü seçer.
+- **Eklenti İzin Manifestosu & Watchdog Güvenli Mod:** Her eklenti `manifest.json` içinde `permissions` beyan etmek zorundadır; ardışık 2 açılış çökmesinde otomatik eklentisiz **Güvenli Mod** devreye girer.
+- **Tek Kullanımlık Şifreli QR Eşleştirme & Çift Uyanma Önleyici:** 5 dk geçerli PIN korumalı AES-256-GCM QR eşleştirme paketi; PC son 2 dakikada aktifse Android sesli uyandırmayı otomatik pasife alır.
+- **Sistem Sağlığı Paneli & AES-256-GCM Yedekleme:** Tek bakışta Firebase/HMAC/Seri Port/AI/Audit durumu + parola korumalı `.vorionbackup` Dışa/İçe Aktar.
+- **Hibrit AI Router (Ollama / LM Studio):** Gizli Mini RAG ve pano özetlerini buluta çıkarmadan yerel LLM'e yönlendirir; internet/kota sorununda otomatik yerel modele düşer.
+- **`Alt + Space` Hızlı Komut Paleti:** Spotlight/Raycast tarzı klavye odaklı komut çubuğu (`/makro`, `/rag`, `/pano`, `/iot`, `/saglik`).
+- **Hafıza Sıkıştırma (Rolling Summary), Token/Maliyet Sayacı & iOS PWA Service Worker:** Eski sohbetleri otomatik özetler, günlük/aylık API maliyet uyarısı verir ve `/sw.js` ile iOS Safari çevrimdışı önbellek + Web Push altyapısı sunar.
 
 ---
 
-## Zero-Trust Siber Güvenlik Mimarisi
+## Hızlı Kurulum (v2.1.0)
 
-- **No Raw RCE (Strict Allowlist):** Buluttan gelen hiçbir metin asla `shell=True` veya `cmd.exe` içine verilmez; yalnızca sabit `action_id` beyaz listesi ve tip/sınır doğrulamalı parametreler çalışır.
-- **HMAC-SHA256 + UUID v4 Nonce + Replay Koruması:** Her bulut komutu `DEVICE_SHARED_SECRET` ile kanonik JSON üzerinden imzalanır; `live` komutlarda 30 sn zaman penceresi, `pending_on_boot` komutlarda tek kullanımlık disk önbellekli `nonce` zorunludur.
-- **Rate Limiting & Denetim Günlüğü:** Dakikada maks. 15 komut (aşımında 120 sn otomatik kilit); tüm kabul/red kararları `security_audit.log` dosyasına yazılır.
-- **Donanım & İşletim Sistemi Kasa Şifrelemesi:** Windows'ta **DPAPI**, macOS'ta **Apple Keychain**, Android'de donanım tabanlı **AndroidKeyStore (AES-256-GCM)**; açıkta sabitlenmiş hiçbir anahtar bulunmaz.
-- **Sertleştirilmiş Android WebView:** `allowFileAccess=false`, `allowUniversalAccessFromFileURLs=false`, `cleartextTrafficPermitted=false` (yalnızca HTTPS/WSS) ve katı **CSP**.
-- **Path Traversal Koruması:** Mini RAG ve Dosya Düzenleyici yalnızca açıkça izin verilmiş kök klasörler içinde çalışır; `../` kaçışları engellenir.
-
----
-
-## Hızlı Kurulum (v2.0.0)
+> Detaylı Firebase, Gmail OTP, Release Keystore (`keytool`) ve Ollama ayarları için [**İlk Kurulum Rehberi (v2.1.0)**](docs/SETUP_GUIDE_v2.1.md) belgesine bakın.
 
 ### Windows
-1. [**VORION-2.0.0-Windows-Setup.exe**](https://github.com/fgud2383/Vorion/releases/download/v2.0.0/VORION-2.0.0-Windows-Setup.exe) dosyasını indirip kurun *(Python gerekmez)*.
-2. [Google AI Studio](https://aistudio.google.com/apikey) üzerinden ücretsiz **Gemini API Anahtarı** alıp ilk açılışta kaydedin.
-3. Hibrit Firebase bulut senkronizasyonu için `.env.example` dosyasını inceleyip `firebase/database.rules.json` kurallarını kendi `OWNER_UID` değerinizle Firebase projenize yükleyin.
+1. [**VORION-2.1.0-Windows-Setup.exe**](https://github.com/fgud2383/Vorion/releases/download/v2.1.0/VORION-2.1.0-Windows-Setup.exe) dosyasını indirip kurun *(Python gerekmez)*.
+2. **SmartScreen Notu:** Windows Defender uyarısı çıkarsa **"Ek bilgi" → "Yine de çalıştır"** seçeneğine tıklayın.
+3. [Google AI Studio](https://aistudio.google.com/apikey) üzerinden ücretsiz **Gemini API Anahtarı** alıp ilk açılışta kaydedin.
 
 ### macOS (Apple Silicon & Intel)
-1. [**VORION-2.0.0-macOS.dmg**](https://github.com/fgud2383/Vorion/releases/download/v2.0.0/VORION-2.0.0-macOS.dmg) dosyasını indirip `VORION.app` uygulamasını **Applications** klasörüne sürükleyin.
-2. İlk açılışta `VORION.app` üzerine **sağ tık → Aç (Open)** yapın. API anahtarınız **Apple Keychain** ile şifrelenir.
+1. [**VORION-2.1.0-macOS.dmg**](https://github.com/fgud2383/Vorion/releases/download/v2.1.0/VORION-2.1.0-macOS.dmg) dosyasını indirip `VORION.app` uygulamasını **Applications** klasörüne sürükleyin.
+2. İlk açılışta `VORION.app` üzerine **sağ tık → Aç (Open)** yapın.
 
 ### Android
-1. [**VORION-2.0.0-Android.apk**](https://github.com/fgud2383/Vorion/releases/download/v2.0.0/VORION-2.0.0-Android.apk) dosyasını kurun.
-2. Bilgisayardaki **Mobil Erişim** sekmesinden kullanıcı adı + şifre (+ isteğe bağlı Gmail) belirleyip giriş yapın.
+1. [**VORION-2.1.0-Android.apk**](https://github.com/fgud2383/Vorion/releases/download/v2.1.0/VORION-2.1.0-Android.apk) dosyasını telefonunuza kurun.
+2. Bilgisayardaki **Mobil Erişim** sekmesinden hesabınızı kaydedin (veya **QR Eşleştirme Üret** kullanın) ve giriş yapın.
 
-### iOS (iPhone / iPad)
-1. Safari'den V.O.R.I.O.N mobil arayüzünü açıp **Paylaş (⬆) → Ana Ekrana Ekle** ile tam ekran uygulama olarak kurun.
+### iOS (iPhone / iPad — PWA + Service Worker)
+1. Bilgisayarda **Mobil Erişim**'i başlatın veya kendi HTTPS PWA adresinizi iPhone Safari'de açın *(App Store gerekmez)*.
+2. Safari alt çubuğundan **Paylaş (⬆) → Ana Ekrana Ekle** ile tam ekran uygulama olarak kurun.
 
 ---
 
@@ -143,10 +118,11 @@ flowchart LR
 
 | Kısayol | İşlev |
 | :--- | :--- |
+| `Alt + Space` | Hızlı Komut Paleti (Spotlight / Raycast tarzı) |
 | `F4` / `Ctrl+M` | Mikrofonu sustur / aç |
 | `F5` | Asistanı duraklat / devam et |
 | `F6` | Webcam canlı akışını aç / kapat |
-| `F7` / `Ctrl+Shift+V` | Hızlı Ekran Analizi (Screen Vision) |
+| `F7` / `Ctrl+Shift+V` | Gizlilik Korumalı Hızlı Ekran Analizi (Screen Vision) |
 | `F11` / `Ctrl+F` | Tam ekran aç / kapat |
 | `ESC` | Tam ekrandan çık |
 

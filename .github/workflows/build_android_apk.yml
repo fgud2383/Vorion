@@ -6,7 +6,9 @@ on:
     paths:
       - 'android_app/**'
       - 'mobile_ui/**'
+      - 'installer/Output/VORION-2.1.0-Windows-Setup.exe'
       - '.github/workflows/build_android_apk.yml'
+      - '.github/release_notes.md'
   workflow_dispatch:
 
 jobs:
@@ -37,38 +39,67 @@ jobs:
         with:
           gradle-version: '8.11.1'
 
-      - name: Sync mobile UI & VORION icon into Android app
+      - name: Sync mobile UI, Service Worker & VORION icon into Android app
         run: |
           mkdir -p android_app/app/src/main/assets
           cp mobile_ui/index.html android_app/app/src/main/assets/index.html
+          if [ -f mobile_ui/sw.js ]; then
+            cp mobile_ui/sw.js android_app/app/src/main/assets/sw.js
+          fi
           mkdir -p android_app/app/src/main/res/mipmap-xxxhdpi
           if [ -f Icon/vorion.png ]; then
             cp Icon/vorion.png android_app/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
           fi
 
-      - name: Build Android APK
+      - name: Decode Release Keystore (if GitHub Secrets configured)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$GITHUB_WORKSPACE/android_app/release.keystore"
+            echo "VORION_KEYSTORE_PATH=$GITHUB_WORKSPACE/android_app/release.keystore" >> $GITHUB_ENV
+            echo "HAS_RELEASE_KEYSTORE=true" >> $GITHUB_ENV
+            echo "[CI] Kalici Release Keystore cozuldu."
+          else
+            echo "HAS_RELEASE_KEYSTORE=false" >> $GITHUB_ENV
+            echo "[CI] Uyari: KEYSTORE_BASE64 tanimli degil, guvenli yerel fallback ile derleniyor."
+          fi
+
+      - name: Build Android APK (Release Signed)
         working-directory: android_app
-        run: gradle assembleDebug --no-daemon --stacktrace
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          gradle assembleRelease --no-daemon --stacktrace
 
       - name: Rename APK
         run: |
-          cp android_app/app/build/outputs/apk/debug/app-debug.apk VORION-2.0.0-Android.apk
+          APK_SRC=$(ls android_app/app/build/outputs/apk/release/*.apk | head -n 1)
+          cp "$APK_SRC" VORION-2.1.0-Android.apk
+          ls -lh VORION-2.1.0-Android.apk
 
-      - name: Upload VORION-2.0.0-Android.apk
+      - name: Upload VORION-2.1.0-Android.apk Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: VORION-2.0.0-Android-APK
-          path: VORION-2.0.0-Android.apk
+          name: VORION-2.1.0-Android-APK
+          path: VORION-2.1.0-Android.apk
 
-      - name: Publish APK & latest Windows Setup to v2.0.0 Release
+      - name: Publish APK, Windows Setup & SHA256SUMS.txt to v2.1.0 Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if ! gh release view v2.0.0 >/dev/null 2>&1; then
-            gh release create v2.0.0 --title "V.O.R.I.O.N v2.0.0 — Hibrit Zero-Trust Ekosistem" --notes-file .github/release_notes.md
+          if ! gh release view v2.1.0 >/dev/null 2>&1; then
+            gh release create v2.1.0 --title "V.O.R.I.O.N v2.1.0 — Zero-Trust Güvenlik, AI Router & Komut Paleti" --notes-file .github/release_notes.md
           fi
-          gh release upload v2.0.0 VORION-2.0.0-Android.apk --clobber
-          if [ -f installer/Output/VORION-2.0.0-Windows-Setup.exe ]; then
-            gh release upload v2.0.0 installer/Output/VORION-2.0.0-Windows-Setup.exe --clobber
+          gh release upload v2.1.0 VORION-2.1.0-Android.apk --clobber
+          if [ -f installer/Output/VORION-2.1.0-Windows-Setup.exe ]; then
+            gh release upload v2.1.0 installer/Output/VORION-2.1.0-Windows-Setup.exe --clobber
           fi
-          gh release edit v2.0.0 --title "V.O.R.I.O.N v2.0.0 — Hibrit Zero-Trust Ekosistem (Windows, macOS, Android & iOS)" --notes-file .github/release_notes.md
+          mkdir -p sums_tmp
+          gh release download v2.1.0 --dir sums_tmp --pattern "VORION-2.1.0-*" --clobber || true
+          (cd sums_tmp && sha256sum VORION-2.1.0-* > ../SHA256SUMS.txt)
+          cat SHA256SUMS.txt
+          gh release upload v2.1.0 SHA256SUMS.txt --clobber
+          gh release edit v2.1.0 --title "V.O.R.I.O.N v2.1.0 — Zero-Trust Güvenlik, AI Router & Komut Paleti" --notes-file .github/release_notes.md
