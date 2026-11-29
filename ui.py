@@ -1169,16 +1169,16 @@ class VorionUI:
         self._sb_chats_box = tk.Frame(sb_in, bg=C_PANEL)
         self._sb_chats_box.pack(fill="both", expand=True)
 
-        # Right Workspace
+        # Right Workspace — Astra AI Study Studio
         ws = tk.Frame(body, bg=C_CARD, highlightbackground=C_BORDER, highlightthickness=1)
         ws.grid(row=0, column=1, sticky="nsew")
         ws_in = tk.Frame(ws, bg=C_CARD)
-        ws_in.pack(fill="both", expand=True, padx=18, pady=14)
+        ws_in.pack(fill="both", expand=True, padx=20, pady=14)
 
         # Top Action Bar
         top_bar = tk.Frame(ws_in, bg=C_CARD)
-        top_bar.pack(fill="x", pady=(0, 10))
-        self._study_title_lbl = tk.Label(top_bar, text="🎓 Ders & Özet Asistanı · Genel Not Defteri", fg=C_TEXT, bg=C_CARD, font=font_display(13))
+        top_bar.pack(fill="x", pady=(0, 8))
+        self._study_title_lbl = tk.Label(top_bar, text="🎓 Ders & Özet · Genel Not Defteri", fg=C_TEXT, bg=C_CARD, font=font_display(13))
         self._study_title_lbl.pack(side="left")
 
         btn_grp = tk.Frame(top_bar, bg=C_CARD)
@@ -1186,44 +1186,118 @@ class VorionUI:
         tk.Button(
             btn_grp, text="📎 Dosya / Not Yükle", command=self._study_upload_dialog,
             fg="#050608", bg=C_PRI, activeforeground="#050608", activebackground=C_GOLD,
-            font=font_body_bold(9), borderwidth=0, cursor="hand2", padx=12, pady=5,
+            font=font_body_bold(9), borderwidth=0, cursor="hand2", padx=12, pady=6,
         ).pack(side="left", padx=(0, 6))
-        for lbl, mode in (("📝 Özet Çıkar", "summarize"), ("🎓 Ders Anlat", "teach"), ("🎯 Quiz Üret", "quiz")):
+        for lbl, mode in (
+            ("📑 Akıllı Özet", "summarize"),
+            ("🎓 Adım Adım Anlat", "teach"),
+            ("🎯 İnteraktif Quiz", "interactive_quiz"),
+            ("🃏 Bilgi Kartları", "flashcards"),
+        ):
             tk.Button(
                 btn_grp, text=lbl, command=lambda m=mode: self._study_run_action(m),
                 fg=C_TEXT, bg=C_PANEL, activeforeground=C_PRI, activebackground=C_HOVER,
                 font=font_body_bold(8), borderwidth=0, cursor="hand2",
-                highlightthickness=1, highlightbackground=C_BORDER, padx=10, pady=5,
+                highlightthickness=1, highlightbackground=C_BORDER, padx=10, pady=6,
             ).pack(side="left", padx=3)
 
-        # Uploaded Files Strip
-        self._study_files_strip = tk.Frame(ws_in, bg=C_PANEL, highlightbackground=C_DIVIDER, highlightthickness=1)
-        self._study_files_strip.pack(fill="x", pady=(0, 10))
+        # Uploaded Files Strip + Astra AI Studio Mode Switcher
+        meta_row = tk.Frame(ws_in, bg=C_CARD)
+        meta_row.pack(fill="x", pady=(0, 10))
 
-        # Output / Study Conversation Area
-        out_wrap = tk.Frame(ws_in, bg="#080A0F", highlightbackground=C_BORDER, highlightthickness=1)
-        out_wrap.pack(fill="both", expand=True, pady=(0, 10))
+        self._study_files_strip = tk.Frame(meta_row, bg=C_PANEL, highlightbackground=C_DIVIDER, highlightthickness=1)
+        self._study_files_strip.pack(side="left", fill="x", expand=True, padx=(0, 10))
+
+        # Segmented Studio Tabs (Eğitmen & Özet | İnteraktif Quiz | Bilgi Kartları)
+        self._study_subtab = "tutor"
+        self._study_subtab_btns: dict[str, tk.Button] = {}
+        tab_strip = tk.Frame(meta_row, bg=C_PANEL, highlightbackground=C_BORDER, highlightthickness=1, padx=3, pady=3)
+        tab_strip.pack(side="right")
+        for tk_key, tk_lbl in (("tutor", "💬 Eğitmen & Özet"), ("quiz", "🎯 Quiz"), ("cards", "🃏 Kartlar")):
+            tb = tk.Button(
+                tab_strip, text=tk_lbl, command=lambda k=tk_key: self._switch_study_subtab(k),
+                fg="#050608" if tk_key == "tutor" else C_SUBTEXT,
+                bg=C_PRI if tk_key == "tutor" else C_PANEL,
+                activeforeground="#050608", activebackground=C_GOLD,
+                font=font_body_bold(8), borderwidth=0, cursor="hand2", padx=10, pady=5,
+            )
+            tb.pack(side="left", padx=1)
+            self._study_subtab_btns[tk_key] = tb
+
+        # Main Studio Stack Host (switches between Tutor Rich View, Interactive Quiz, Flashcards)
+        self._study_stage = tk.Frame(ws_in, bg=C_CARD)
+        self._study_stage.pack(fill="both", expand=True, pady=(0, 8))
+
+        # ── SUBTAB 1: Rich Markdown Tutor & Summary Canvas ──
+        self._study_tutor_frame = tk.Frame(self._study_stage, bg="#0B0E15", highlightbackground=C_BORDER, highlightthickness=1)
+        self._study_tutor_frame.pack(fill="both", expand=True)
+
         out_scroll = tk.Scrollbar(
-            out_wrap, orient="vertical", bg=C_HOVER, troughcolor="#080A0F",
+            self._study_tutor_frame, orient="vertical", bg="#1B2130", troughcolor="#0B0E15",
             activebackground=C_PRI, highlightthickness=0, borderwidth=0, width=8,
         )
         self._study_output = tk.Text(
-            out_wrap, fg=C_TEXT, bg="#080A0F", insertbackground=C_PRI,
-            borderwidth=0, wrap="word", font=font_body(10), padx=14, pady=12,
+            self._study_tutor_frame, fg="#E5E9F0", bg="#0B0E15", insertbackground=C_PRI,
+            borderwidth=0, wrap="word", font=font_body(11), padx=28, pady=20,
+            spacing1=3, spacing2=5, spacing3=5,
             yscrollcommand=out_scroll.set,
         )
         out_scroll.configure(command=self._study_output.yview)
         out_scroll.pack(side="right", fill="y")
         self._study_output.pack(side="left", fill="both", expand=True)
-        self._study_output.tag_config("user", foreground=C_GOLD, font=font_body_bold(10))
-        self._study_output.tag_config("ai", foreground=C_TEXT, font=font_body(10))
-        self._study_output.tag_config("sys", foreground=C_SUBTEXT, font=font_body(9))
-        self._study_output.insert(
-            tk.END,
-            "Hoş geldin! Yukarıdan PDF, fotoğraf, Word (.docx) veya metin notu yükleyip '📝 Özet Çıkar', '🎓 Ders Anlat' ya da '🎯 Quiz Üret' butonlarına basabilir; ya da aşağıya direkt konunu/notunu yazabilirsin.\n",
-            "sys",
-        )
-        self._study_output.configure(state="disabled")
+
+        # Rich Typography Tags (Astra AI clean styling — ZERO raw ### or **)
+        self._study_output.tag_config("user_badge", foreground="#050608", background=C_PRI, font=font_body_bold(9), spacing1=10)
+        self._study_output.tag_config("user_msg", foreground="#FFF7E6", background="#171C28", font=font_body_bold(11), lmargin1=14, lmargin2=14, rmargin=14, spacing1=6, spacing3=8)
+        self._study_output.tag_config("ai_badge", foreground=C_PRI, font=font_body_bold(9), spacing1=12, spacing3=4)
+        self._study_output.tag_config("h1", foreground=C_PRI, font=font_display(15), spacing1=14, spacing3=6)
+        self._study_output.tag_config("h2", foreground=C_GOLD, font=font_display(13), spacing1=12, spacing3=5)
+        self._study_output.tag_config("h3", foreground="#7DD3FC", font=font_body_bold(11), spacing1=9, spacing3=3)
+        self._study_output.tag_config("body", foreground="#E2E8F0", font=font_body(11))
+        self._study_output.tag_config("bold", foreground="#FFFFFF", font=font_body_bold(11))
+        self._study_output.tag_config("bullet", foreground="#E2E8F0", font=font_body(11), lmargin1=18, lmargin2=32, spacing1=2, spacing3=3)
+        self._study_output.tag_config("bullet_bold", foreground="#FFFFFF", font=font_body_bold(11), lmargin1=18, lmargin2=32)
+        self._study_output.tag_config("bullet_dot", foreground=C_PRI, font=font_body_bold(11), lmargin1=18, lmargin2=32)
+        self._study_output.tag_config("code_inline", foreground="#67E8F9", background="#151C2C", font=("Consolas", 10))
+        self._study_output.tag_config("code_block", foreground="#86EFAC", background="#101624", font=("Consolas", 10), lmargin1=20, lmargin2=20, rmargin=20, spacing1=3, spacing3=3)
+        self._study_output.tag_config("callout", foreground="#FDE68A", background="#1D180F", font=font_body_bold(10), lmargin1=16, lmargin2=16, rmargin=16, spacing1=6, spacing3=6)
+        self._study_output.tag_config("divider", foreground="#252C3D", font=font_body(8), spacing1=8, spacing3=8)
+        self._study_output.tag_config("sys", foreground=C_SUBTEXT, font=font_body(10), spacing1=4, spacing3=4)
+
+        self._render_study_welcome()
+
+        # ── SUBTAB 2: Astra AI Interactive Clickable Quiz Panel ──
+        self._study_quiz_frame = tk.Frame(self._study_stage, bg="#0B0E15", highlightbackground=C_BORDER, highlightthickness=1)
+        self._quiz_data: dict = {}
+        self._quiz_idx = 0
+        self._quiz_score = 0
+        self._quiz_wrong_topics: list[str] = []
+        self._quiz_answered = False
+        self._render_quiz_empty()
+
+        # ── SUBTAB 3: Click-to-Flip Flashcards Panel ──
+        self._study_cards_frame = tk.Frame(self._study_stage, bg="#0B0E15", highlightbackground=C_BORDER, highlightthickness=1)
+        self._cards_data: dict = {}
+        self._cards_idx = 0
+        self._cards_flipped = False
+        self._render_cards_empty()
+
+        # Quick Astra AI Follow-up Chips
+        chip_row = tk.Frame(ws_in, bg=C_CARD)
+        chip_row.pack(fill="x", pady=(0, 8))
+        for c_lbl, c_prompt in (
+            ("✨ Daha basit anlat", "Bunu hiç bilmeyen birine anlatır gibi çok daha basit ve günlük örnekle tekrar anlat."),
+            ("✏️ Örnek soru çöz", "Bu konudan sınav ayarında 1 örnek soru yaz ve adım adım çöz."),
+            ("📐 Formüller & Kurallar", "Bu belgedeki tüm formülleri, kuralları ve kritik kod kalıplarını madde madde çıkar."),
+            ("⚠️ Sınavda ne çıkar?", "Hocaların bu konudan en çok sorduğu 5 sınav sorusu tipini ve tuzaklarını söyle."),
+        ):
+            tk.Button(
+                chip_row, text=c_lbl,
+                command=lambda p=c_prompt: self._study_quick_followup(p),
+                fg=C_SUBTEXT, bg=C_PANEL, activeforeground=C_PRI, activebackground=C_HOVER,
+                font=font_body(8), borderwidth=0, cursor="hand2",
+                highlightthickness=1, highlightbackground=C_DIVIDER, padx=10, pady=4,
+            ).pack(side="left", padx=(0, 6))
 
         # Bottom Question / Note Paste Input
         in_row = tk.Frame(ws_in, bg=C_CARD)
@@ -1234,15 +1308,348 @@ class VorionUI:
             insertbackground=C_PRI, borderwidth=0, font=font_body(10),
             highlightthickness=1, highlightbackground=C_BORDER, highlightcolor=C_PRI,
         )
-        q_ent.pack(side="left", fill="x", expand=True, ipady=7, padx=(0, 8))
+        q_ent.pack(side="left", fill="x", expand=True, ipady=8, padx=(0, 8))
         q_ent.bind("<Return>", lambda _e: self._study_run_action("ask"))
         tk.Button(
-            in_row, text="Sor / Özetle ↵", command=lambda: self._study_run_action("ask"),
+            in_row, text="Gönder ↵", command=lambda: self._study_run_action("ask"),
             fg="#050608", bg=C_PRI, activeforeground="#050608", activebackground=C_GOLD,
-            font=font_body_bold(9), borderwidth=0, cursor="hand2", padx=14, pady=7,
+            font=font_body_bold(9), borderwidth=0, cursor="hand2", padx=18, pady=8,
         ).pack(side="right")
 
         self._refresh_study_sidebar()
+
+    def _switch_study_subtab(self, key: str):
+        self._study_subtab = key
+        for k, btn in self._study_subtab_btns.items():
+            active = (k == key)
+            btn.configure(
+                fg="#050608" if active else C_SUBTEXT,
+                bg=C_PRI if active else C_PANEL,
+            )
+        for fr in (self._study_tutor_frame, self._study_quiz_frame, self._study_cards_frame):
+            fr.pack_forget()
+        target = {
+            "tutor": self._study_tutor_frame,
+            "quiz": self._study_quiz_frame,
+            "cards": self._study_cards_frame,
+        }.get(key, self._study_tutor_frame)
+        target.pack(fill="both", expand=True)
+
+    def _render_study_welcome(self):
+        self._study_output.configure(state="normal")
+        self._study_output.delete("1.0", tk.END)
+        self._study_output.insert(tk.END, "🎓 V.O.R.I.O.N · Astra AI Çalışma Stüdyosu\n", "h1")
+        self._study_output.insert(
+            tk.END,
+            "PDF, fotoğraf, Word (.docx) veya ders notu yükle; ardından yukarıdan istediğin çalışma modunu seç:\n\n",
+            "sys",
+        )
+        for ico, title, desc in (
+            ("📑", "Akıllı Özet: ", "Sınav odaklı, ham kodsuz, 2 dakikada taranabilir yapılandırılmış çalışma kağıdı."),
+            ("🎓", "Adım Adım Anlat: ", "Feynman & Sokratik yöntemle günlük benzetmeler, çözümlü örnek ve kontrol sorusu."),
+            ("🎯", "İnteraktif Quiz: ", "Tıklanabilir A/B/C/D şıkları, anında Yeşil/Kırmızı geri bildirim ve açıklamalı skor ekranı."),
+            ("🃏", "Bilgi Kartları: ", "Tıkla-çevir çalışma kartlarıyla kavram ve formülleri hızlı ezberle."),
+        ):
+            self._study_output.insert(tk.END, f"{ico} ", "bullet_dot")
+            self._study_output.insert(tk.END, title, "bullet_bold")
+            self._study_output.insert(tk.END, desc + "\n", "bullet")
+        self._study_output.configure(state="disabled")
+
+    def _insert_inline_md(self, text: str, base_tag: str = "body", bold_tag: str = "bold"):
+        """Satır içindeki **kalın** ve `kod` işaretlerini temizleyip zengin etiketlerle ekler."""
+        import re as _re
+        pattern = _re.compile(r"(\*\*[^*]+\*\*|`[^`]+`)")
+        pos = 0
+        for m in pattern.finditer(text):
+            if m.start() > pos:
+                self._study_output.insert(tk.END, text[pos:m.start()], base_tag)
+            tok = m.group(0)
+            if tok.startswith("**") and tok.endswith("**"):
+                self._study_output.insert(tk.END, tok[2:-2], bold_tag)
+            elif tok.startswith("`") and tok.endswith("`"):
+                self._study_output.insert(tk.END, f" {tok[1:-1]} ", "code_inline")
+            pos = m.end()
+        if pos < len(text):
+            self._study_output.insert(tk.END, text[pos:], base_tag)
+
+    def _render_rich_markdown(self, md_text: str):
+        """Ham Markdown'ı (###, **, ```, ---, -) temiz ve modern Astra AI görünümüne dönüştürür."""
+        import re as _re
+        in_code = False
+        for raw_line in (md_text or "").splitlines():
+            line = raw_line.rstrip()
+            stripped = line.strip()
+            if stripped.startswith("```"):
+                in_code = not in_code
+                continue
+            if in_code:
+                self._study_output.insert(tk.END, "  " + line + "\n", "code_block")
+                continue
+            if not stripped:
+                self._study_output.insert(tk.END, "\n", "body")
+                continue
+            if stripped in ("---", "***", "___"):
+                self._study_output.insert(tk.END, "─" * 78 + "\n", "divider")
+                continue
+            if stripped.startswith("### "):
+                self._study_output.insert(tk.END, stripped[4:].replace("**", "") + "\n", "h3")
+                continue
+            if stripped.startswith("## "):
+                self._study_output.insert(tk.END, stripped[3:].replace("**", "") + "\n", "h2")
+                continue
+            if stripped.startswith("# "):
+                self._study_output.insert(tk.END, stripped[2:].replace("**", "") + "\n", "h1")
+                continue
+            if stripped.startswith(("💡", "⚠️", "🎯", "🤔")) and not stripped.startswith("-"):
+                self._study_output.insert(tk.END, "  " + stripped.replace("**", "") + "\n", "callout")
+                continue
+            m_bul = _re.match(r"^[-*•]\s+(.*)$", stripped)
+            if m_bul:
+                self._study_output.insert(tk.END, "•  ", "bullet_dot")
+                self._insert_inline_md(m_bul.group(1), base_tag="bullet", bold_tag="bullet_bold")
+                self._study_output.insert(tk.END, "\n", "bullet")
+                continue
+            m_num = _re.match(r"^(\d+[\.\)])\s+(.*)$", stripped)
+            if m_num:
+                self._study_output.insert(tk.END, m_num.group(1) + " ", "bullet_dot")
+                self._insert_inline_md(m_num.group(2), base_tag="bullet", bold_tag="bullet_bold")
+                self._study_output.insert(tk.END, "\n", "bullet")
+                continue
+            self._insert_inline_md(stripped, base_tag="body", bold_tag="bold")
+            self._study_output.insert(tk.END, "\n", "body")
+
+    def _study_quick_followup(self, prompt: str):
+        self._study_q_var.set(prompt)
+        self._study_run_action("ask")
+
+    # ── Interactive Clickable Quiz UI ────────────────────────────────────────
+    def _render_quiz_empty(self, msg: str = "Henüz aktif quiz yok. Yukarıdan '🎯 İnteraktif Quiz' butonuna basarak yüklediğin belgeden tıklanabilir sınav oluştur."):
+        for w in self._study_quiz_frame.winfo_children():
+            w.destroy()
+        box = tk.Frame(self._study_quiz_frame, bg="#0B0E15")
+        box.place(relx=0.5, rely=0.45, anchor="center")
+        tk.Label(box, text="🎯 İnteraktif Sınav Stüdyosu", fg=C_PRI, bg="#0B0E15", font=font_display(16)).pack(pady=(0, 8))
+        tk.Label(box, text=msg, fg=C_SUBTEXT, bg="#0B0E15", font=font_body(10), wraplength=540, justify="center").pack(pady=(0, 16))
+        tk.Button(
+            box, text="🎯 8 Soruluk İnteraktif Quiz Üret", command=lambda: self._study_run_action("interactive_quiz"),
+            fg="#050608", bg=C_PRI, activeforeground="#050608", activebackground=C_GOLD,
+            font=font_body_bold(10), borderwidth=0, cursor="hand2", padx=18, pady=9,
+        ).pack()
+
+    def _render_quiz_question(self):
+        for w in self._study_quiz_frame.winfo_children():
+            w.destroy()
+        qs = self._quiz_data.get("questions") or []
+        total = len(qs)
+        if not qs:
+            self._render_quiz_empty()
+            return
+        if self._quiz_idx >= total:
+            self._render_quiz_summary()
+            return
+
+        q = qs[self._quiz_idx]
+        self._quiz_answered = False
+        wrap = tk.Frame(self._study_quiz_frame, bg="#0B0E15")
+        wrap.pack(fill="both", expand=True, padx=32, pady=22)
+
+        # Header + Progress + Live Score
+        hdr = tk.Frame(wrap, bg="#0B0E15")
+        hdr.pack(fill="x", pady=(0, 10))
+        tk.Label(hdr, text=self._quiz_data.get("title", "İnteraktif Quiz"), fg=C_TEXT, bg="#0B0E15", font=font_display(13)).pack(side="left")
+        tk.Label(
+            hdr,
+            text=f"Soru {self._quiz_idx + 1} / {total}   •   Doğru: {self._quiz_score}",
+            fg=C_PRI, bg="#171C28", font=font_body_bold(9), padx=10, pady=4,
+        ).pack(side="right")
+
+        # Progress Bar
+        pbar_bg = tk.Frame(wrap, bg="#1A202E", height=6)
+        pbar_bg.pack(fill="x", pady=(0, 18))
+        pbar_bg.pack_propagate(False)
+        frac = (self._quiz_idx + 1) / max(1, total)
+        tk.Frame(pbar_bg, bg=C_PRI, height=6).place(relx=0, rely=0, relwidth=frac, relheight=1.0)
+
+        # Topic Badge + Question Card
+        q_card = tk.Frame(wrap, bg="#111622", highlightbackground=C_BORDER, highlightthickness=1, padx=22, pady=18)
+        q_card.pack(fill="x", pady=(0, 16))
+        tk.Label(q_card, text=f"🏷️  {q.get('topic', 'Genel')}", fg="#7DD3FC", bg="#111622", font=font_body_bold(8), anchor="w").pack(fill="x", pady=(0, 6))
+        tk.Label(
+            q_card, text=q["question"], fg="#FFFFFF", bg="#111622",
+            font=font_body_bold(12), anchor="w", justify="left", wraplength=780,
+        ).pack(fill="x")
+
+        # 4 Clickable Option Buttons
+        opts_box = tk.Frame(wrap, bg="#0B0E15")
+        opts_box.pack(fill="x", pady=(0, 14))
+        opt_btns: list[tk.Button] = []
+        letters = ("A", "B", "C", "D")
+
+        exp_card = tk.Frame(wrap, bg="#101826", highlightbackground=C_PRI, highlightthickness=1, padx=18, pady=12)
+        exp_lbl = tk.Label(exp_card, text="", fg="#E2E8F0", bg="#101826", font=font_body(10), anchor="w", justify="left", wraplength=780)
+        exp_lbl.pack(fill="x")
+
+        next_btn = tk.Button(
+            wrap, text="Sonraki Soru →" if self._quiz_idx + 1 < total else "Sonuçları Gör ✓",
+            command=self._quiz_next,
+            fg="#050608", bg=C_PRI, activeforeground="#050608", activebackground=C_GOLD,
+            font=font_body_bold(10), borderwidth=0, cursor="hand2", padx=20, pady=9,
+        )
+
+        def _pick(idx: int):
+            if self._quiz_answered:
+                return
+            self._quiz_answered = True
+            correct = int(q["correct_index"])
+            if idx == correct:
+                self._quiz_score += 1
+                verdict = "✅ Doğru! "
+            else:
+                verdict = f"❌ Yanlış (Doğru şık: {letters[correct]}). "
+                topic = q.get("topic") or q["question"][:40]
+                if topic not in self._quiz_wrong_topics:
+                    self._quiz_wrong_topics.append(topic)
+
+            for i, b in enumerate(opt_btns):
+                if i == correct:
+                    b.configure(bg="#113322", fg="#4ADE80", highlightbackground="#22C55E")
+                elif i == idx and idx != correct:
+                    b.configure(bg="#36141A", fg="#F87171", highlightbackground="#EF4444")
+                else:
+                    b.configure(fg=C_SUBTEXT)
+            exp_lbl.configure(text=verdict + q.get("explanation", ""))
+            exp_card.pack(fill="x", pady=(0, 12))
+            next_btn.pack(anchor="e")
+
+        for i, opt_txt in enumerate(q["options"]):
+            b = tk.Button(
+                opts_box, text=f"  {letters[i]})   {opt_txt}",
+                command=lambda idx=i: _pick(idx),
+                anchor="w", justify="left", wraplength=760,
+                fg="#E2E8F0", bg="#111520", activeforeground=C_PRI, activebackground="#1A2030",
+                font=font_body(11), borderwidth=0, cursor="hand2",
+                highlightthickness=1, highlightbackground=C_BORDER, padx=14, pady=11,
+            )
+            b.pack(fill="x", pady=4)
+            opt_btns.append(b)
+
+    def _quiz_next(self):
+        self._quiz_idx += 1
+        self._render_quiz_question()
+
+    def _render_quiz_summary(self):
+        for w in self._study_quiz_frame.winfo_children():
+            w.destroy()
+        total = max(1, len(self._quiz_data.get("questions") or []))
+        pct = round((self._quiz_score / total) * 100)
+        box = tk.Frame(self._study_quiz_frame, bg="#111622", highlightbackground=C_PRI, highlightthickness=1, padx=34, pady=28)
+        box.place(relx=0.5, rely=0.46, anchor="center")
+        tk.Label(box, text="🏆 Quiz Tamamlandı!", fg=C_PRI, bg="#111622", font=font_display(18)).pack(pady=(0, 8))
+        tk.Label(
+            box, text=f"Skorun: {self._quiz_score} / {total}  (%{pct})",
+            fg=C_GREEN if pct >= 70 else C_GOLD, bg="#111622", font=font_display(15),
+        ).pack(pady=(0, 12))
+        if self._quiz_wrong_topics:
+            tk.Label(
+                box,
+                text="Tekrar etmen önerilen konular:\n• " + "\n• ".join(self._quiz_wrong_topics[:5]),
+                fg="#FDE68A", bg="#111622", font=font_body(10), justify="left",
+            ).pack(pady=(0, 16))
+        btn_row = tk.Frame(box, bg="#111622")
+        btn_row.pack()
+        if self._quiz_wrong_topics:
+            topics_str = ", ".join(self._quiz_wrong_topics[:5])
+            tk.Button(
+                btn_row, text="🎓 Yanlışlarımı Tekrar Anlat",
+                command=lambda ts=topics_str: (
+                    self._switch_study_subtab("tutor"),
+                    self._study_quick_followup(f"Quizde şu konularda zorlandım, bana bunları çok basit ve örnekli tekrar anlat: {ts}"),
+                ),
+                fg="#050608", bg=C_PRI, font=font_body_bold(9), borderwidth=0, cursor="hand2", padx=14, pady=8,
+            ).pack(side="left", padx=6)
+        tk.Button(
+            btn_row, text="🔄 Yeni Quiz Üret",
+            command=lambda: self._study_run_action("interactive_quiz"),
+            fg=C_TEXT, bg=C_PANEL, font=font_body_bold(9), borderwidth=0,
+            highlightthickness=1, highlightbackground=C_BORDER, cursor="hand2", padx=14, pady=8,
+        ).pack(side="left", padx=6)
+
+    # ── Click-to-Flip Flashcards UI ──────────────────────────────────────────
+    def _render_cards_empty(self, msg: str = "Yukarıdan '🃏 Bilgi Kartları' butonuna basarak belgenden tıkla-çevir çalışma kartları üret."):
+        for w in self._study_cards_frame.winfo_children():
+            w.destroy()
+        box = tk.Frame(self._study_cards_frame, bg="#0B0E15")
+        box.place(relx=0.5, rely=0.45, anchor="center")
+        tk.Label(box, text="🃏 Akıllı Bilgi Kartları", fg=C_PRI, bg="#0B0E15", font=font_display(16)).pack(pady=(0, 8))
+        tk.Label(box, text=msg, fg=C_SUBTEXT, bg="#0B0E15", font=font_body(10), wraplength=520, justify="center").pack(pady=(0, 16))
+        tk.Button(
+            box, text="🃏 8 Bilgi Kartı Üret", command=lambda: self._study_run_action("flashcards"),
+            fg="#050608", bg=C_PRI, font=font_body_bold(10), borderwidth=0, cursor="hand2", padx=18, pady=9,
+        ).pack()
+
+    def _render_flashcard(self):
+        for w in self._study_cards_frame.winfo_children():
+            w.destroy()
+        cards = self._cards_data.get("cards") or []
+        if not cards:
+            self._render_cards_empty()
+            return
+        self._cards_idx = max(0, min(len(cards) - 1, self._cards_idx))
+        card = cards[self._cards_idx]
+
+        wrap = tk.Frame(self._study_cards_frame, bg="#0B0E15")
+        wrap.pack(fill="both", expand=True, padx=40, pady=28)
+
+        hdr = tk.Frame(wrap, bg="#0B0E15")
+        hdr.pack(fill="x", pady=(0, 16))
+        tk.Label(hdr, text=self._cards_data.get("title", "Bilgi Kartları"), fg=C_TEXT, bg="#0B0E15", font=font_display(13)).pack(side="left")
+        tk.Label(hdr, text=f"Kart {self._cards_idx + 1} / {len(cards)}", fg=C_PRI, bg="#171C28", font=font_body_bold(9), padx=10, pady=4).pack(side="right")
+
+        border_col = C_GREEN if self._cards_flipped else C_PRI
+        side_lbl = "ARKA YÜZ · CEVAP" if self._cards_flipped else "ÖN YÜZ · KAVRAM / SORU (Çevirmek için tıkla)"
+        main_txt = card["back"] if self._cards_flipped else card["front"]
+
+        fc = tk.Frame(wrap, bg="#111622", highlightbackground=border_col, highlightthickness=2, padx=32, pady=36, cursor="hand2")
+        fc.pack(fill="both", expand=True, pady=(0, 18))
+        l1 = tk.Label(fc, text=side_lbl, fg=border_col, bg="#111622", font=font_body_bold(9))
+        l1.pack(pady=(0, 16))
+        l2 = tk.Label(fc, text=main_txt, fg="#FFFFFF", bg="#111622", font=font_display(15) if not self._cards_flipped else font_body(13), wraplength=660, justify="center")
+        l2.pack(expand=True)
+        if self._cards_flipped and card.get("hint"):
+            l3 = tk.Label(fc, text=f"💡 İpucu: {card['hint']}", fg="#FDE68A", bg="#111622", font=font_body(10), wraplength=640)
+            l3.pack(pady=(12, 0))
+            l3.bind("<Button-1>", lambda _e: self._flip_flashcard())
+        for w in (fc, l1, l2):
+            w.bind("<Button-1>", lambda _e: self._flip_flashcard())
+
+        nav = tk.Frame(wrap, bg="#0B0E15")
+        nav.pack()
+        tk.Button(
+            nav, text="← Önceki", command=lambda: self._step_flashcard(-1),
+            fg=C_TEXT, bg=C_PANEL, font=font_body_bold(9), borderwidth=0,
+            highlightthickness=1, highlightbackground=C_BORDER, cursor="hand2", padx=16, pady=8,
+        ).pack(side="left", padx=6)
+        tk.Button(
+            nav, text="🔄 Kartı Çevir", command=self._flip_flashcard,
+            fg="#050608", bg=C_PRI, font=font_body_bold(9), borderwidth=0, cursor="hand2", padx=18, pady=8,
+        ).pack(side="left", padx=6)
+        tk.Button(
+            nav, text="Sonraki →", command=lambda: self._step_flashcard(1),
+            fg=C_TEXT, bg=C_PANEL, font=font_body_bold(9), borderwidth=0,
+            highlightthickness=1, highlightbackground=C_BORDER, cursor="hand2", padx=16, pady=8,
+        ).pack(side="left", padx=6)
+
+    def _flip_flashcard(self):
+        self._cards_flipped = not self._cards_flipped
+        self._render_flashcard()
+
+    def _step_flashcard(self, delta: int):
+        cards = self._cards_data.get("cards") or []
+        if not cards:
+            return
+        self._cards_idx = (self._cards_idx + delta) % len(cards)
+        self._cards_flipped = False
+        self._render_flashcard()
 
     def _study_prompt_new_notebook(self):
         if self._nb_new_frame.winfo_ismapped():
@@ -1264,10 +1671,8 @@ class VorionUI:
     def _study_new_chat(self):
         ch = study.create_chat("Yeni Sohbet")
         self._study_chat_id = ch["id"]
-        self._study_output.configure(state="normal")
-        self._study_output.delete("1.0", tk.END)
-        self._study_output.insert(tk.END, "Yeni sohbet başlatıldı. Bir dosya yükle veya konunu yaz.\n", "sys")
-        self._study_output.configure(state="disabled")
+        self._switch_study_subtab("tutor")
+        self._render_study_welcome()
         self._refresh_study_sidebar()
 
     def _set_study_section(self, mode: str, nb_id: str | None = None):
@@ -1281,12 +1686,17 @@ class VorionUI:
         if not ch:
             return
         self._study_chat_id = chat_id
+        self._switch_study_subtab("tutor")
         self._study_output.configure(state="normal")
         self._study_output.delete("1.0", tk.END)
         for m in ch.get("messages", []):
-            tag = "user" if m.get("sender") == "user" else "ai"
-            prefix = "Sen: " if tag == "user" else "V.O.R.I.O.N:\n"
-            self._study_output.insert(tk.END, f"{prefix}{m.get('text', '')}\n\n", tag)
+            if m.get("sender") == "user":
+                self._study_output.insert(tk.END, " SEN ", "user_badge")
+                self._study_output.insert(tk.END, f"\n{m.get('text', '')}\n\n", "user_msg")
+            else:
+                self._study_output.insert(tk.END, "✦ V.O.R.I.O.N · ASTRA EĞİTMEN\n", "ai_badge")
+                self._render_rich_markdown(m.get("text", ""))
+                self._study_output.insert(tk.END, "\n", "body")
         self._study_output.see(tk.END)
         self._study_output.configure(state="disabled")
 
@@ -1408,7 +1818,15 @@ class VorionUI:
     def _append_study_text(self, tag: str, text: str):
         def _do():
             self._study_output.configure(state="normal")
-            self._study_output.insert(tk.END, text + "\n\n", tag)
+            if tag == "user":
+                self._study_output.insert(tk.END, " SEN ", "user_badge")
+                self._study_output.insert(tk.END, f"\n{text}\n\n", "user_msg")
+            elif tag == "ai":
+                self._study_output.insert(tk.END, "✦ V.O.R.I.O.N · ASTRA EĞİTMEN\n", "ai_badge")
+                self._render_rich_markdown(text)
+                self._study_output.insert(tk.END, "\n", "body")
+            else:
+                self._study_output.insert(tk.END, text + "\n\n", "sys")
             self._study_output.see(tk.END)
             self._study_output.configure(state="disabled")
         self.root.after(0, _do)
@@ -1420,11 +1838,55 @@ class VorionUI:
         if q:
             self._study_q_var.set("")
         fid = self._study_selected_file
+
+        # İnteraktif Tıklanabilir Quiz modu
+        if mode == "interactive_quiz":
+            self._switch_study_subtab("quiz")
+            self._render_quiz_empty("🎯 Astra AI kavrama soruları ve detaylı açıklamalar hazırlanıyor... (birkaç saniye)")
+            def _quiz_worker():
+                res = study.generate_interactive_quiz(file_id=fid, text=q, count=8)
+                def _apply():
+                    if res.get("ok"):
+                        self._quiz_data = res
+                        self._quiz_idx = 0
+                        self._quiz_score = 0
+                        self._quiz_wrong_topics = []
+                        self._render_quiz_question()
+                    else:
+                        self._render_quiz_empty(f"Quiz üretilemedi: {res.get('error', 'Hata')}")
+                self.root.after(0, _apply)
+            threading.Thread(target=_quiz_worker, daemon=True).start()
+            return
+
+        # Tıkla-Çevir Bilgi Kartları modu
+        if mode == "flashcards":
+            self._switch_study_subtab("cards")
+            self._render_cards_empty("🃏 Kritik kavramlar ve formüllerden bilgi kartları hazırlanıyor...")
+            def _cards_worker():
+                res = study.generate_flashcards(file_id=fid, text=q, count=8)
+                def _apply():
+                    if res.get("ok"):
+                        self._cards_data = res
+                        self._cards_idx = 0
+                        self._cards_flipped = False
+                        self._render_flashcard()
+                    else:
+                        self._render_cards_empty(f"Kart üretilemedi: {res.get('error', 'Hata')}")
+                self.root.after(0, _apply)
+            threading.Thread(target=_cards_worker, daemon=True).start()
+            return
+
+        self._switch_study_subtab("tutor")
         if not self._study_chat_id:
             ch = study.create_chat(q[:40] if q else "Ders & Özet")
             self._study_chat_id = ch["id"]
 
-        label_map = {"summarize": "📝 Özet çıkarılıyor...", "teach": "🎓 Ders anlatımı hazırlanıyor...", "quiz": "🎯 Sınav soruları hazırlanıyor...", "ask": f"Sen: {q}"}
+        label_map = {
+            "summarize": "📑 Akıllı özet hazırlanıyor...",
+            "teach": "🎓 Adım adım Astra AI ders anlatımı hazırlanıyor...",
+            "quiz": "🎯 Sınav soruları hazırlanıyor...",
+            "ask": q,
+        }
         self._append_study_text("user", label_map.get(mode, q))
 
         def _worker():
@@ -1434,7 +1896,7 @@ class VorionUI:
                 res = study.teach_or_summarize_text(q, mode="teach" if mode == "ask" else mode)
             study.append_chat_message(self._study_chat_id, "user", q or mode)
             study.append_chat_message(self._study_chat_id, "vorion", res)
-            self._append_study_text("ai", f"V.O.R.I.O.N:\n{res}")
+            self._append_study_text("ai", res)
             self.root.after(0, self._refresh_study_sidebar)
 
         threading.Thread(target=_worker, daemon=True).start()

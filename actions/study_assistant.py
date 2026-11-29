@@ -300,60 +300,78 @@ def _build_content_parts(file_rec: dict, file_path: Path) -> list:
 
 
 def _study_prompt(mode: str, filename: str = "", question: str = "") -> str:
-    header = f"Dosya/Not: {filename}\n" if filename else ""
+    header = f"Kaynak Belge/Not: {filename}\n" if filename else ""
     if mode == "summarize":
         return (
-            "Sen V.O.R.I.O.N'un uzman Türkçe ders ve özet asistanısın.\n"
+            "Sen Astra AI kalitesinde, Türkiye'deki üniversite ve lise müfredatına hakim uzman bir Türkçe ders özetleme eğitmenisin.\n"
             f"{header}"
-            "Görev: Aşağıdaki notu / belgeyi öğrenciler için son derece net, düzenli ve akılda kalıcı şekilde ÖZETLE.\n"
-            "Şu başlıkları kullan:\n"
-            "📌 ANA FİKİR (2-3 cümle)\n"
-            "📝 ÖNEMLİ KAVRAMLAR & MADDELER (en kritik bilgiler, madde madde)\n"
-            "📐 FORMÜLLER / KURALLAR (varsa açıkla)\n"
-            "🎯 SINAVDA ÇIKABİLECEK 3 KRİTİK NOKTA\n"
-            "Gereksiz uzatma yapma, Türkçe ve anlaşılır yaz."
+            "KURAL: Uzun, sıkıcı metin duvarları YAZMA. Öğrencinin 2 dakikada tüm konuyu kavrayıp sınavdan tam puan alacağı net, yüksek verimli bir çalışma kağıdı üret.\n"
+            "Tam olarak şu yapıyı kullan:\n"
+            "## 📌 Tek Bakışta Ana Fikir\n"
+            "(En fazla 2-3 cümleyle konunun kalbini özetle.)\n\n"
+            "## 🔑 Kritik Kavramlar ve Tanımlar\n"
+            "(Her kavramı `- **Kavram:** 1 cümlelik net açıklama` şeklinde madde madde yaz.)\n\n"
+            "## 📐 Formüller, Kod Kalıpları ve Kurallar\n"
+            "(Belgede formül, algoritma, sözde kod veya kural varsa temiz kod blokları veya maddelerle göster; yoksa bu bölümü kısa tut.)\n\n"
+            "## ⚠️ Sınavda Çıkabilecek 5 Kritik Nokta ve Tuzak\n"
+            "(Hocaların en çok sorduğu karşılaştırmaları ve öğrencilerin sık yaptığı hataları numaralı listele.)\n"
+            "Dil: Akıcı, net, gereksiz dolgusuz Türkçe."
         )
     if mode == "teach":
         return (
-            "Sen V.O.R.I.O.N'un sabırlı, anlaşılır ve etkili Türkçe öğretmenisin.\n"
+            "Sen Astra AI tarzında çalışan, Feynman ve Sokratik yöntemle öğreten elit bir Türkçe özel ders öğretmenisin.\n"
             f"{header}"
-            "Görev: Bu konuyu hiç bilmeyen bir öğrenciye öğretir gibi ADIM ADIM DERS ANLAT.\n"
-            "Şu yapıyı izle:\n"
-            "1️⃣ Basit Giriş & Günlük Hayattan Benzetme\n"
-            "2️⃣ Adım Adım Konu Anlatımı (alt başlıklarla)\n"
-            "3️⃣ Çözümlü Örnek Soru\n"
-            "4️⃣ Kendini Dene (1 kısa pekiştirme sorusu)\n"
-            "Açık, akıcı ve motive edici Türkçe kullan."
+            "KURAL: Ansiklopedi gibi düz metin dökme! Öğrenciyle birebir konuşur gibi, adım adım, görsel ve akılda kalıcı anlat.\n"
+            "Tam olarak şu yapıyı izle:\n"
+            "## 🎯 30 Saniyede Sezgi & Günlük Hayat Benzetmesi\n"
+            "(Konuyu günlük hayattan çok net bir örnekle sezgisel olarak kavrat.)\n\n"
+            "## 🧩 Adım Adım Konu Anlatımı\n"
+            "### Adım 1: Temel Mantık\n"
+            "### Adım 2: Nasıl Çalışır / Yapı Taşları\n"
+            "### Adım 3: Uygulama ve Bağlantılar\n"
+            "(Her adımda kısa paragraflar ve vurucu maddeler kullan.)\n\n"
+            "## ✏️ Çözümlü Örnek (Adım Adım)\n"
+            "(Sınav ayarında 1 somut örnek soru koy ve çözümünü 1., 2., 3. adım diye gerekçesiyle göster.)\n\n"
+            "## 💡 Sınav İpucu & Sık Yapılan Hata\n"
+            "(Tek bir kritik uyarı ver.)\n\n"
+            "## 🤔 Sıra Sende (Mini Kontrol Sorusu)\n"
+            "(Öğrencinin konuyu anlayıp anlamadığını ölçen 1 kısa soru sor; cevabını hemen söyleme, 'Cevabını aşağıya yaz, birlikte kontrol edelim!' de.)"
         )
     if mode == "quiz":
         return (
-            "Sen V.O.R.I.O.N'un sınav hazırlık asistanısın.\n"
+            "Sen Astra AI kalitesinde bir sınav hazırlık uzmanısın.\n"
             f"{header}"
-            "Görev: Bu içeriğe göre 5 adet çoktan seçmeli (A-B-C-D) sınav sorusu hazırla.\n"
-            "Soruların en altında '✅ CEVAP ANAHTARI VE KISA AÇIKLAMALAR' bölümünü ekle.\n"
-            "Tamamen Türkçe ve net yaz."
+            "Görev: Belgedeki gerçek kavramlara, karşılaştırmalara ve uygulamalara dayalı 10 adet kaliteli çoktan seçmeli (A-B-C-D) soru hazırla.\n"
+            "Ezber değil kavrama ölçen çeldiriciler kullan. En sonda '## ✅ Cevap Anahtarı ve Kısa Açıklamalar' bölümünü ekle."
         )
     q = (question or "Bu belgeyi açıkla ve özetle.").strip()
     return (
-        "Sen V.O.R.I.O.N'un uzman ders ve belge analiz asistanısın.\n"
+        "Sen Astra AI tarzında çalışan uzman bir Türkçe özel ders öğretmenisin.\n"
         f"{header}"
-        f"Kullanıcının sorusu: {q}\n"
-        "Cevabı belgedeki/nottaki bilgilere dayanarak net, öğretici ve Türkçe ver."
+        f"Öğrencinin sorusu / isteği: {q}\n"
+        "Kurallar:\n"
+        "- Belgedeki/nottaki bilgilere dayanarak net, adım adım ve öğretici Türkçe yanıt ver.\n"
+        "- Gerektiğinde `##` başlıklar, maddeler, kod/formül blokları ve kısa örnekler kullan.\n"
+        "- Öğrenci test/quiz isterse kavrama ölçen kaliteli sorular üret.\n"
+        "- Sonunda öğrenmeyi pekiştiren kısa bir ipucu veya sonraki adım önerisi ekle."
     )
 
 
-def _call_gemini_study(contents: list) -> str:
+def _call_gemini_study(contents: list, json_mode: bool = False) -> str:
     api_key = str(get_app_config_value("gemini_api_key", "") or "").strip()
     if not api_key:
         return "Gemini API anahtarı eksik — önce Ayarlar'dan API anahtarını gir."
     client = genai.Client(api_key=api_key)
     last_exc = None
+    cfg_kwargs = {"temperature": 0.25 if json_mode else 0.35}
+    if json_mode:
+        cfg_kwargs["response_mime_type"] = "application/json"
     for model in STUDY_MODELS:
         try:
             resp = client.models.generate_content(
                 model=model,
                 contents=contents,
-                config=types.GenerateContentConfig(temperature=0.3),
+                config=types.GenerateContentConfig(**cfg_kwargs),
             )
             txt = str(getattr(resp, "text", "") or "").strip()
             if txt:
@@ -362,6 +380,147 @@ def _call_gemini_study(contents: list) -> str:
             last_exc = exc
             continue
     return f"Analiz tamamlanamadı: {last_exc}"
+
+
+def _extract_json_block(raw: str) -> dict | None:
+    s = (raw or "").strip()
+    if s.startswith("```"):
+        lines = s.splitlines()
+        if lines and lines[0].startswith("```"):
+            lines = lines[1:]
+        if lines and lines[-1].strip() == "```":
+            lines = lines[:-1]
+        s = "\n".join(lines).strip()
+    try:
+        obj = json.loads(s)
+        return obj if isinstance(obj, dict) else None
+    except Exception:
+        start = s.find("{")
+        end = s.rfind("}")
+        if start != -1 and end > start:
+            try:
+                obj = json.loads(s[start:end + 1])
+                return obj if isinstance(obj, dict) else None
+            except Exception:
+                return None
+    return None
+
+
+def generate_interactive_quiz(
+    file_id: str = "",
+    text: str = "",
+    count: int = 8,
+    difficulty: str = "orta",
+) -> dict:
+    """Astra AI tarzı tıklanabilir interaktif quiz için yapısal JSON soru seti üretir."""
+    n = max(3, min(15, int(count or 8)))
+    parts: list = []
+    title_hint = "Konu"
+    if file_id:
+        rec, path = get_file_record(file_id)
+        if rec and path:
+            parts.extend(_build_content_parts(rec, path))
+            title_hint = rec["name"]
+    if text and text.strip():
+        parts.append(types.Part.from_text(text=f"[Kullanıcı Notu/Konusu]\n{text.strip()[:40000]}"))
+        if title_hint == "Konu":
+            title_hint = text.strip()[:42]
+    if not parts:
+        return {"ok": False, "error": "Quiz üretmek için önce bir dosya yükleyin veya konu yazın."}
+
+    prompt = (
+        f"Sen Astra AI kalitesinde bir Türkçe sınav hazırlık uzmanısın.\n"
+        f"Aşağıdaki materyalden zorluk seviyesi '{difficulty}' olan, ezber yerine KAVRAMA ve UYGULAMA ölçen tam {n} adet çoktan seçmeli soru üret.\n"
+        "SADECE geçerli JSON döndür, başka hiçbir açıklama ekleme. Şema:\n"
+        "{\n"
+        '  "title": "Kısa Konu Başlığı — İnteraktif Quiz",\n'
+        '  "questions": [\n'
+        "    {\n"
+        '      "topic": "Alt konu adı (2-4 kelime)",\n'
+        '      "question": "Net, anlaşılır Türkçe soru metni",\n'
+        '      "options": ["Şık 1 metni (A) öneki koyma", "Şık 2", "Şık 3", "Şık 4"],\n'
+        '      "correct_index": 0,\n'
+        '      "explanation": "Doğru şıkkın neden doğru olduğunu ve temel kavramı 2 cümlede açıkla."\n'
+        "    }\n"
+        "  ]\n"
+        "}\n"
+        "Kurallar: Her soruda tam 4 şık olmalı, correct_index 0..3 arası tam sayı olmalı, çeldiriciler mantıklı olmalı."
+    )
+    raw = _call_gemini_study([types.Part.from_text(text=prompt)] + parts, json_mode=True)
+    data = _extract_json_block(raw)
+    if not data or not isinstance(data.get("questions"), list):
+        return {"ok": False, "error": raw[:300] or "Quiz JSON üretilemedi."}
+
+    valid_qs = []
+    for q in data["questions"]:
+        if not isinstance(q, dict):
+            continue
+        opts = q.get("options")
+        ci = q.get("correct_index")
+        qtxt = str(q.get("question") or "").strip()
+        if qtxt and isinstance(opts, list) and len(opts) == 4 and isinstance(ci, int) and 0 <= ci <= 3:
+            valid_qs.append({
+                "topic": str(q.get("topic") or title_hint).strip()[:48],
+                "question": qtxt,
+                "options": [str(o).strip() for o in opts],
+                "correct_index": ci,
+                "explanation": str(q.get("explanation") or "Doğru seçenek budur.").strip(),
+            })
+    if not valid_qs:
+        return {"ok": False, "error": "Geçerli soru üretilemedi."}
+    return {
+        "ok": True,
+        "title": str(data.get("title") or f"{title_hint} — İnteraktif Quiz"),
+        "questions": valid_qs,
+    }
+
+
+def generate_flashcards(file_id: str = "", text: str = "", count: int = 8) -> dict:
+    """Astra AI / Quizlet tarzı tıkla-çevir bilgi kartları üretir."""
+    n = max(4, min(16, int(count or 8)))
+    parts: list = []
+    title_hint = "Bilgi Kartları"
+    if file_id:
+        rec, path = get_file_record(file_id)
+        if rec and path:
+            parts.extend(_build_content_parts(rec, path))
+            title_hint = rec["name"]
+    if text and text.strip():
+        parts.append(types.Part.from_text(text=f"[Kullanıcı Notu/Konusu]\n{text.strip()[:40000]}"))
+    if not parts:
+        return {"ok": False, "error": "Bilgi kartı üretmek için önce bir dosya yükleyin veya konu yazın."}
+
+    prompt = (
+        f"Sen Astra AI kalitesinde bir Türkçe eğitim tasarımcısısın.\n"
+        f"Verilen materyaldeki en kritik kavramlar, formüller ve sınav noktaları için tam {n} adet akılda kalıcı bilgi kartı (flashcard) oluştur.\n"
+        "SADECE geçerli JSON döndür. Şema:\n"
+        "{\n"
+        '  "title": "Konu — Bilgi Kartları",\n'
+        '  "cards": [\n'
+        '    {"front": "Kavram adı veya kısa soru", "back": "Net, 1-3 cümlelik cevap/tanım", "hint": "Akılda tutma ipucu"}\n'
+        "  ]\n"
+        "}"
+    )
+    raw = _call_gemini_study([types.Part.from_text(text=prompt)] + parts, json_mode=True)
+    data = _extract_json_block(raw)
+    if not data or not isinstance(data.get("cards"), list):
+        return {"ok": False, "error": raw[:300] or "Bilgi kartı üretilemedi."}
+
+    valid_cards = []
+    for c in data["cards"]:
+        if isinstance(c, dict) and str(c.get("front") or "").strip() and str(c.get("back") or "").strip():
+            valid_cards.append({
+                "front": str(c["front"]).strip(),
+                "back": str(c["back"]).strip(),
+                "hint": str(c.get("hint") or "").strip(),
+            })
+    if not valid_cards:
+        return {"ok": False, "error": "Geçerli bilgi kartı üretilemedi."}
+    return {
+        "ok": True,
+        "title": str(data.get("title") or title_hint),
+        "cards": valid_cards,
+    }
 
 
 def analyze_study_file(file_id: str, mode: str = "summarize", question: str = "") -> str:

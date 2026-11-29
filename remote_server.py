@@ -1149,6 +1149,23 @@ class VorionRemoteServer:
                     self._send_json(200, {"ok": True, "result": result})
                     return
 
+                if path == "/api/study_quiz":
+                    fid = str(body.get("file_id", "")).strip()
+                    text = str(body.get("text", "")).strip()
+                    count = int(body.get("count", 8) or 8)
+                    diff = str(body.get("difficulty", "orta") or "orta")
+                    res = study.generate_interactive_quiz(file_id=fid, text=text, count=count, difficulty=diff)
+                    self._send_json(200 if res.get("ok") else 400, res)
+                    return
+
+                if path == "/api/study_flashcards":
+                    fid = str(body.get("file_id", "")).strip()
+                    text = str(body.get("text", "")).strip()
+                    count = int(body.get("count", 8) or 8)
+                    res = study.generate_flashcards(file_id=fid, text=text, count=count)
+                    self._send_json(200 if res.get("ok") else 400, res)
+                    return
+
                 if path == "/api/delete_file":
                     ok = study.delete_file(str(body.get("file_id", "")))
                     self._send_json(200, {"ok": ok})
