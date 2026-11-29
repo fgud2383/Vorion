@@ -204,6 +204,12 @@ class VorionLive:
         self._remote_server.on_command       = self._on_text_command
         self._remote_server.get_ui_state     = lambda: self.ui._vorion_state
         self._remote_server.on_status_change = self.ui.update_remote_info
+        def _on_remote_file_received(info: dict):
+            fn = info.get("filename", "dosya")
+            self.ui.write_log(f"SYS: 📁 Telefondan dosya alındı: {fn} (İndirilenler\\VORION_Gelen)")
+            self._mascot_say(f"📁 Telefondan dosya geldi: {fn}", duration_ms=5500)
+            self.ui.play_success_sfx()
+        self._remote_server.on_file_received = _on_remote_file_received
         self.ui.on_log_mirror                = self._remote_server.push_log
         self.ui.on_remote_toggle             = self._on_remote_toggle
         self.ui.on_remote_save_account       = self._remote_server.set_credentials

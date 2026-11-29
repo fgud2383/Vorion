@@ -455,10 +455,12 @@
       <button onclick="closeDrawer()" style="background:none;border:none;color:var(--muted);font-size:18px;cursor:pointer;">✕</button>
     </div>
     <button class="d-item" onclick="startNewChat()"><span>✏</span><span>Yeni Sohbet</span></button>
+    <button class="d-item" onclick="triggerPcFileTransfer()"><span>📤</span><span>PC'ye Dosya / Resim / PDF Gönder</span></button>
     <button class="d-item" onclick="openStudyTab('library')"><span>⊞</span><span>Kitaplık (Dosyalar)</span></button>
     <button class="d-item" onclick="openStudyTab('images')"><span>🖼</span><span>Resimler</span></button>
     <button class="d-item" onclick="openStudyTab('study')"><span>🎓</span><span>Ders & Özet</span></button>
     <button class="d-item" onclick="closeStudyTab()"><span>🏠</span><span>Ana Ekran (PC Kontrol)</span></button>
+    <button class="d-item" onclick="openOfflineSettings()"><span>⚙</span><span>Bağımsız Mod & WOL Ayarları</span></button>
 
     <div class="d-sec">
       <span>Not defterleri</span>
@@ -478,10 +480,20 @@
       </div>
       <div style="display:flex;align-items:center;gap:5px;">
         <button id="audioToggleBtn" onclick="togglePhoneAudio()" style="background:var(--card);border:1px solid var(--border);color:var(--amber);border-radius:999px;padding:4px 8px;font-size:11px;font-weight:700;cursor:pointer;">🔊 Ses</button>
-        <div class="status-pill"><span class="dot" id="connDot"></span><span id="connText">Bağlı</span></div>
+        <div class="status-pill" onclick="openOfflineSettings()" style="cursor:pointer;" title="Bağlantı / Bağımsız Mod Ayarları"><span class="dot" id="connDot"></span><span id="connText">Bağlı</span></div>
         <button onclick="doLogout()" title="Çıkış Yap" style="background:var(--card);border:1px solid var(--border);color:var(--muted);border-radius:999px;padding:4px 7px;font-size:10px;cursor:pointer;">Çıkış</button>
       </div>
     </header>
+
+    <!-- PC Kapalı / Bağımsız Mod Bilgi Çubuğu -->
+    <div id="offlineBanner" class="hidden" style="display:none;align-items:center;justify-content:space-between;gap:6px;padding:7px 12px;background:#1A140B;border-bottom:1px solid #4A3516;font-size:11px;flex-shrink:0;">
+      <span style="color:#FDE68A;font-weight:700;">📡 PC Kapalı • Bağımsız AI Aktif</span>
+      <div style="display:flex;gap:5px;flex-shrink:0;">
+        <button type="button" onclick="triggerWakeOnLan()" style="background:var(--amber);color:#050608;border:none;border-radius:7px;padding:4px 8px;font-size:10px;font-weight:800;cursor:pointer;">⚡ Uyandır</button>
+        <button type="button" onclick="openOfflineSettings()" style="background:#1F2430;color:var(--text);border:1px solid var(--border);border-radius:7px;padding:4px 8px;font-size:10px;font-weight:700;cursor:pointer;">⚙ Ayar</button>
+        <button type="button" onclick="showLogin('Bilgisayara bağlanmak için giriş yapın.')" style="background:#1F2430;color:var(--amber);border:1px solid var(--border);border-radius:7px;padding:4px 8px;font-size:10px;font-weight:700;cursor:pointer;">🔄 PC Bağlan</button>
+      </div>
+    </div>
 
     <section class="telemetry">
       <div class="stat"><div class="stat-lbl">CPU</div><div class="stat-val" id="sCpu">--%</div></div>
@@ -497,8 +509,9 @@
         <div class="hero-win" id="activeWin">PC Aktif Pencere: --</div>
       </section>
 
-      <div class="grid-title">Uzaktan PC Komutları</div>
+      <div class="grid-title">Uzaktan PC Komutları & Dosya Transferi</div>
       <section class="actions">
+        <button class="act-btn" onclick="triggerPcFileTransfer()" style="border-color:rgba(245,161,28,0.45);"><span class="act-ico">📤</span>PC'ye Dosya</button>
         <button class="act-btn" onclick="quickAction('open_downloads')"><span class="act-ico">📂</span>İndirilenler</button>
         <button class="act-btn" onclick="quickAction('open_desktop')"><span class="act-ico">🖥</span>Masaüstü</button>
         <button class="act-btn" onclick="openScreenshot()"><span class="act-ico">📺</span>Canlı Kontrol</button>
@@ -533,14 +546,16 @@
     </div>
 
     <form class="cmd-bar" id="cmdForm">
+      <input type="file" id="pcTransferInput" class="hidden" style="display:none;" multiple accept="*/*" />
       <input type="file" id="fileUploadInput" class="hidden" style="display:none;" accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,.md,.docx,.py,.cpp,.json,.csv" />
-      <button class="attach-btn" type="button" onclick="document.getElementById('fileUploadInput').click()" title="Dosya / Fotoğraf Yükle">📎</button>
+      <button class="attach-btn" type="button" onclick="triggerPcFileTransfer()" title="PC'ye Resim / PDF / Dosya Gönder" style="font-size:15px;">📤</button>
+      <button class="attach-btn" type="button" onclick="document.getElementById('fileUploadInput').click()" title="Ders / AI Analiz İçin Dosya Ekle">📎</button>
       <input class="cmd-input" id="cmdInput" type="text" placeholder="Konuş, soru sor veya komut yaz..." autocomplete="off" />
       <button class="send-btn" type="submit">Gönder</button>
     </form>
   </div>
 
-  <!-- 100% Linkless Account Login Modal (Sadece Kullanıcı Adı + Şifre) -->
+  <!-- 100% Linkless Account Login Modal (Sadece Kullanıcı Adı + Şifre + PC Kapalıyken Bağımsız Mod & WOL) -->
   <div class="overlay hidden" id="loginOverlay">
     <div class="modal-card">
       <h2>V.O.R.I.O.N</h2>
@@ -558,7 +573,32 @@
         <input class="pin-input" id="forgotNewPass" type="password" placeholder="Yeni Şifre (en az 4 karakter)" style="letter-spacing:0.08em;font-size:13px;" />
         <button type="button" class="primary-btn" onclick="confirmForgotReset()" style="background:var(--green);color:#050608;">✓ Şifreyi Değiştir</button>
       </div>
+      <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:8px;">
+        <button type="button" class="primary-btn" onclick="enterStandaloneMode()" style="background:#131926;color:var(--text);border:1px solid rgba(245,161,28,0.45);font-size:13px;padding:10px;">🤖 PC Kapalı — Bağımsız Modda Aç (AI Sohbet)</button>
+        <button type="button" class="primary-btn" onclick="triggerWakeOnLan(true)" style="background:#0E1A14;color:#4ADE80;border:1px solid rgba(34,197,94,0.35);font-size:13px;padding:9px;">⚡ PC'yi Uyandır (Wake-on-LAN)</button>
+      </div>
       <div class="err-txt" id="loginErr"></div>
+    </div>
+  </div>
+
+  <!-- Bağımsız Mod & Wake-on-LAN Ayarları Modal -->
+  <div class="overlay hidden" id="offlineModal">
+    <div class="modal-card" style="text-align:left;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <h2 style="font-size:16px;margin:0;">⚙ Bağımsız Mod & WOL</h2>
+        <button type="button" onclick="closeOfflineSettings()" style="background:none;border:none;color:var(--muted);font-size:18px;cursor:pointer;">✕</button>
+      </div>
+      <p style="font-size:12px;margin-bottom:12px;">PC açıkken bağlandığınızda MAC adresiniz ve API anahtarınız otomatik senkronize edilir. PC kapalıyken aşağıdan manuel de girebilirsiniz.</p>
+      <div style="font-size:11px;color:var(--amber);font-weight:700;margin-bottom:4px;">PC MAC ADRESİ (Wake-on-LAN)</div>
+      <input class="pin-input" id="wolMacInput" type="text" placeholder="Örn: AA:BB:CC:DD:EE:FF" style="letter-spacing:0.06em;font-size:13px;text-align:left;padding-left:12px;" />
+      <div style="font-size:11px;color:var(--amber);font-weight:700;margin-bottom:4px;">GEMINI API ANAHTARI (PC Kapalıyken AI Sohbet)</div>
+      <input class="pin-input" id="standaloneKeyInput" type="password" placeholder="AIza... (AndroidKeyStore şifreli)" style="letter-spacing:normal;font-size:13px;text-align:left;padding-left:12px;" />
+      <div id="standaloneKeyStatus" style="font-size:11px;color:var(--muted);margin:-4px 0 10px;"></div>
+      <div style="display:flex;gap:8px;">
+        <button type="button" class="primary-btn" onclick="saveOfflineSettings()" style="flex:1;">✓ Kaydet</button>
+        <button type="button" class="primary-btn" onclick="triggerWakeOnLan()" style="flex:1;background:#11261B;color:#4ADE80;border:1px solid rgba(34,197,94,0.4);">⚡ PC Uyandır</button>
+      </div>
+      <div id="offlineSettingsMsg" style="font-size:12px;margin-top:8px;min-height:16px;color:var(--green);"></div>
     </div>
   </div>
   <audio id="vorionAudioPlayer" playsinline></audio>
@@ -634,11 +674,14 @@
     function togglePhoneAudio() {
       phoneAudioEnabled = !phoneAudioEnabled;
       const btn = document.getElementById('audioToggleBtn');
-      btn.textContent = phoneAudioEnabled ? '🔊 Ses Açık' : '🔇 Sessiz';
+      btn.textContent = phoneAudioEnabled ? '🔊 Ses' : '🔇 Sessiz';
       btn.style.color = phoneAudioEnabled ? 'var(--amber)' : 'var(--muted)';
       if (!phoneAudioEnabled) {
         const p = document.getElementById('vorionAudioPlayer');
         p.pause();
+        if (window.VorionAndroid && typeof window.VorionAndroid.stopSpeaking === 'function') {
+          window.VorionAndroid.stopSpeaking();
+        }
         if (window.speechSynthesis) window.speechSynthesis.cancel();
       }
     }
@@ -652,10 +695,19 @@
     }
 
     function speakTextFallback(text) {
-      if (!phoneAudioEnabled || !window.speechSynthesis || !text) return;
+      if (!phoneAudioEnabled || !text) return;
+      const clean = String(text).replace(/[*#`_~]/g, ' ').replace(/\s+/g, ' ').trim();
+      if (!clean) return;
+      if (window.VorionAndroid && typeof window.VorionAndroid.speak === 'function') {
+        try {
+          window.VorionAndroid.speak(clean.slice(0, 480));
+          return;
+        } catch (e) {}
+      }
+      if (!window.speechSynthesis) return;
       try {
         window.speechSynthesis.cancel();
-        const u = new SpeechSynthesisUtterance(text);
+        const u = new SpeechSynthesisUtterance(clean.slice(0, 480));
         u.lang = 'tr-TR';
         u.rate = 1.05;
         window.speechSynthesis.speak(u);
@@ -710,10 +762,127 @@
       document.getElementById('loginOverlay').classList.add('hidden');
     }
 
+    function saveSyncedBootstrap(data) {
+      if (!data) return;
+      if (data.pc_mac && typeof data.pc_mac === 'string' && data.pc_mac.trim()) {
+        const mac = data.pc_mac.trim().toUpperCase();
+        localStorage.setItem('vorion_pc_mac', mac);
+        if (window.VorionAndroid && typeof window.VorionAndroid.saveVaultSecret === 'function') {
+          window.VorionAndroid.saveVaultSecret('pc_mac', mac);
+        }
+      }
+      if (data.gemini_api_key && typeof data.gemini_api_key === 'string' && data.gemini_api_key.trim()) {
+        const key = data.gemini_api_key.trim();
+        if (window.VorionAndroid && typeof window.VorionAndroid.saveVaultSecret === 'function') {
+          window.VorionAndroid.saveVaultSecret('gemini_api_key', key);
+        } else {
+          localStorage.setItem('vorion_ios_gemini_key', key);
+        }
+      }
+    }
+
+    let bootstrapSyncedOnce = false;
+    async function syncMobileBootstrap() {
+      if (bootstrapSyncedOnce || !token) return;
+      try {
+        const res = await apiFetch('/api/mobile_bootstrap');
+        const data = await res.json();
+        if (data && data.ok) {
+          bootstrapSyncedOnce = true;
+          saveSyncedBootstrap(data);
+        }
+      } catch (e) {}
+    }
+
+    function enterStandaloneMode() {
+      unlockPhoneAudio();
+      localStorage.setItem('vorion_offline_mode', '1');
+      hideLogin();
+      updateHybridBadge(false);
+      const hasKey = hasStandaloneAiKey();
+      const mac = getSavedPcMac();
+      appendMsg('SYS: 🤖 Bağımsız Mobil Mod aktif! PC kapalıyken de VORION ile sesli/yazılı konuşabilir'
+        + (mac ? ' veya ⚡ PC\'yi Uyandır ile bilgisayarını açabilirsin.' : 'sin. (WOL için ⚙ Ayar\'dan MAC adresini ekleyebilirsin.)'));
+      if (!hasKey) {
+        appendMsg('SYS: 🔑 Bağımsız AI sohbeti için bir kez Gemini API anahtarını eklemen gerekiyor (⚙ Ayar).');
+      }
+    }
+
+    function getSavedPcMac() {
+      if (window.VorionAndroid && typeof window.VorionAndroid.getSavedMac === 'function') {
+        const m = (window.VorionAndroid.getSavedMac() || '').trim();
+        if (m) return m;
+      }
+      return (localStorage.getItem('vorion_pc_mac') || '').trim();
+    }
+
+    function hasStandaloneAiKey() {
+      if (window.VorionAndroid && typeof window.VorionAndroid.hasVaultSecret === 'function') {
+        return !!window.VorionAndroid.hasVaultSecret('gemini_api_key');
+      }
+      return !!(localStorage.getItem('vorion_ios_gemini_key') || '').trim();
+    }
+
+    function openOfflineSettings() {
+      closeDrawer();
+      const macEl = document.getElementById('wolMacInput');
+      const keyEl = document.getElementById('standaloneKeyInput');
+      const stEl = document.getElementById('standaloneKeyStatus');
+      const msgEl = document.getElementById('offlineSettingsMsg');
+      if (macEl) macEl.value = getSavedPcMac();
+      if (keyEl) keyEl.value = '';
+      if (stEl) {
+        stEl.textContent = hasStandaloneAiKey()
+          ? '✓ Gemini API anahtarı cihaz kasasında şifreli olarak kayıtlı.'
+          : 'Henüz API anahtarı kayıtlı değil (PC açıkken bağlanınca otomatik senkronize olur).';
+        stEl.style.color = hasStandaloneAiKey() ? 'var(--green)' : 'var(--muted)';
+      }
+      if (msgEl) msgEl.textContent = '';
+      document.getElementById('offlineModal')?.classList.remove('hidden');
+    }
+
+    function closeOfflineSettings() {
+      document.getElementById('offlineModal')?.classList.add('hidden');
+    }
+
+    function saveOfflineSettings() {
+      const mac = (document.getElementById('wolMacInput')?.value || '').trim().replace(/-/g, ':').toUpperCase();
+      const key = (document.getElementById('standaloneKeyInput')?.value || '').trim();
+      const msgEl = document.getElementById('offlineSettingsMsg');
+      if (mac) {
+        if (!/^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(mac)) {
+          if (msgEl) { msgEl.style.color = 'var(--red)'; msgEl.textContent = 'Geçersiz MAC formatı (ör. AA:BB:CC:DD:EE:FF).'; }
+          return;
+        }
+        localStorage.setItem('vorion_pc_mac', mac);
+        if (window.VorionAndroid && typeof window.VorionAndroid.saveVaultSecret === 'function') {
+          window.VorionAndroid.saveVaultSecret('pc_mac', mac);
+        }
+      }
+      if (key) {
+        if (window.VorionAndroid && typeof window.VorionAndroid.saveVaultSecret === 'function') {
+          window.VorionAndroid.saveVaultSecret('gemini_api_key', key);
+        } else {
+          localStorage.setItem('vorion_ios_gemini_key', key);
+        }
+      }
+      if (msgEl) {
+        msgEl.style.color = 'var(--green)';
+        msgEl.textContent = '✓ Ayarlar güvenli kasaya kaydedildi!';
+      }
+      const stEl = document.getElementById('standaloneKeyStatus');
+      if (stEl && hasStandaloneAiKey()) {
+        stEl.textContent = '✓ Gemini API anahtarı cihaz kasasında şifreli olarak kayıtlı.';
+        stEl.style.color = 'var(--green)';
+      }
+      setTimeout(closeOfflineSettings, 850);
+    }
+
     function doLogout() {
       const oldTok = token;
       token = '';
       localStorage.removeItem('vorion_token');
+      localStorage.removeItem('vorion_offline_mode');
       if (oldTok && serverBase) {
         fetch(apiUrl('/api/logout'), {
           method: 'POST',
@@ -791,14 +960,17 @@
         token = data.token;
         localStorage.setItem('vorion_token', token);
         localStorage.setItem('vorion_user', data.username || username);
+        localStorage.removeItem('vorion_offline_mode');
+        saveSyncedBootstrap(data);
         document.getElementById('passInput').value = '';
         hideLogin();
         pollStatus();
         loadLibrary();
         syncPhoneContactsToPC();
+        syncMobileBootstrap();
       } catch (e) {
         errEl.style.color = 'var(--red)';
-        errEl.textContent = 'Bilgisayara ulaşılamadı. PC\'de VORION açık mı?';
+        errEl.textContent = 'PC şu an kapalı veya erişilemiyor. Aşağıdan Bağımsız Modda açabilir veya PC\'yi Uyandırabilirsin.';
       }
     }
 
@@ -1003,6 +1175,83 @@
       clearAttachedFile();
       runStudyFile(fid, mode);
     }
+
+    function triggerPcFileTransfer() {
+      closeDrawer();
+      if (!token || !pcIsOnline) {
+        appendMsg('SYS: 📤 Dosya göndermek için bilgisayarının açık ve bağlı olması gerekir (PC kapalıysa önce ⚡ PC Uyandır\'a dokunabilirsin).');
+        return;
+      }
+      document.getElementById('pcTransferInput').click();
+    }
+
+    async function openPcTransfersFolder() {
+      try {
+        const res = await apiFetch('/api/open_transfers_folder', { method: 'POST', body: '{}' });
+        const d = await res.json();
+        appendMsg('SYS: ' + (d.message || 'Gelen dosyalar klasörü PC\'de açıldı.'));
+      } catch (e) {
+        appendMsg('ERR: Klasör açılamadı.');
+      }
+    }
+
+    function readFileAsBase64(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || '').split(',')[1] || '');
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+    }
+
+    document.getElementById('pcTransferInput').addEventListener('change', async (ev) => {
+      const files = Array.from(ev.target.files || []);
+      ev.target.value = '';
+      if (!files.length) return;
+      if (!token || !pcIsOnline) {
+        appendMsg('ERR: PC bağlı değil. Dosya göndermek için PC\'nin açık olması gerekir.');
+        return;
+      }
+      let okCount = 0;
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        if (file.size > 32 * 1024 * 1024) {
+          appendMsg('ERR: "' + file.name + '" 32 MB sınırını aşıyor.');
+          continue;
+        }
+        appendMsg('SYS: 📤 "' + file.name + '" PC\'ye gönderiliyor (' + (i + 1) + '/' + files.length + ')...');
+        try {
+          const b64 = await readFileAsBase64(file);
+          const res = await apiFetch('/api/transfer_file', {
+            method: 'POST',
+            body: JSON.stringify({
+              filename: file.name,
+              content_b64: b64,
+              open_after: files.length === 1 && /\.(png|jpe?g|webp|gif|pdf)$/i.test(file.name),
+            }),
+          });
+          const d = await res.json();
+          if (d.ok) {
+            okCount++;
+            appendMsg('VORION: ✅ **' + d.filename + '** (' + (d.size_label || '') + ') bilgisayarına kaydedildi → `İndirilenler\\VORION_Gelen`');
+          } else {
+            appendMsg('ERR: ' + (d.error || 'Gönderilemedi.'));
+          }
+        } catch (e) {
+          appendMsg('ERR: "' + file.name + '" gönderilirken bağlantı hatası oluştu.');
+        }
+      }
+      if (okCount > 0) {
+        if (window.VorionAndroid?.vibrate) window.VorionAndroid.vibrate(90);
+        const box = document.getElementById('chatBox');
+        const btnWrap = document.createElement('div');
+        btnWrap.className = 'msg sys';
+        btnWrap.innerHTML = '<button class="rbtn active" style="padding:5px 10px;font-size:11px;" onclick="openPcTransfersFolder()">📂 PC\'de VORION_Gelen Klasörünü Aç</button>';
+        box.appendChild(btnWrap);
+        const main = document.getElementById('mainScroll');
+        main.scrollTop = main.scrollHeight;
+      }
+    });
 
     document.getElementById('fileUploadInput').addEventListener('change', async (ev) => {
       const file = ev.target.files && ev.target.files[0];
@@ -1374,10 +1623,90 @@
       return false;
     }
 
+    let offlineHistory = [];
+
+    async function callStandaloneAi(promptText) {
+      appendMsg('Siz: ' + promptText);
+      const box = document.getElementById('chatBox');
+      const thinkingEl = document.createElement('div');
+      thinkingEl.className = 'msg sys';
+      thinkingEl.textContent = '🤖 Bağımsız AI düşünüyor...';
+      box.appendChild(thinkingEl);
+      const main = document.getElementById('mainScroll');
+      main.scrollTop = main.scrollHeight;
+
+      const finish = (ok, replyOrErr, needKey = false) => {
+        try { thinkingEl.remove(); } catch (e) {}
+        if (ok) {
+          offlineHistory.push({ role: 'user', text: promptText });
+          offlineHistory.push({ role: 'model', text: replyOrErr });
+          if (offlineHistory.length > 14) offlineHistory = offlineHistory.slice(-14);
+          appendMsg('VORION: ' + replyOrErr);
+          speakTextFallback(replyOrErr);
+        } else {
+          appendMsg('ERR: ' + replyOrErr);
+          if (needKey) {
+            const btnWrap = document.createElement('div');
+            btnWrap.className = 'msg sys';
+            btnWrap.innerHTML = '<button class="rbtn active" style="padding:6px 12px;font-size:12px;" onclick="openOfflineSettings()">🔑 Gemini API Anahtarı Gir (1 kez)</button>';
+            box.appendChild(btnWrap);
+            main.scrollTop = main.scrollHeight;
+          }
+        }
+      };
+
+      if (window.VorionAndroid && typeof window.VorionAndroid.callStandaloneAIWithHistory === 'function') {
+        setTimeout(() => {
+          try {
+            const raw = window.VorionAndroid.callStandaloneAIWithHistory(promptText, JSON.stringify(offlineHistory));
+            const res = JSON.parse(raw || '{}');
+            if (res.ok && res.reply) finish(true, res.reply);
+            else finish(false, res.error || 'Bağımsız AI yanıt veremedi.', !!res.need_key);
+          } catch (e) {
+            finish(false, 'Bağımsız AI çağrısı başarısız.');
+          }
+        }, 40);
+        return;
+      }
+
+      // iOS PWA / Tarayıcı doğrudan Gemini HTTPS çağrısı
+      const apiKey = (localStorage.getItem('vorion_ios_gemini_key') || '').trim();
+      if (!apiKey) {
+        finish(false, 'Bağımsız mobil mod için Gemini API anahtarı kayıtlı değil.', true);
+        return;
+      }
+      try {
+        const contents = offlineHistory.slice(-10).map(h => ({ role: h.role, parts: [{ text: h.text }] }));
+        contents.push({ role: 'user', parts: [{ text: promptText }] });
+        const resp = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent(apiKey), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            system_instruction: { parts: [{ text: "Sen V.O.R.I.O.N'sun. Kullanıcının bilgisayarı kapalı olduğu için telefonda Bağımsız Mod'da çalışıyorsun. Kısa, samimi ve Türkçe yanıt ver." }] },
+            contents,
+          }),
+        });
+        const data = await resp.json();
+        const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (resp.ok && reply) finish(true, reply.trim());
+        else finish(false, data?.error?.message || ('Gemini HTTP ' + resp.status), resp.status === 401 || resp.status === 403);
+      } catch (e) {
+        finish(false, 'İnternet bağlantısı veya Gemini API hatası.');
+      }
+    }
+
     async function sendCommand(text) {
       unlockPhoneAudio();
       const clean = (text || '').trim();
       if (!clean) return;
+      const lowCmd = clean.toLocaleLowerCase('tr-TR');
+
+      // Sesli veya yazılı "PC'yi uyandır / bilgisayarı aç" komutu (PC kapalıyken bile çalışır!)
+      if (/(pc'?yi|bilgisayarı|bilgisayari|pcyi)\s*(uyandır|uyandir|aç|ac|başlat|baslat)|wake\s*on\s*lan|\bwol\b/.test(lowCmd)) {
+        appendMsg('Siz: ' + clean);
+        triggerWakeOnLan();
+        return;
+      }
 
       // Eğer eklenmiş bir dosya/fotoğraf varsa kullanıcının isteğine göre analiz et (otomatik özetleme yok!)
       if (pendingFile) {
@@ -1408,6 +1737,12 @@
       // Yerel Android komutları (Rehber, Arama, WhatsApp, Spotify, YouTube)
       if (tryHandleAndroidLocalCommand(clean)) return;
 
+      // PC kapalıysa veya oturum yoksa doğrudan Bağımsız Mobil AI ile konuş!
+      if (!pcIsOnline || !token) {
+        await callStandaloneAi(clean);
+        return;
+      }
+
       try {
         const res = await apiFetch('/api/command', {
           method: 'POST',
@@ -1418,11 +1753,20 @@
           appendMsg('VORION: ' + data.reply);
           speakTextFallback(data.reply);
         }
-      } catch (e) {}
+      } catch (e) {
+        if (e.message !== 'unauthorized') {
+          updateHybridBadge(false);
+          await callStandaloneAi(clean);
+        }
+      }
     }
 
     async function quickAction(action) {
       unlockPhoneAudio();
+      if (!token || !pcIsOnline) {
+        appendMsg('SYS: Bu komut için bilgisayarın açık ve bağlı olmalı (PC kapalıysa önce ⚡ PC Uyandır\'a dokunabilirsin).');
+        return;
+      }
       try {
         const res = await apiFetch('/api/quick_action', {
           method: 'POST',
@@ -1445,13 +1789,38 @@
       sendCommand(txt);
     });
 
-    // Voice recognition (Web Speech API - Turkish)
+    // Native Android Turkish Voice Input + Web Speech API fallback
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     const voiceBtn = document.getElementById('voiceBtn');
     const voiceHint = document.getElementById('voiceHint');
     let rec = null;
 
-    if (SpeechRecognition) {
+    window.__onNativeVoiceResult = (transcript) => {
+      voiceBtn.classList.remove('listening');
+      if (transcript && transcript.trim()) {
+        voiceHint.textContent = 'Gönderildi: "' + transcript.trim() + '"';
+        sendCommand(transcript.trim());
+      } else {
+        voiceHint.textContent = 'Konuşmak için çekirdeğe dokun';
+      }
+    };
+    window.__onNativeVoiceError = (err) => {
+      voiceBtn.classList.remove('listening');
+      voiceHint.textContent = err || 'Ses alınamadı, tekrar dokun veya aşağıdan yaz';
+    };
+
+    if (window.VorionAndroid && typeof window.VorionAndroid.startVoiceInput === 'function') {
+      voiceBtn.addEventListener('click', () => {
+        unlockPhoneAudio();
+        voiceBtn.classList.add('listening');
+        voiceHint.textContent = 'Dinliyorum... Konuşabilirsin';
+        const ok = window.VorionAndroid.startVoiceInput();
+        if (!ok) {
+          voiceBtn.classList.remove('listening');
+          voiceHint.textContent = 'Sesli giriş başlatılamadı, aşağıdan yazabilirsin.';
+        }
+      });
+    } else if (SpeechRecognition) {
       rec = new SpeechRecognition();
       rec.lang = 'tr-TR';
       rec.interimResults = false;
@@ -1563,23 +1932,56 @@
       pcIsOnline = !!online;
       const dot = document.getElementById('connDot');
       const txt = document.getElementById('connText');
-      if (dot) dot.style.background = pcIsOnline ? '#22C55E' : '#6B7280';
-      if (txt) txt.textContent = pcIsOnline ? 'PC Bağlı' : 'Bağımsız Mobil Mod';
+      const banner = document.getElementById('offlineBanner');
+      if (dot) dot.style.background = pcIsOnline ? '#22C55E' : '#F5A11C';
+      if (txt) txt.textContent = pcIsOnline ? 'PC Bağlı' : 'Bağımsız Mod';
+      if (banner) {
+        if (pcIsOnline) {
+          banner.classList.add('hidden');
+          banner.style.display = 'none';
+        } else {
+          banner.classList.remove('hidden');
+          banner.style.display = 'flex';
+        }
+      }
+      if (!pcIsOnline) {
+        const aw = document.getElementById('activeWin');
+        if (aw) aw.textContent = 'PC Kapalı • Bağımsız Mobil AI & Wake-on-LAN Hazır';
+      }
     }
 
-    function triggerWakeOnLan() {
-      if (window.VorionAndroid && typeof window.VorionAndroid.sendWakeOnLan === 'function') {
-        let mac = localStorage.getItem('vorion_pc_mac') || '';
-        if (!mac) {
-          mac = prompt('PC MAC Adresini girin (ör. AA:BB:CC:DD:EE:FF):') || '';
-          if (mac.trim()) localStorage.setItem('vorion_pc_mac', mac.trim());
+    function triggerWakeOnLan(fromLogin = false) {
+      const report = (msg, ok = true) => {
+        if (fromLogin) {
+          const errEl = document.getElementById('loginErr');
+          if (errEl) {
+            errEl.style.color = ok ? 'var(--green)' : 'var(--amber)';
+            errEl.textContent = msg;
+          }
+        } else {
+          appendMsg((ok ? 'VORION: ⚡ ' : 'SYS: ') + msg);
+          if (ok) speakTextFallback('Bilgisayarınıza uyandırma sinyali gönderildi.');
         }
-        if (!mac.trim()) return;
-        const res = window.VorionAndroid.sendWakeOnLan(mac.trim(), '255.255.255.255');
-        appendMsg('VORION: ⚡ ' + res);
-        if (window.VorionAndroid.vibrate) window.VorionAndroid.vibrate(100);
+        const mEl = document.getElementById('offlineSettingsMsg');
+        if (mEl) { mEl.style.color = ok ? 'var(--green)' : 'var(--amber)'; mEl.textContent = msg; }
+      };
+
+      if (window.VorionAndroid && typeof window.VorionAndroid.sendWakeOnLan === 'function') {
+        let mac = getSavedPcMac();
+        if (!mac) {
+          mac = (prompt('PC MAC Adresini girin (ör. AA:BB:CC:DD:EE:FF)\nNot: PC açıkken 1 kez bağlanırsanız otomatik kaydedilir:') || '').trim();
+          if (!mac) return;
+          mac = mac.replace(/-/g, ':').toUpperCase();
+          localStorage.setItem('vorion_pc_mac', mac);
+          if (typeof window.VorionAndroid.saveVaultSecret === 'function') {
+            window.VorionAndroid.saveVaultSecret('pc_mac', mac);
+          }
+        }
+        const res = window.VorionAndroid.sendWakeOnLan(mac, '255.255.255.255');
+        report(res, res.includes('gönderildi'));
+        if (window.VorionAndroid.vibrate) window.VorionAndroid.vibrate(110);
       } else {
-        appendMsg('SYS: Wake-on-LAN yalnızca Android uygulamasında aynı Wi-Fi ağında çalışır.');
+        report('Wake-on-LAN yerel Wi-Fi UDP paketi gerektirdiği için Android uygulamasında doğrudan çalışır (iOS Safari ham UDP desteklemez).', false);
       }
     }
 
@@ -1711,6 +2113,7 @@
         const res = await apiFetch('/api/status?since=' + lastLogId + '&since_notif=' + lastNotifId);
         const data = await res.json();
         updateHybridBadge(true);
+        if (!bootstrapSyncedOnce) syncMobileBootstrap();
         // Aynı odada çift uyanma (Dual Wake-Word) önleyici
         window.vorionWakeSuppressedByPc = !!data.pc_active_recently;
         if (window.vorionWakeSuppressedByPc) {
@@ -1756,8 +2159,17 @@
       }
     }
 
-    if (!token) showLogin();
-    else { pollStatus(); syncPhoneContactsToPC(); }
+    if (!token) {
+      if (localStorage.getItem('vorion_offline_mode') === '1') {
+        enterStandaloneMode();
+      } else {
+        showLogin();
+      }
+    } else {
+      pollStatus();
+      syncPhoneContactsToPC();
+      syncMobileBootstrap();
+    }
     setInterval(pollStatus, 2500);
 
     // iOS / Android PWA Service Worker (Çevrimdışı Önbellek + Web Push)

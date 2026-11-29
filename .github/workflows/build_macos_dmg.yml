@@ -50,33 +50,33 @@ jobs:
         run: |
           python3 -m PyInstaller --noconfirm --clean vorion_macos.spec
 
-      - name: Package VORION-2.2.0-macOS.dmg
+      - name: Package VORION-2.3.0-macOS.dmg
         run: |
           mkdir -p dmg_stage
           cp -R dist/VORION.app dmg_stage/
           ln -s /Applications dmg_stage/Applications
-          hdiutil create -volname "V.O.R.I.O.N v2.2" -srcfolder dmg_stage -ov -format UDZO VORION-2.2.0-macOS.dmg
-          ls -lh VORION-2.2.0-macOS.dmg
+          hdiutil create -volname "V.O.R.I.O.N v2.3" -srcfolder dmg_stage -ov -format UDZO VORION-2.3.0-macOS.dmg
+          ls -lh VORION-2.3.0-macOS.dmg
 
-      - name: Upload VORION-2.2.0-macOS.dmg Artifact
+      - name: Upload VORION-2.3.0-macOS.dmg Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: VORION-2.2.0-macOS-DMG
-          path: VORION-2.2.0-macOS.dmg
+          name: VORION-2.3.0-macOS-DMG
+          path: VORION-2.3.0-macOS.dmg
 
-      - name: Publish macOS DMG & update SHA256SUMS.txt on v2.2.0 Release
+      - name: Publish macOS DMG & update SHA256SUMS.txt on v2.3.0 Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if ! gh release view v2.2.0 >/dev/null 2>&1; then
-            gh release create v2.2.0 --title "V.O.R.I.O.N v2.2.0 — Astra AI Ders Stüdyosu, Yerleşik Zamanlayıcı & Net Tipografi" --notes-file .github/release_notes.md
+          if ! gh release view v2.3.0 >/dev/null 2>&1; then
+            gh release create v2.3.0 --title "V.O.R.I.O.N v2.3.0 — PC Kapalıyken Mobil AI, Wake-on-LAN & Dosya Transferi" --notes-file .github/release_notes.md
           fi
-          gh release upload v2.2.0 VORION-2.2.0-macOS.dmg --clobber
+          gh release upload v2.3.0 VORION-2.3.0-macOS.dmg --clobber
           mkdir -p sums_tmp
-          gh release download v2.2.0 --dir sums_tmp --pattern "VORION-2.2.0-*" --clobber || true
-          (cd sums_tmp && shasum -a 256 VORION-2.2.0-* > ../SHA256SUMS.txt)
+          gh release download v2.3.0 --dir sums_tmp --pattern "VORION-2.3.0-*" --clobber || true
+          (cd sums_tmp && shasum -a 256 VORION-2.3.0-* > ../SHA256SUMS.txt)
           cat SHA256SUMS.txt
-          gh release upload v2.2.0 SHA256SUMS.txt --clobber
+          gh release upload v2.3.0 SHA256SUMS.txt --clobber
           if [ -f .github/release_notes.md ]; then
-            gh release edit v2.2.0 --title "V.O.R.I.O.N v2.2.0 — Astra AI Ders Stüdyosu, Yerleşik Zamanlayıcı & Net Tipografi" --notes-file .github/release_notes.md
+            gh release edit v2.3.0 --title "V.O.R.I.O.N v2.3.0 — PC Kapalıyken Mobil AI, Wake-on-LAN & Dosya Transferi" --notes-file .github/release_notes.md
           fi

@@ -19,6 +19,8 @@ import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.os.VibratorManager;
 import android.provider.ContactsContract;
+import android.speech.RecognizerIntent;
+import android.speech.tts.TextToSpeech;
 import android.view.KeyEvent;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
@@ -52,15 +54,26 @@ import java.util.Locale;
 public class MainActivity extends AppCompatActivity {
     private static final int REQ_PERMS = 1001;
     private static final int REQ_FILE = 1002;
+    private static final int REQ_VOICE = 1003;
     private WebView webView;
     private ValueCallback<Uri[]> filePathCallback;
     private SecureVault secureVault;
+    private TextToSpeech tts;
+    private boolean ttsReady = false;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         secureVault = new SecureVault(this);
+
+        tts = new TextToSpeech(this, status -> {
+            if (status == TextToSpeech.SUCCESS) {
+                int res = tts.setLanguage(new Locale("tr", "TR"));
+                ttsReady = (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED);
+                tts.setSpeechRate(1.05f);
+            }
+        });
 
         requestNeededPermissions();
 
@@ -88,10 +101,10 @@ public class MainActivity extends AppCompatActivity {
         ws.setJavaScriptEnabled(true);
         ws.setDomStorageEnabled(true);
         ws.setMediaPlaybackRequiresUserGesture(false);
-        // Zero-Trust WebView Sertleştirme (yalnızca HTTPS, yerel dosya erişimi kapalı)
+        // Zero-Trust WebView Sertleştirme (yerel file:// kapalı, content:// yalnızca dosya seçici için)
         ws.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         ws.setAllowFileAccess(false);
-        ws.setAllowContentAccess(false);
+        ws.setAllowContentAccess(true);
         ws.setAllowFileAccessFromFileURLs(false);
         ws.setAllowUniversalAccessFromFileURLs(false);
 
@@ -127,8 +140,11 @@ public class MainActivity extends AppCompatActivity {
                 Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
                 intent.addCategory(Intent.CATEGORY_OPENABLE);
                 intent.setType("*/*");
+                if (fileChooserParams != null && fileChooserParams.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) {
+                    intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                }
                 try {
-                    startActivityForResult(Intent.createChooser(intent, "VORION'a Dosya / Fotoğraf Seç"), REQ_FILE);
+                    startActivityForResult(Intent.createChooser(intent, "VORION'a Dosya / Fotoğraf / PDF Seç"), REQ_FILE);
                     return true;
                 } catch (Exception e) {
                     MainActivity.this.filePathCallback = null;
@@ -469,6 +485,60 @@ public class MainActivity extends AppCompatActivity {
         }
 
         @JavascriptInterface
+        public String callStandaloneAIWithHistory(String prompt, String historyJson) {
+            if (secureVault == null) return "{\"ok\":false,\"error\":\"Kasa hazır değil.\"}";
+            return secureVault.callGeminiStandalone(prompt, historyJson);
+        }
+
+        @JavascriptInterface
+        public String getSavedMac() {
+            return secureVault != null ? secureVault.getSecret("pc_mac") : "";
+        }
+
+        @JavascriptInterface
+        public void speak(String text) {
+            if (tts == null || !ttsReady || text == null || text.trim().isEmpty()) return;
+            runOnUiThread(() -> {
+                try {
+                    String clean = text.replaceAll("[*#`_~]", " ").trim();
+                    if (clean.length() > 480) clean = clean.substring(0, 480);
+                    tts.speak(clean, TextToSpeech.QUEUE_FLUSH, null, "vorion_tts");
+                } catch (Exception ignored) {}
+            });
+        }
+
+        @JavascriptInterface
+        public void stopSpeaking() {
+            if (tts != null) {
+                runOnUiThread(() -> {
+                    try { tts.stop(); } catch (Exception ignored) {}
+                });
+            }
+        }
+
+        @JavascriptInterface
+        public boolean startVoiceInput() {
+            try {
+                Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+                intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+                intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR");
+                intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "V.O.R.I.O.N Dinliyor...");
+                runOnUiThread(() -> {
+                    try {
+                        startActivityForResult(intent, REQ_VOICE);
+                    } catch (Exception e) {
+                        if (webView != null) {
+                            webView.evaluateJavascript("window.__onNativeVoiceError && window.__onNativeVoiceError('Sesli tanıma servisi bulunamadı.');", null);
+                        }
+                    }
+                });
+                return true;
+            } catch (Exception e) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
         public String sendWakeOnLan(String macAddress, String broadcastIp) {
             String targetMac = (macAddress != null && !macAddress.trim().isEmpty())
                     ? macAddress.trim()
@@ -482,15 +552,44 @@ public class MainActivity extends AppCompatActivity {
         if (requestCode == REQ_FILE) {
             if (filePathCallback != null) {
                 Uri[] results = null;
-                if (resultCode == RESULT_OK && data != null && data.getData() != null) {
-                    results = new Uri[]{data.getData()};
+                if (resultCode == RESULT_OK && data != null) {
+                    if (data.getClipData() != null) {
+                        int cnt = data.getClipData().getItemCount();
+                        results = new Uri[cnt];
+                        for (int i = 0; i < cnt; i++) {
+                            results[i] = data.getClipData().getItemAt(i).getUri();
+                        }
+                    } else if (data.getData() != null) {
+                        results = new Uri[]{data.getData()};
+                    }
                 }
                 filePathCallback.onReceiveValue(results);
                 filePathCallback = null;
             }
             return;
         }
+        if (requestCode == REQ_VOICE) {
+            if (resultCode == RESULT_OK && data != null) {
+                ArrayList<String> matches = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+                if (matches != null && !matches.isEmpty() && webView != null) {
+                    String spoken = JSONObject.quote(matches.get(0));
+                    runOnUiThread(() -> webView.evaluateJavascript(
+                            "window.__onNativeVoiceResult && window.__onNativeVoiceResult(" + spoken + ");",
+                            null
+                    ));
+                }
+            }
+            return;
+        }
         super.onActivityResult(requestCode, resultCode, data);
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (tts != null) {
+            try { tts.stop(); tts.shutdown(); } catch (Exception ignored) {}
+        }
+        super.onDestroy();
     }
 
     @Override

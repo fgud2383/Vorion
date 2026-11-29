@@ -2,32 +2,32 @@
 
 <img src="Icon/vorion.png" alt="V.O.R.I.O.N Logo" width="110" />
 
-# V.O.R.I.O.N v2.2.0
+# V.O.R.I.O.N v2.3.0
 
-**Hibrit (Windows • macOS • Android • iOS) Zero-Trust Yapay Zeka Asistanı, Astra AI Ders Stüdyosu & Kişisel Ekosistem**
+**Hibrit (Windows • macOS • Android • iOS) Zero-Trust Yapay Zeka Asistanı, Bağımsız Mobil AI, Astra AI Ders Stüdyosu & Dosya Transferi**
 
-[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Android%20%7C%20iOS-F59E0B?style=for-the-badge)](https://github.com/fgud2383/Vorion/releases/tag/v2.2.0)
+[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Android%20%7C%20iOS-F59E0B?style=for-the-badge)](https://github.com/fgud2383/Vorion/releases/tag/v2.3.0)
 [![AI](https://img.shields.io/badge/AI-Gemini%20Live%20%2B%20Ollama%20%2F%20LM%20Studio-1E293B?style=for-the-badge&logo=google&logoColor=F59E0B)](https://aistudio.google.com/apikey)
 [![Security](https://img.shields.io/badge/Zero--Trust-HMAC%20%7C%20SHA256SUMS%20%7C%20Keystore%20%7C%20Watchdog-10B981?style=for-the-badge)](#-zero-trust-siber-güvenlik-mimarisi)
-[![Release](https://img.shields.io/badge/Sürüm-v2.2.0-F59E0B?style=for-the-badge)](https://github.com/fgud2383/Vorion/releases/tag/v2.2.0)
+[![Release](https://img.shields.io/badge/Sürüm-v2.3.0-F59E0B?style=for-the-badge)](https://github.com/fgud2383/Vorion/releases/tag/v2.3.0)
 
 <br />
 
-[**Windows Setup v2.2.0 (.exe)**](https://github.com/fgud2383/Vorion/releases/download/v2.2.0/VORION-2.2.0-Windows-Setup.exe) &nbsp;•&nbsp;
-[**macOS Kurulum v2.2.0 (.dmg)**](https://github.com/fgud2383/Vorion/releases/download/v2.2.0/VORION-2.2.0-macOS.dmg) &nbsp;•&nbsp;
-[**Android v2.2.0 (.apk)**](https://github.com/fgud2383/Vorion/releases/download/v2.2.0/VORION-2.2.0-Android.apk) &nbsp;•&nbsp;
-[**SHA256SUMS.txt**](https://github.com/fgud2383/Vorion/releases/download/v2.2.0/SHA256SUMS.txt) &nbsp;•&nbsp;
+[**Windows Setup v2.3.0 (.exe)**](https://github.com/fgud2383/Vorion/releases/download/v2.3.0/VORION-2.3.0-Windows-Setup.exe) &nbsp;•&nbsp;
+[**macOS Kurulum v2.3.0 (.dmg)**](https://github.com/fgud2383/Vorion/releases/download/v2.3.0/VORION-2.3.0-macOS.dmg) &nbsp;•&nbsp;
+[**Android v2.3.0 (.apk)**](https://github.com/fgud2383/Vorion/releases/download/v2.3.0/VORION-2.3.0-Android.apk) &nbsp;•&nbsp;
+[**SHA256SUMS.txt**](https://github.com/fgud2383/Vorion/releases/download/v2.3.0/SHA256SUMS.txt) &nbsp;•&nbsp;
 [**İlk Kurulum Rehberi**](docs/SETUP_GUIDE_v2.1.md)
 
 </div>
 
 ---
 
-**V.O.R.I.O.N v2.2.0**, [Vorion Robotics](https://www.instagram.com/vorionrobotics/) tarafından geliştirilen; **Astra AI tarzı etkileşimli Ders/Quiz/Ezber Kartı Stüdyosu**, **yerleşik alarm sesli zamanlayıcı (`set_timer`)**, **ClearType/High-DPI net arayüz tipografisi**, **Zero-Trust bulut güvenliği**, **SHA-256 doğrulamalı Auto-Updater**, **Hibrit AI Router (Gemini + yerel Ollama/LM Studio)**, **`Alt+Space` Komut Paleti** ve **Android/iOS PWA ekosistemi** sunan yeni nesil yapay zeka asistanıdır.
+**V.O.R.I.O.N v2.3.0**, [Vorion Robotics](https://www.instagram.com/vorionrobotics/) tarafından geliştirilen; **PC kapalıyken bile telefondan sesli/yazılı bağımsız AI sohbet**, **girişsiz Wake-on-LAN PC uyandırma**, **telefondan PC'ye resim/PDF/belge transferi**, **Astra AI etkileşimli Ders/Quiz/Ezber Kartı Stüdyosu**, **yerleşik alarm sesli zamanlayıcı (`set_timer`)** ve **Zero-Trust bulut güvenliği** sunan yeni nesil yapay zeka asistanıdır.
 
 ---
 
-## Hibrit Sistem Mimarisi (v2.2.0)
+## Hibrit Sistem Mimarisi (v2.3.0)
 
 ```mermaid
 flowchart LR
@@ -77,32 +77,32 @@ flowchart LR
 
 ---
 
-## v2.2.0 Yenilikleri
+## v2.3.0 Yenilikleri
 
-- **Astra AI Ders & Notlar Stüdyosu (Masaüstü + Android + iOS PWA):** Ham Markdown işaretlerini kaldıran zengin tipografi motoru, Feynman & Sokratik ders anlatımı, tıklanabilir A/B/C/D şıklı İnteraktif Quiz (skor, açıklama, *"Yanlışlarımı Tekrar Anlat"*) ve çevrilebilir Ezber Kartları (Flashcards).
-- **Yerleşik Zamanlayıcı (`set_timer`) & "Süre Bitti" Alarm Sesi:** Sesli veya yazılı zamanlayıcı/pomodoro/kronometre komutları artık Microsoft To-Do açmadan doğrudan VORION arayüzünde başlar; süre dolduğunda 3 tonlu alarm melodisi (`TimerAlarm.wav`) çalar, halka **"BİTTİ!"** uyarısı verir ve Vori/mobil bildirim gönderir.
-- **Net Arayüz Tipografisi & High-DPI Desteği:** Windows ClearType destekli `Segoe UI` / `Segoe UI Semibold` (macOS `SF Pro`) yazı tipine geçildi, High-DPI bulanıklığı ve küçük okunaksız metinler düzeltildi.
-- **CI/CD & Release Bütünlüğü:** Kalıcı Android Release Keystore desteği (`KEYSTORE_BASE64`), otomatik `SHA256SUMS.txt` üretimi ve kurulum öncesi sabit zamanlı **SHA-256 / Ed25519 bütünlük doğrulamalı Auto-Updater**.
-- **Acil Cihaz İptali, Screen Vision (`F7`) Gizlilik Koruması & Watchdog Güvenli Mod:** Tek tıkla 256-bit anahtar döndürme, şifre yöneticisi/banka penceresi engelleme, eklenti `manifest.json` izin denetimi ve ardışık 2 çökmede otomatik Güvenli Mod.
-- **QR Eşleştirme, Hibrit AI Router (Ollama/LM Studio) & `Alt + Space` Komut Paleti:** 5 dk geçerli AES-256-GCM QR eşleştirme, yerel LLM önceliği/auto-fallback, Rolling Memory sıkıştırma, `.vorionbackup` şifreli yedekleme ve iOS PWA Service Worker (`/sw.js`).
+- **PC Kapalıyken Bağımsız Mobil AI & Türkçe Sesli Konuşma:** Bilgisayarınız kapalıyken giriş ekranından tek dokunuşla **Bağımsız Mod**a geçin; Android yerel Türkçe ses tanıma + `TextToSpeech` ve AndroidKeyStore şifreli Gemini API ile PC olmadan konuşun.
+- **Girişsiz Wake-on-LAN & Otomatik MAC Senkronizasyonu:** PC açıkken 1 kez bağlandığınızda MAC adresiniz ve API anahtarınız telefona otomatik senkronize edilir; PC kapalıyken giriş ekranından bile **`⚡ PC'yi Uyandır`** ile bilgisayarınızı açabilirsiniz.
+- **Telefondan PC'ye Resim, PDF & Çoklu Dosya Transferi (`📤 PC'ye Dosya`):** Fotoğraf, PDF, belge ve arşivleri (32 MB'a kadar) doğrudan bilgisayarınızın `İndirilenler\VORION_Gelen` klasörüne gönderin (zararlı `.exe`/`.bat`/`.ps1` ve Path Traversal korumalı).
+- **Astra AI Ders & Notlar Stüdyosu (Masaüstü + Android + iOS PWA):** Zengin Markdown motoru, Feynman & Sokratik ders anlatımı, tıklanabilir A/B/C/D şıklı İnteraktif Quiz ve çevrilebilir Ezber Kartları (Flashcards).
+- **Yerleşik Zamanlayıcı (`set_timer`) & "Süre Bitti" Alarm Sesi:** Sesli/yazılı zamanlayıcı komutları To-Do açmadan doğrudan VORION arayüzünde çalışır ve süre bitince 3 tonlu alarm çalar.
+- **ClearType / High-DPI Tipografi & Zero-Trust Güvenlik:** `Segoe UI` net yazı tipi, `SHA256SUMS.txt` Auto-Updater, kalıcı Release Keystore, Screen Vision gizlilik filtresi, Watchdog Güvenli Mod, QR eşleştirme ve Ollama/LM Studio Hibrit AI Router.
 
 ---
 
-## Hızlı Kurulum (v2.2.0)
+## Hızlı Kurulum (v2.3.0)
 
 > Detaylı Firebase, Gmail OTP, Release Keystore (`keytool`) ve Ollama ayarları için [**İlk Kurulum Rehberi**](docs/SETUP_GUIDE_v2.1.md) belgesine bakın.
 
 ### Windows
-1. [**VORION-2.2.0-Windows-Setup.exe**](https://github.com/fgud2383/Vorion/releases/download/v2.2.0/VORION-2.2.0-Windows-Setup.exe) dosyasını indirip kurun *(Python gerekmez)*.
+1. [**VORION-2.3.0-Windows-Setup.exe**](https://github.com/fgud2383/Vorion/releases/download/v2.3.0/VORION-2.3.0-Windows-Setup.exe) dosyasını indirip kurun *(Python gerekmez)*.
 2. **SmartScreen Notu:** Windows Defender uyarısı çıkarsa **"Ek bilgi" → "Yine de çalıştır"** seçeneğine tıklayın.
 3. [Google AI Studio](https://aistudio.google.com/apikey) üzerinden ücretsiz **Gemini API Anahtarı** alıp ilk açılışta kaydedin.
 
 ### macOS (Apple Silicon & Intel)
-1. [**VORION-2.2.0-macOS.dmg**](https://github.com/fgud2383/Vorion/releases/download/v2.2.0/VORION-2.2.0-macOS.dmg) dosyasını indirip `VORION.app` uygulamasını **Applications** klasörüne sürükleyin.
+1. [**VORION-2.3.0-macOS.dmg**](https://github.com/fgud2383/Vorion/releases/download/v2.3.0/VORION-2.3.0-macOS.dmg) dosyasını indirip `VORION.app` uygulamasını **Applications** klasörüne sürükleyin.
 2. İlk açılışta `VORION.app` üzerine **sağ tık → Aç (Open)** yapın.
 
 ### Android
-1. [**VORION-2.2.0-Android.apk**](https://github.com/fgud2383/Vorion/releases/download/v2.2.0/VORION-2.2.0-Android.apk) dosyasını telefonunuza kurun *(Play Protect uyumludur; "Bilinmeyen kaynak / Yine de yükle" onayı yeterlidir)*.
+1. [**VORION-2.3.0-Android.apk**](https://github.com/fgud2383/Vorion/releases/download/v2.3.0/VORION-2.3.0-Android.apk) dosyasını telefonunuza kurun *(Play Protect uyumludur; "Bilinmeyen kaynak / Yine de yükle" onayı yeterlidir)*.
 2. Uygulama açıldığında yalnızca **Kullanıcı Adı** ve **Şifre** ile giriş yapın *(şifrenizi unutursanız alttaki küçük **"Şifremi unuttum"** bağlantısıyla Gmail'e 6 haneli kod isteyebilirsiniz)*.
 3. Bilgisayardaki **Mobil Erişim** sekmesinden hesabınızı kaydedip **Uzaktan Erişimi Başlat**'a bastığınızda Android uygulamanız link girmeden otomatik bağlanır.
 

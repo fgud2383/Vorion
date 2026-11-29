@@ -1,5 +1,20 @@
 # Değişiklik Günlüğü (Changelog)
 
+## [v2.3.0] — 2026-11-29
+### PC Kapalıyken Bağımsız Mobil AI & Sesli Konuşma
+- Giriş ekranına **`🤖 PC Kapalı — Bağımsız Modda Aç`** ve **`⚡ PC'yi Uyandır (Wake-on-LAN)`** butonları eklendi; bilgisayar kapalıyken artık uygulamaya doğrudan girilebiliyor.
+- Android `MainActivity` içine yerel Türkçe **Ses Tanıma (`RecognizerIntent`)** ve Türkçe **`TextToSpeech`** eklendi; `SecureVault.callGeminiStandalone` çok turlu sohbet geçmişi ve otomatik model fallback desteğiyle güncellendi.
+- PC açıkken giriş yapıldığında `pc_mac` ve `gemini_api_key` (`/api/auth` & `/api/mobile_bootstrap`) telefona otomatik senkronize edilerek AndroidKeyStore (AES-256-GCM) kasasında saklanır; ek olarak **`⚙ Bağımsız Mod & WOL Ayarları`** modalı eklendi.
+
+### Güvenilir Wake-on-LAN (Çoklu Alt Ağ Yayını)
+- `SecureVault.sendWakeOnLan` tüm aktif IPv4 alt ağ yayın adreslerine ve `255.255.255.255`'e hem UDP Port 9 hem Port 7 üzerinden çoklu paket gönderecek şekilde güçlendirildi.
+
+### Telefondan Bilgisayara Resim, PDF & Dosya Gönderme
+- Yeni `/api/transfer_file`, `/api/transfers` ve `/api/open_transfers_folder` uç noktaları (`remote_server.py`) ile telefondan seçilen tekli/çoklu resim, PDF ve belgeler güvenle **`İndirilenler\VORION_Gelen`** klasörüne kaydedilir (Path Traversal ve çalıştırılabilir `.exe`/`.bat`/`.ps1` uzantı engelli, 32 MB limitli).
+- Android dosya seçici çoklu seçim (`EXTRA_ALLOW_MULTIPLE`) ve `content://` erişimiyle güncellendi; mobil arayüze **`📤 PC'ye Dosya`** hızlı aksiyonu ve sohbet çubuğu ikonu eklendi.
+
+---
+
 ## [v2.2.0] — 2026-11-29
 ### Ders & Notlar Stüdyosu (Astra AI Yaklaşımı)
 - Masaüstü (`ui.py`), Android ve iOS PWA (`mobile_ui/index.html`, `docs/index.html`) için **3 sekmeli Astra AI Ders Stüdyosu**: `💬 Eğitmen & Özet`, `🎯 İnteraktif Quiz`, `🃏 Ezber Kartları (Flashcards)`.

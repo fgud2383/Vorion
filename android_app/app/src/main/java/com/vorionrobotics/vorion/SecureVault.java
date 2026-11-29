@@ -15,14 +15,19 @@ import java.io.OutputStream;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.InetAddress;
+import java.net.InterfaceAddress;
+import java.net.NetworkInterface;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Enumeration;
 import java.util.Iterator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 
 import javax.crypto.Cipher;
@@ -198,60 +203,106 @@ public final class SecureVault {
 
     /** PC kapalıyken bağımsız modda Gemini API'sine doğrudan HTTPS çağrısı yapar (anahtar JS'ye sızmaz). */
     public String callGeminiStandalone(String prompt) {
+        return callGeminiStandalone(prompt, "[]");
+    }
+
+    public String callGeminiStandalone(String prompt, String historyJson) {
         try {
             String apiKey = getSecret("gemini_api_key");
             if (apiKey.isEmpty()) {
-                return "{\"ok\":false,\"error\":\"Bağımsız mobil mod için Gemini API anahtarı ayarlanmamış.\"}";
+                return "{\"ok\":false,\"need_key\":true,\"error\":\"Bağımsız mobil mod için Gemini API anahtarı henüz kayıtlı değil. PC'ye bir kez bağlanın veya Ayarlar'dan API anahtarınızı girin.\"}";
             }
-            String endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key="
-                    + java.net.URLEncoder.encode(apiKey, "UTF-8");
-            URL url = new URL(endpoint);
-            HttpsURLConnection conn = (HttpsURLConnection) url.openConnection();
-            conn.setRequestMethod("POST");
-            conn.setConnectTimeout(12000);
-            conn.setReadTimeout(20000);
-            conn.setDoOutput(true);
-            conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
 
-            JSONObject part = new JSONObject().put("text", "Sen V.O.R.I.O.N mobil asistanısın. Kısa, net ve Türkçe yanıt ver.\n\nKullanıcı: " + prompt);
-            JSONObject content = new JSONObject().put("parts", new JSONArray().put(part));
-            JSONObject body = new JSONObject().put("contents", new JSONArray().put(content));
-
-            try (OutputStream os = conn.getOutputStream()) {
-                os.write(body.toString().getBytes(StandardCharsets.UTF_8));
+            JSONArray contents = new JSONArray();
+            if (historyJson != null && !historyJson.trim().isEmpty()) {
+                try {
+                    JSONArray hist = new JSONArray(historyJson);
+                    int start = Math.max(0, hist.length() - 10);
+                    for (int i = start; i < hist.length(); i++) {
+                        JSONObject item = hist.optJSONObject(i);
+                        if (item == null) continue;
+                        String role = "model".equals(item.optString("role")) ? "model" : "user";
+                        String txt = item.optString("text", "").trim();
+                        if (txt.isEmpty()) continue;
+                        JSONObject c = new JSONObject();
+                        c.put("role", role);
+                        c.put("parts", new JSONArray().put(new JSONObject().put("text", txt)));
+                        contents.put(c);
+                    }
+                } catch (Exception ignored) {}
             }
-            int code = conn.getResponseCode();
-            BufferedReader br = new BufferedReader(new InputStreamReader(
-                    code >= 200 && code < 300 ? conn.getInputStream() : conn.getErrorStream(),
-                    StandardCharsets.UTF_8
-            ));
-            StringBuilder sb = new StringBuilder();
-            String line;
-            while ((line = br.readLine()) != null) sb.append(line);
-            br.close();
+            JSONObject cur = new JSONObject();
+            cur.put("role", "user");
+            cur.put("parts", new JSONArray().put(new JSONObject().put("text", prompt == null ? "" : prompt)));
+            contents.put(cur);
 
-            if (code < 200 || code >= 300) {
-                return new JSONObject().put("ok", false).put("error", "Gemini HTTP " + code).toString();
+            JSONObject sysPart = new JSONObject().put(
+                    "text",
+                    "Sen V.O.R.I.O.N'sun — Vorion Robotics kişisel yapay zeka asistanı. "
+                            + "Kullanıcının bilgisayarı şu an kapalı olduğu için telefonda Bağımsız Mod'da çalışıyorsun. "
+                            + "Samimi, zeki, kısa ve net Türkçe yanıtlar ver."
+            );
+            JSONObject sysInstr = new JSONObject().put("parts", new JSONArray().put(sysPart));
+            JSONObject body = new JSONObject();
+            body.put("system_instruction", sysInstr);
+            body.put("contents", contents);
+
+            String[] models = new String[]{"gemini-2.5-flash", "gemini-2.0-flash"};
+            String lastErr = "Bilinmeyen hata";
+            for (String model : models) {
+                String endpoint = "https://generativelanguage.googleapis.com/v1beta/models/" + model
+                        + ":generateContent?key=" + java.net.URLEncoder.encode(apiKey, "UTF-8");
+                URL url = new URL(endpoint);
+                HttpsURLConnection conn = (HttpsURLConnection) url.openConnection();
+                conn.setRequestMethod("POST");
+                conn.setConnectTimeout(12000);
+                conn.setReadTimeout(24000);
+                conn.setDoOutput(true);
+                conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+
+                try (OutputStream os = conn.getOutputStream()) {
+                    os.write(body.toString().getBytes(StandardCharsets.UTF_8));
+                }
+                int code = conn.getResponseCode();
+                BufferedReader br = new BufferedReader(new InputStreamReader(
+                        code >= 200 && code < 300 ? conn.getInputStream() : conn.getErrorStream(),
+                        StandardCharsets.UTF_8
+                ));
+                StringBuilder sb = new StringBuilder();
+                String line;
+                while ((line = br.readLine()) != null) sb.append(line);
+                br.close();
+
+                if (code >= 200 && code < 300) {
+                    JSONObject resp = new JSONObject(sb.toString());
+                    String reply = resp.getJSONArray("candidates")
+                            .getJSONObject(0)
+                            .getJSONObject("content")
+                            .getJSONArray("parts")
+                            .getJSONObject(0)
+                            .getString("text");
+                    return new JSONObject().put("ok", true).put("reply", reply.trim()).toString();
+                }
+                lastErr = "Gemini HTTP " + code;
+                if (code == 400 || code == 401 || code == 403) {
+                    return new JSONObject().put("ok", false).put("need_key", code == 401 || code == 403)
+                            .put("error", "API anahtarı geçersiz veya yetkisiz (HTTP " + code + ").").toString();
+                }
             }
-            JSONObject resp = new JSONObject(sb.toString());
-            String reply = resp.getJSONArray("candidates")
-                    .getJSONObject(0)
-                    .getJSONObject("content")
-                    .getJSONArray("parts")
-                    .getJSONObject(0)
-                    .getString("text");
-            return new JSONObject().put("ok", true).put("reply", reply.trim()).toString();
+            return new JSONObject().put("ok", false).put("error", lastErr).toString();
         } catch (Exception e) {
             return "{\"ok\":false,\"error\":\"Bağımsız AI hatası: " + e.getMessage() + "\"}";
         }
     }
 
-    /** Aynı Wi-Fi ağındaki kapalı PC'yi uyandırmak için doğrulamalı Wake-on-LAN Magic Packet gönderir. */
+    /** Aynı Wi-Fi ağındaki kapalı PC'yi uyandırmak için tüm aktif alt ağlara Wake-on-LAN Magic Packet gönderir. */
     public static String sendWakeOnLan(String macStr, String broadcastIp) {
         try {
-            if (macStr == null) return "MAC adresi belirtilmedi.";
-            String cleanMac = macStr.trim().replace("-", ":");
-            if (!cleanMac.matches("^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$")) {
+            if (macStr == null || macStr.trim().isEmpty()) {
+                return "PC MAC adresi kayıtlı değil. Ayarlar'dan MAC adresini girin veya PC açıkken bir kez bağlanın.";
+            }
+            String cleanMac = macStr.trim().replace("-", ":").toUpperCase(Locale.US);
+            if (!cleanMac.matches("^([0-9A-F]{2}:){5}[0-9A-F]{2}$")) {
                 return "Geçersiz MAC adresi formatı (ör. AA:BB:CC:DD:EE:FF).";
             }
             String[] hex = cleanMac.split(":");
@@ -264,16 +315,48 @@ public final class SecureVault {
             for (int i = 6; i < packetBytes.length; i += 6) {
                 System.arraycopy(macBytes, 0, packetBytes, i, 6);
             }
-            String targetIp = (broadcastIp == null || broadcastIp.trim().isEmpty())
-                    ? "255.255.255.255"
-                    : broadcastIp.trim();
-            InetAddress address = InetAddress.getByName(targetIp);
-            DatagramPacket packet = new DatagramPacket(packetBytes, packetBytes.length, address, 9);
+
+            Set<InetAddress> targets = new LinkedHashSet<>();
+            try {
+                Enumeration<NetworkInterface> ifaces = NetworkInterface.getNetworkInterfaces();
+                while (ifaces != null && ifaces.hasMoreElements()) {
+                    NetworkInterface ni = ifaces.nextElement();
+                    if (!ni.isUp() || ni.isLoopback()) continue;
+                    for (InterfaceAddress ia : ni.getInterfaceAddresses()) {
+                        InetAddress bcast = ia.getBroadcast();
+                        if (bcast != null) targets.add(bcast);
+                    }
+                }
+            } catch (Exception ignored) {}
+
+            if (broadcastIp != null && !broadcastIp.trim().isEmpty()) {
+                try { targets.add(InetAddress.getByName(broadcastIp.trim())); } catch (Exception ignored) {}
+            }
+            try { targets.add(InetAddress.getByName("255.255.255.255")); } catch (Exception ignored) {}
+
+            int sent = 0;
             try (DatagramSocket socket = new DatagramSocket()) {
                 socket.setBroadcast(true);
-                socket.send(packet);
+                int[] ports = new int[]{9, 7};
+                for (int burst = 0; burst < 2; burst++) {
+                    for (InetAddress addr : targets) {
+                        for (int port : ports) {
+                            try {
+                                DatagramPacket packet = new DatagramPacket(packetBytes, packetBytes.length, addr, port);
+                                socket.send(packet);
+                                sent++;
+                            } catch (Exception ignored) {}
+                        }
+                    }
+                    if (burst == 0) {
+                        try { Thread.sleep(35); } catch (InterruptedException ignored) {}
+                    }
+                }
             }
-            return "Wake-on-LAN Magic Packet gönderildi (" + cleanMac.toUpperCase(Locale.US) + ").";
+            if (sent == 0) {
+                return "Wake-on-LAN paketi gönderilemedi (Wi-Fi bağlantısını kontrol edin).";
+            }
+            return "Wake-on-LAN Magic Packet gönderildi (" + cleanMac + ", " + sent + " paket). PC birkaç saniye içinde açılacaktır.";
         } catch (Exception e) {
             return "Wake-on-LAN hatası: " + e.getMessage();
         }

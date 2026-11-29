@@ -1,12 +1,12 @@
-# V.O.R.I.O.N v2.2.0 — Windows Kurulum ve Derleme Kılavuzu
+# V.O.R.I.O.N v2.3.0 — Windows Kurulum ve Derleme Kılavuzu
 
 ## Hazır Kurulum Paketi (Önerilen)
 
 Python kurmanıza gerek kalmadan doğrudan kurulum yapmak için:
-1. [Releases (v2.2.0)](https://github.com/fgud2383/Vorion/releases/tag/v2.2.0) sayfasından **`VORION-2.2.0-Windows-Setup.exe`** dosyasını indirin.
+1. [Releases (v2.3.0)](https://github.com/fgud2383/Vorion/releases/tag/v2.3.0) sayfasından **`VORION-2.3.0-Windows-Setup.exe`** dosyasını indirin.
 2. İsteğe bağlı bütünlük kontrolü için PowerShell'de:
    ```powershell
-   Get-FileHash VORION-2.2.0-Windows-Setup.exe -Algorithm SHA256
+   Get-FileHash VORION-2.3.0-Windows-Setup.exe -Algorithm SHA256
    ```
    çıktısını Release sayfasındaki **`SHA256SUMS.txt`** ile karşılaştırın.
 3. Kurulumu çalıştırın *(Windows SmartScreen uyarısı çıkarsa **"Ek bilgi" → "Yine de çalıştır"** deyin)*.
@@ -31,7 +31,7 @@ Gereksinimler: **Python 3.11 / 3.12** *(PATH'e ekli)* ve **[Inno Setup 6](https:
    venv\Scripts\python.exe -m PyInstaller --noconfirm --clean vorion.spec
    & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\vorion_installer.iss
    ```
-4. Çıktı: `installer\Output\VORION-2.2.0-Windows-Setup.exe`
+4. Çıktı: `installer\Output\VORION-2.3.0-Windows-Setup.exe`
 
 ---
 

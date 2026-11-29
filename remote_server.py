@@ -31,6 +31,7 @@ import tarfile
 import threading
 import time
 import urllib.request
+import uuid
 import wave
 from collections import deque
 from email.message import EmailMessage
@@ -58,6 +59,147 @@ def _get_lan_ip() -> str:
         return ip
     except Exception:
         return "127.0.0.1"
+
+
+def _get_primary_mac_address() -> str:
+    """Aktif fiziksel ağ bağdaştırıcısının gerçek MAC adresini (AA:BB:CC:DD:EE:FF) döndürür."""
+    try:
+        lan_ip = _get_lan_ip()
+        addrs = psutil.net_if_addrs()
+        stats = psutil.net_if_stats()
+        af_link = getattr(psutil, "AF_LINK", -1)
+
+        def _extract_mac(if_name: str) -> str:
+            for snic in addrs.get(if_name, []):
+                if snic.family == af_link and snic.address:
+                    mac = snic.address.strip().replace("-", ":").upper()
+                    if re.match(r"^([0-9A-F]{2}:){5}[0-9A-F]{2}$", mac) and mac != "00:00:00:00:00:00":
+                        return mac
+            return ""
+
+        # 1. Öncelik: aktif LAN IP'sine sahip arayüz
+        if lan_ip and lan_ip != "127.0.0.1":
+            for if_name, snics in addrs.items():
+                if any(sn.family == socket.AF_INET and sn.address == lan_ip for sn in snics):
+                    mac = _extract_mac(if_name)
+                    if mac:
+                        return mac
+
+        # 2. Öncelik: ayakta (isup) olan ilk fiziksel Ethernet/Wi-Fi arayüzü
+        for if_name, st in stats.items():
+            low = if_name.lower()
+            if not st.isup or any(skip in low for skip in ("loopback", "vethernet", "virtual", "vmware", "vbox", "tailscale", "zerotier", "bluetooth")):
+                continue
+            mac = _extract_mac(if_name)
+            if mac:
+                return mac
+    except Exception:
+        pass
+    try:
+        node = uuid.getnode()
+        if (node >> 40) % 2 == 0 and node != 0:
+            return ":".join(f"{(node >> shift) & 0xff:02X}" for shift in range(40, -1, -8))
+    except Exception:
+        pass
+    return ""
+
+
+_BLOCKED_TRANSFER_EXTS = {
+    ".exe", ".bat", ".cmd", ".ps1", ".vbs", ".vbe", ".js", ".jse",
+    ".msi", ".msp", ".scr", ".com", ".pif", ".reg", ".hta", ".cpl",
+    ".dll", ".sys", ".lnk", ".jar", ".sh",
+}
+_MAX_TRANSFER_BYTES = 32 * 1024 * 1024  # 32 MB
+
+
+def _get_transfers_dir() -> Path:
+    base = Path.home() / "Downloads"
+    if not base.exists():
+        one = os.environ.get("OneDrive") or os.environ.get("OneDriveConsumer")
+        if one and (Path(one) / "Downloads").exists():
+            base = Path(one) / "Downloads"
+    target = base / "VORION_Gelen"
+    target.mkdir(parents=True, exist_ok=True)
+    return target
+
+
+def _sanitize_transfer_filename(filename: str) -> str:
+    raw = os.path.basename(str(filename or "").replace("\\", "/")).strip()
+    raw = re.sub(r"[\x00-\x1f<>:\"/\\|?*]+", "_", raw).strip(". ")
+    if not raw:
+        raw = f"dosya_{int(time.time())}.bin"
+    if len(raw) > 140:
+        stem, ext = os.path.splitext(raw)
+        raw = stem[:120] + ext[:18]
+    return raw
+
+
+def save_transferred_file(filename: str, raw_bytes: bytes, *, open_after: bool = False) -> tuple[bool, dict]:
+    """Telefondan gelen resim, PDF veya belgeyi güvenli biçimde Downloads/VORION_Gelen içine kaydeder."""
+    if not raw_bytes:
+        return False, {"error": "Dosya içeriği boş."}
+    if len(raw_bytes) > _MAX_TRANSFER_BYTES:
+        return False, {"error": f"Dosya çok büyük (en fazla {_MAX_TRANSFER_BYTES // (1024 * 1024)} MB)."}
+
+    safe_name = _sanitize_transfer_filename(filename)
+    ext = Path(safe_name).suffix.lower()
+    if ext in _BLOCKED_TRANSFER_EXTS:
+        return False, {"error": f"Güvenlik nedeniyle '{ext}' uzantılı çalıştırılabilir dosyalar engellendi."}
+
+    out_dir = _get_transfers_dir().resolve()
+    dest = (out_dir / safe_name).resolve()
+    if out_dir not in dest.parents:
+        return False, {"error": "Geçersiz dosya yolu (Path Traversal engellendi)."}
+
+    # Aynı isimli dosya varsa üzerine yazma, (1), (2)... ekle
+    if dest.exists():
+        stem = dest.stem
+        suffix = dest.suffix
+        for idx in range(1, 500):
+            cand = (out_dir / f"{stem} ({idx}){suffix}").resolve()
+            if not cand.exists() and out_dir in cand.parents:
+                dest = cand
+                break
+
+    dest.write_bytes(raw_bytes)
+    if open_after:
+        try:
+            if sys.platform.startswith("win"):
+                os.startfile(str(dest))
+            elif sys.platform == "darwin":
+                subprocess.Popen(["open", str(dest)])
+            else:
+                subprocess.Popen(["xdg-open", str(dest)])
+        except Exception:
+            pass
+
+    return True, {
+        "filename": dest.name,
+        "size": len(raw_bytes),
+        "saved_path": str(dest),
+        "folder": str(out_dir),
+    }
+
+
+def list_transferred_files(limit: int = 20) -> list[dict]:
+    out_dir = _get_transfers_dir()
+    items = []
+    try:
+        files = sorted(
+            [p for p in out_dir.iterdir() if p.is_file()],
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        )
+        for p in files[:limit]:
+            st = p.stat()
+            items.append({
+                "filename": p.name,
+                "size": st.st_size,
+                "modified": time.strftime("%d.%m %H:%M", time.localtime(st.st_mtime)),
+            })
+    except Exception:
+        pass
+    return items
 
 
 def _get_active_window_title() -> str:
@@ -187,6 +329,7 @@ def _open_known_folder(folder_key: str) -> tuple[bool, str]:
     home = Path.home()
     mapping = {
         "downloads": (home / "Downloads", "İndirilenler klasörü bilgisayarda açıldı."),
+        "transfers": (_get_transfers_dir(), "VORION Gelen Dosyalar klasörü bilgisayarda açıldı."),
         "desktop":   (home / "Desktop",   "Masaüstü klasörü bilgisayarda açıldı."),
         "documents": (home / "Documents", "Belgeler klasörü bilgisayarda açıldı."),
         "pictures":  (home / "Pictures",  "Resimler klasörü bilgisayarda açıldı."),
@@ -322,6 +465,7 @@ class VorionRemoteServer:
         self.on_status_change = None    # fn(info: dict)
         self.get_ui_state = None        # fn() -> str
         self.on_notes_changed = None    # fn(notes: list[dict])
+        self.on_file_received = None    # fn(info: dict)
 
         self.username, self._pass_salt, self._pass_hash, self._sync_topic, self.gmail = self._load_credentials()
 
@@ -738,7 +882,7 @@ class VorionRemoteServer:
 
             def _read_json(self) -> dict:
                 length = int(self.headers.get("Content-Length", "0") or 0)
-                if length <= 0 or length > 26_000_000:
+                if length <= 0 or length > 45_000_000:
                     return {}
                 try:
                     return json.loads(self.rfile.read(length).decode("utf-8"))
@@ -928,6 +1072,23 @@ class VorionRemoteServer:
                     self._send_json(200, {"ok": True, "notes": load_shared_notes()})
                     return
 
+                if path == "/api/mobile_bootstrap":
+                    self._send_json(200, {
+                        "ok": True,
+                        "pc_mac": _get_primary_mac_address(),
+                        "gemini_api_key": str(get_app_config_value("gemini_api_key", "") or ""),
+                        "transfers_folder": str(_get_transfers_dir()),
+                    })
+                    return
+
+                if path == "/api/transfers":
+                    self._send_json(200, {
+                        "ok": True,
+                        "folder": str(_get_transfers_dir()),
+                        "files": list_transferred_files(limit=25),
+                    })
+                    return
+
                 if path == "/api/status":
                     since = 0
                     since_notif = 0
@@ -1002,7 +1163,13 @@ class VorionRemoteServer:
                         tok = secrets.token_urlsafe(32)
                         with server_ref._lock:
                             server_ref._tokens[tok] = time.monotonic() + server_ref._token_ttl_sec
-                        self._send_json(200, {"ok": True, "token": tok, "username": server_ref.username})
+                        self._send_json(200, {
+                            "ok": True,
+                            "token": tok,
+                            "username": server_ref.username,
+                            "pc_mac": _get_primary_mac_address(),
+                            "gemini_api_key": str(get_app_config_value("gemini_api_key", "") or ""),
+                        })
                     else:
                         server_ref._record_auth_failure(client_ip)
                         self._send_json(401, {"ok": False, "error": "Kullanıcı adı veya şifre hatalı."})
@@ -1112,6 +1279,38 @@ class VorionRemoteServer:
                 if path == "/api/chats":
                     ch = study.create_chat(str(body.get("title", "Yeni Sohbet")))
                     self._send_json(200, {"ok": True, "chat": ch})
+                    return
+
+                if path == "/api/transfer_file":
+                    fname = str(body.get("filename", "") or "")
+                    b64 = str(body.get("content_b64", "") or "")
+                    open_after = bool(body.get("open_after", False))
+                    if not b64:
+                        self._send_json(400, {"ok": False, "error": "Dosya içeriği boş."})
+                        return
+                    try:
+                        raw = base64.b64decode(b64)
+                    except Exception:
+                        self._send_json(400, {"ok": False, "error": "Geçersiz Base64 dosya verisi."})
+                        return
+                    ok, info = save_transferred_file(fname, raw, open_after=open_after)
+                    if not ok:
+                        self._send_json(400, {"ok": False, "error": info.get("error", "Dosya kaydedilemedi.")})
+                        return
+                    kb = max(1, info["size"] // 1024)
+                    size_str = f"{kb / 1024:.1f} MB" if kb >= 1024 else f"{kb} KB"
+                    server_ref.push_log(f"SYS: 📁 Telefondan PC'ye dosya alındı: {info['filename']} ({size_str}) → İndirilenler\\VORION_Gelen")
+                    if server_ref.on_file_received:
+                        try:
+                            server_ref.on_file_received(info)
+                        except Exception:
+                            pass
+                    self._send_json(200, {"ok": True, **info, "size_label": size_str})
+                    return
+
+                if path == "/api/open_transfers_folder":
+                    ok, msg = _open_known_folder("transfers")
+                    self._send_json(200 if ok else 500, {"ok": ok, "message": msg})
                     return
 
                 if path == "/api/upload":
