@@ -3,7 +3,6 @@ name: Build VORION Windows Setup
 on:
   push:
     branches: [ main ]
-    tags: [ 'v*' ]
   workflow_dispatch:
 
 permissions:
@@ -37,7 +36,8 @@ jobs:
             choco install innosetup -y --no-progress
           }
           & $iscc installer\vorion_installer.iss
-          ls -lh installer\Output\VORION-2.5.0-Windows-Setup.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-Item installer\Output\VORION-2.5.0-Windows-Setup.exe | Select-Object Name, Length
 
       - name: Upload VORION-2.5.0-Windows-Setup.exe Artifact
         uses: actions/upload-artifact@v4
