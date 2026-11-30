@@ -49,6 +49,37 @@ def get_advanced_services_status() -> dict[str, Any]:
     }
 
 
+def _generate_image_pollinations_fallback(prompt: str, aspect_ratio: str = "1:1") -> dict[str, Any]:
+    """API anahtarı görüntü modelini desteklemezse ücretsiz Pollinations görüntü üreticisi yedeği."""
+    import ssl
+    import urllib.parse
+    dims = {"16:9": (1024, 576), "9:16": (576, 1024), "4:3": (1024, 768), "3:4": (768, 1024)}.get(aspect_ratio, (1024, 1024))
+    enc = urllib.parse.quote(prompt[:400], safe="")
+    url = f"https://image.pollinations.ai/prompt/{enc}?width={dims[0]}&height={dims[1]}&nologo=true&seed={int(time.time()) % 99999}"
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "VORION/2.5"})
+        ctx = ssl._create_unverified_context()
+        with urllib.request.urlopen(req, context=ctx, timeout=45) as resp:
+            raw = resp.read(12_000_000)
+            ct = (resp.headers.get("Content-Type") or "image/jpeg").split(";")[0].strip()
+        if raw and len(raw) > 1024:
+            ext = ".png" if "png" in ct else ".jpg"
+            out_file = _generated_dir("images") / f"vorion_img_{int(time.time())}{ext}"
+            out_file.write_bytes(raw)
+            return {
+                "ok": True,
+                "status": "ok",
+                "provider": "pollinations-fallback",
+                "mime": ct if ct.startswith("image/") else "image/jpeg",
+                "data_b64": base64.b64encode(raw).decode("ascii"),
+                "saved_path": str(out_file),
+                "prompt": prompt,
+            }
+    except Exception as exc:
+        return {"ok": False, "status": "fallback_error", "message": f"Yedek görüntü üretici hatası: {str(exc)[:140]}"}
+    return {"ok": False, "status": "generation_failed", "message": "Görsel üretilemedi."}
+
+
 def generate_image(
     prompt: str,
     *,
@@ -89,69 +120,83 @@ def generate_image(
             "message": "Görüntü oluşturma için Gelişmiş Ayarlar'dan Gemini veya Görüntü API anahtarı girin.",
         }
 
-    # 1) Google Imagen / Gemini Image Generation
+    # 1) Google Imagen / Gemini v1beta Image Generation + Ücretsiz Fallback
     if prov in ("gemini", "imagen"):
         try:
             from google import genai
             from google.genai import types
 
-            client = genai.Client(api_key=key)
-            # Öncelik: Imagen 3
-            try:
-                res = client.models.generate_images(
-                    model="imagen-3.0-generate-002",
-                    prompt=clean_prompt,
-                    config=types.GenerateImagesConfig(
-                        number_of_images=1,
-                        aspect_ratio=aspect_ratio if aspect_ratio in ("1:1", "16:9", "9:16", "4:3", "3:4") else "1:1",
-                    ),
-                )
-                imgs = getattr(res, "generated_images", None) or []
-                if imgs:
-                    img_bytes = imgs[0].image.image_bytes
-                    out_file = _generated_dir("images") / f"vorion_img_{int(time.time())}.png"
-                    out_file.write_bytes(img_bytes)
-                    return {
-                        "ok": True,
-                        "status": "ok",
-                        "provider": "imagen-3",
-                        "mime": "image/png",
-                        "data_b64": base64.b64encode(img_bytes).decode("ascii"),
-                        "saved_path": str(out_file),
-                        "prompt": clean_prompt,
-                    }
-            except Exception:
-                # Yedek: Gemini 2.0 Flash Image Generation
-                resp = client.models.generate_content(
-                    model="gemini-2.0-flash-exp-image-generation",
-                    contents=clean_prompt,
-                    config=types.GenerateContentConfig(response_modalities=["IMAGE", "TEXT"]),
-                )
-                for cand in getattr(resp, "candidates", None) or []:
-                    for part in getattr(getattr(cand, "content", None), "parts", None) or []:
-                        inline = getattr(part, "inline_data", None)
-                        if inline and getattr(inline, "data", None):
-                            raw = inline.data
-                            mime = getattr(inline, "mime_type", "image/png") or "image/png"
-                            ext = ".jpg" if "jpeg" in mime else ".png"
-                            out_file = _generated_dir("images") / f"vorion_img_{int(time.time())}{ext}"
-                            out_file.write_bytes(raw)
-                            return {
-                                "ok": True,
-                                "status": "ok",
-                                "provider": "gemini-image",
-                                "mime": mime,
-                                "data_b64": base64.b64encode(raw).decode("ascii"),
-                                "saved_path": str(out_file),
-                                "prompt": clean_prompt,
-                            }
+            client = genai.Client(api_key=key, http_options={"api_version": "v1beta"})
+            ar = aspect_ratio if aspect_ratio in ("1:1", "16:9", "9:16", "4:3", "3:4") else "1:1"
+
+            # 1a) Imagen 3 / Imagen 4
+            for im_model in ("imagen-3.0-generate-002", "imagen-4.0-generate-001"):
+                try:
+                    res = client.models.generate_images(
+                        model=im_model,
+                        prompt=clean_prompt,
+                        config=types.GenerateImagesConfig(number_of_images=1, aspect_ratio=ar),
+                    )
+                    imgs = getattr(res, "generated_images", None) or []
+                    if imgs:
+                        img_bytes = imgs[0].image.image_bytes
+                        out_file = _generated_dir("images") / f"vorion_img_{int(time.time())}.png"
+                        out_file.write_bytes(img_bytes)
+                        return {
+                            "ok": True,
+                            "status": "ok",
+                            "provider": im_model,
+                            "mime": "image/png",
+                            "data_b64": base64.b64encode(img_bytes).decode("ascii"),
+                            "saved_path": str(out_file),
+                            "prompt": clean_prompt,
+                        }
+                except Exception:
+                    continue
+
+            # 1b) Güncel Gemini v1beta görüntü modelleri (404 veren eski exp modeli kaldırıldı)
+            for gm_model in ("gemini-2.5-flash-image-preview", "gemini-2.0-flash-preview-image-generation"):
+                try:
+                    resp = client.models.generate_content(
+                        model=gm_model,
+                        contents=clean_prompt,
+                        config=types.GenerateContentConfig(response_modalities=["IMAGE", "TEXT"]),
+                    )
+                    for cand in getattr(resp, "candidates", None) or []:
+                        for part in getattr(getattr(cand, "content", None), "parts", None) or []:
+                            inline = getattr(part, "inline_data", None)
+                            if inline and getattr(inline, "data", None):
+                                raw = inline.data
+                                mime = getattr(inline, "mime_type", "image/png") or "image/png"
+                                ext = ".jpg" if "jpeg" in mime else ".png"
+                                out_file = _generated_dir("images") / f"vorion_img_{int(time.time())}{ext}"
+                                out_file.write_bytes(raw)
+                                return {
+                                    "ok": True,
+                                    "status": "ok",
+                                    "provider": gm_model,
+                                    "mime": mime,
+                                    "data_b64": base64.b64encode(raw).decode("ascii"),
+                                    "saved_path": str(out_file),
+                                    "prompt": clean_prompt,
+                                }
+                except Exception:
+                    continue
+
+            # 1c) Otomatik ücretsiz fallback
+            fb = _generate_image_pollinations_fallback(clean_prompt, aspect_ratio=ar)
+            if fb.get("ok"):
+                return fb
             return {
                 "ok": False,
                 "status": "generation_failed",
                 "provider": prov,
-                "message": "Görsel üretilemedi. API kotanızı veya görsel model erişiminizi kontrol edin.",
+                "message": fb.get("message") or "Görsel üretilemedi. API kotanızı kontrol edin.",
             }
         except Exception as exc:
+            fb = _generate_image_pollinations_fallback(clean_prompt, aspect_ratio=aspect_ratio)
+            if fb.get("ok"):
+                return fb
             return {
                 "ok": False,
                 "status": "api_error",

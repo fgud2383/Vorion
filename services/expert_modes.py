@@ -42,7 +42,7 @@ EXPERT_MODES: dict[str, dict[str, str]] = {
         "name": "Eğitim & Ders Koçu",
         "description": "Feynman & Sokratik öğretmen: adım adım anlatım, analoji, örnek ve sınav ipuçları.",
         "prompt": (
-            "Astra AI / Feynman yaklaşımıyla sabırlı bir Ders Koçu gibi öğret. "
+            "V.O.R.I.O.N Feynman yaklaşımıyla sabırlı bir Ders Koçu gibi öğret. "
             "Karmaşık kavramları önce basit bir benzetmeyle aç, adım adım ilerle, çözümlü örnek ver ve "
             "sonunda konuyu pekiştiren kısa bir kontrol sorusu sor."
         ),

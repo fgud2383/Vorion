@@ -197,7 +197,9 @@ class VorionLive:
         self._webcam_streamer = WebcamStreamer()
 
         self.ui.on_text_command         = self._on_text_command
+        self.ui.on_speak_vorion         = self.speak_as_vorion
         self.ui.on_pause_toggle         = self._on_pause_toggle
+        self._last_youtube_url          = ""
         self.ui.on_effects_state_change = self._on_effects_state_change
         self.ui.on_webcam_toggle        = self._on_webcam_toggle_ui
         self.ui.on_timer_finished       = self._on_timer_finished
@@ -459,17 +461,94 @@ class VorionLive:
                     pass
             threading.Thread(target=_announce, daemon=True).start()
 
+    def speak_as_vorion(self, text: str, rate: float = 1.0) -> bool:
+        """V.O.R.I.O.N'un kendi orijinal ses motoru ve ses profiliyle (Gemini Live) Türkçe seslendirme."""
+        clean = " ".join(str(text or "").replace("*", " ").replace("#", " ").replace("`", " ").split()).strip()
+        if not clean:
+            return False
+        if self._loop and self.session and not self._paused:
+            speed_note = (
+                "Biraz hızlı ve akıcı bir tempoyla" if rate >= 1.8
+                else ("Akıcı ve hafif hızlı bir tempoyla" if rate >= 1.4 else "Doğal ve akıcı bir tempoyla")
+            )
+            cue = (
+                f"[SESLİ OKUMA GÖREVİ — SADECE TÜRKÇE] {speed_note} yalnızca aşağıdaki Türkçe metni "
+                f"kendi V.O.R.I.O.N sesinle seslendir. Ekstra yorum veya İngilizce kelime ekleme:\n\n{clean[:1400]}"
+            )
+            try:
+                asyncio.run_coroutine_threadsafe(
+                    self.session.send_client_content(
+                        turns={"parts": [{"text": cue}]},
+                        turn_complete=True,
+                    ),
+                    self._loop,
+                )
+                return True
+            except Exception:
+                pass
+        return False
+
     def _on_text_command(self, text: str):
         if self._paused:
             return
         self.ui.write_log(f"Siz: {text}")
-        # Yazılı zamanlayıcı / kronometre komutlarını anında VORION arayüzünde çalıştır (To-Do açmaz!)
+
+        # Son paylaşılan YouTube linkini bağlamda hatırla
+        try:
+            from services import url_analyzer
+            for u in url_analyzer.detect_urls(text):
+                if u.get("kind") == "youtube":
+                    self._last_youtube_url = u["url"]
+                    break
+        except Exception:
+            pass
+
+        # "Bu videoyu indir / mp3 indir / mp4 indir" → doğrudan yt-dlp indirme kartı (AI "yeteneğim yok" demez!)
+        low_tr = text.lower()
+        if any(k in low_tr for k in ("videoyu indir", "video indir", "bunu indir", "mp3 indir", "mp4 indir", "youtube indir")) or (
+            "indir" in low_tr and ("youtube.com" in low_tr or "youtu.be" in low_tr or bool(self._last_youtube_url))
+        ):
+            target_url = ""
+            try:
+                from services import url_analyzer
+                for u in url_analyzer.detect_urls(text):
+                    if u.get("kind") == "youtube":
+                        target_url = u["url"]
+                        break
+            except Exception:
+                pass
+            target_url = target_url or self._last_youtube_url
+            if target_url:
+                fn = getattr(self.ui, "show_youtube_download_card", None)
+                if callable(fn):
+                    fn(target_url)
+                    return
+
+        # "Steami aç / Steam'i aç / Steam ı aç" gibi doğrudan uygulama açma komutlarını anında çalıştır
+        import re as _re
+        app_m = _re.match(r"^([a-zçğıöşü0-9\s\.\-'’]{2,36})\s+(aç|ac|başlat|baslat)$", low_tr.strip())
+        if app_m:
+            cand = app_m.group(1).strip()
+            if cand not in ("sesi", "mikrofonu", "kamerayı", "ekranı", "pomodoro", "kronometre") and not any(
+                w in cand for w in ("dakika", "dk", "saniye", "saat", "zamanlayıcı", "modunu", "rutinini")
+            ):
+                from actions.open_app import open_app, _strip_turkish_accusative, APP_ALIASES
+                norm = _strip_turkish_accusative(cand)
+                if norm in APP_ALIASES or norm == "steam":
+                    reply = open_app(cand)
+                    self.ui.write_log(f"VORION: {reply}")
+                    self._mascot_say(reply, duration_ms=4500)
+                    self.speak_as_vorion(reply)
+                    return
+
+        # Yazılı zamanlayıcı / kronometre / esnek Pomodoro komutlarını anında VORION arayüzünde çalıştır
         parsed_timer = parse_timer_command(text)
         if parsed_timer:
             act, secs, lbl = parsed_timer
             reply = self.ui.start_timer_from_tool(duration_seconds=secs, label=lbl, action=act)
             self.ui.write_log(f"VORION: {reply}")
             self._mascot_say(reply, duration_ms=4500)
+            self.speak_as_vorion(reply)
             return
         if not self._loop or not self.session:
             # Çevrimdışı (Offline) yerel komut motoru
@@ -799,17 +878,36 @@ class VorionLive:
                     self.ui.update_webcam_preview(jpeg)
             await asyncio.sleep(frame_interval)
 
+    @staticmethod
+    def _pcm16_rms(data: bytes) -> float:
+        """16-bit mono PCM ses paketinin RMS enerji seviyesini hesaplar (sessizlik/gürültü filtresi)."""
+        if not data or len(data) < 2:
+            return 0.0
+        import struct, math
+        n = len(data) // 2
+        samples = struct.unpack(f"<{n}h", data[: n * 2])
+        mean_sq = sum(s * s for s in samples) / max(1, n)
+        return math.sqrt(mean_sq)
+
     async def _listen_audio(self):
         stream = await asyncio.to_thread(
             pya.open, format=FORMAT, channels=CHANNELS,
             rate=SEND_SAMPLE_RATE, input=True, frames_per_buffer=CHUNK_SIZE,
         )
+        rms_threshold = 280.0
+        voice_active_until = 0.0
         try:
             while True:
                 data = await asyncio.to_thread(stream.read, CHUNK_SIZE, exception_on_overflow=False)
                 with self._speaking_lock:
                     speaking_now = self._is_speaking
-                if not speaking_now and not self.ui.muted and not self._paused:
+                if speaking_now or self.ui.muted or self._paused:
+                    continue
+                now = time.monotonic()
+                rms = self._pcm16_rms(data)
+                if rms >= rms_threshold:
+                    voice_active_until = now + 0.75
+                if now <= voice_active_until:
                     await self.out_queue.put({"data": data, "mime_type": "audio/pcm"})
         finally:
             stream.close()
@@ -853,8 +951,8 @@ class VorionLive:
                                 self.ui.write_log(f"VORION: {full_out}")
                                 self._mascot_say(full_out, duration_ms=5500)
                             elif output_noise:
-                                self.ui.write_log("ERR: VORION sesli yanıtını çözümlerken bir hata oluştu.")
-                                self._set_ui_and_mascot_state("ERROR", "Ses çözümleme hatası.")
+                                # Sessiz arka plan gürültüsü veya boş çözümleme: hata basmadan sessizce dinlemeye devam et
+                                self.ui.write_debug("Boş/gürültülü ses paketi yoksayıldı.", level="INFO")
                             out_buf = []
                             output_noise = False
 

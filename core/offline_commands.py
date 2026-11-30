@@ -16,7 +16,7 @@ from actions.open_app import open_app
 
 _TIMER_KEYWORDS = (
     "zamanlayıcı", "zamanlayici", "geri sayım", "geri sayim",
-    "sayaç", "sayac", "timer", "pomodoro",
+    "sayaç", "sayac", "timer", "pomodoro", "odaklan", "odaklanalım", "odaklanalim",
 )
 _STOP_WORDS = ("durdur", "sıfırla", "sifirla", "iptal", "kapat", "sil", "bitir", "stop", "reset")
 _TR_NUM_WORDS = {
@@ -101,13 +101,14 @@ def parse_timer_command(text: str) -> Optional[tuple[str, int, str]]:
     secs = parse_duration_seconds(low_norm)
     if secs > 0:
         if has_timer_kw:
-            label = "Pomodoro" if "pomodoro" in low_norm else ""
+            label = "Pomodoro" if any(k in low_norm for k in ("pomodoro", "odaklan")) else ""
             return ("start", secs, label)
-        # "30 saniye say", "2 dakika geri say", "5 dk kur"
-        if re.search(r"\b(say|kur|başlat|baslat|ayarla|tut)\b", low_norm):
+        # "30 saniye say", "2 dakika geri say", "5 dk kur", "12 dk çalışalım"
+        if re.search(r"\b(say|kur|başlat|baslat|ayarla|tut|çalışalım|calisalim|odaklanalım|odaklanalim)\b", low_norm):
             # Hatırlatıcı cümlesi değilse ("5 dakika sonra su içmeyi hatırlat" hariç)
             if not any(rk in low_norm for rk in ("hatırlat", "hatirlat", "toplantı", "toplanti", "randevu", "takvim")):
-                return ("start", secs, "")
+                label = "Pomodoro" if any(k in low_norm for k in ("odaklan", "çalış", "calis")) else ""
+                return ("start", secs, label)
 
     if "pomodoro" in low_norm and re.search(r"\b(başlat|baslat|kur|aç|ac)\b", low_norm):
         return ("start", 1500, "Pomodoro")
@@ -182,8 +183,8 @@ def try_offline_command(
         if res:
             return res
 
-    # 6. Uygulama açma ("<uygulama> aç")
-    m = re.match(r"^([a-zçğıöşü0-9\s\.\-]{2,32})\s+(aç|ac|başlat|baslat)$", low)
+    # 6. Uygulama açma ("<uygulama> aç" — 'Steami aç', 'Steam'i aç', 'Steam ı aç' dahil)
+    m = re.match(r"^([a-zçğıöşü0-9\s\.\-'’]{2,36})\s+(aç|ac|başlat|baslat)$", low)
     if m:
         app_candidate = m.group(1).strip()
         if app_candidate not in ("sesi", "mikrofonu", "kamerayı", "ekranı"):

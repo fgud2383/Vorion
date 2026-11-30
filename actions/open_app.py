@@ -95,19 +95,105 @@ APP_ALIASES = {
     "music":             "mswindowsmusic:",
     "müzik":             "mswindowsmusic:",
     "notion":            "Notion",
+    "steam":             "steam",
+    "epic games":        "EpicGamesLauncher",
+    "valorant":          "RiotClientServices",
+    "lol":               "RiotClientServices",
+    "league of legends": "RiotClientServices",
+    "obs":               "obs64",
 }
 
 URI_SCHEMES = {
     "ms-settings:", "ms-photos:", "bingmaps:", "outlookmail:",
-    "outlookcal:", "ms-windows-store:", "mswindowsmusic:",
+    "outlookcal:", "ms-windows-store:", "mswindowsmusic:", "steam:",
 }
+
+
+def _strip_turkish_accusative(raw: str) -> str:
+    """Türkçe belirtme eklerini ('Steami', 'Steam'i', 'Steam ı', 'Discordu', 'Chrome'u') temizler."""
+    import re
+    s = (raw or "").strip().lower()
+    if not s:
+        return ""
+    if s in APP_ALIASES or s in MAC_APP_ALIASES:
+        return s
+    # "steam'i", "steam’ı", "steam ı", "steam i"
+    s2 = re.sub(r"(?:['’]\s*|\s+)(yi|yı|yu|yü|i|ı|u|ü)$", "", s).strip()
+    if s2 in APP_ALIASES or s2 in MAC_APP_ALIASES:
+        return s2
+    # Bitişik ek: "steami", "discordu", "chromu", "spotifyi"
+    for suf in ("yi", "yı", "yu", "yü", "i", "ı", "u", "ü"):
+        if len(s) > len(suf) + 2 and s.endswith(suf):
+            stem = s[:-len(suf)]
+            if stem in APP_ALIASES or stem in MAC_APP_ALIASES:
+                return stem
+    return s2 or s
+
+
+def _launch_steam_windows() -> tuple[bool, str]:
+    """Steam'i Windows Kayıt Defteri, standart kurulum yolları veya steam:// protokolü ile gerçekten başlatır."""
+    from pathlib import Path
+    candidates: list[Path] = []
+    # 1) Windows Registry (HKCU\Software\Valve\Steam)
+    try:
+        import winreg
+        for hive, sub in (
+            (winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam"),
+            (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Valve\Steam"),
+            (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Valve\Steam"),
+        ):
+            try:
+                with winreg.OpenKey(hive, sub) as k:
+                    for val_name in ("SteamExe", "InstallPath", "SteamPath"):
+                        try:
+                            val, _ = winreg.QueryValueEx(k, val_name)
+                            if val:
+                                p = Path(str(val).replace("/", "\\"))
+                                if p.is_dir():
+                                    p = p / "steam.exe"
+                                candidates.append(p)
+                        except OSError:
+                            pass
+            except OSError:
+                pass
+    except Exception:
+        pass
+
+    # 2) Standart kurulum yolları
+    for p_str in (
+        r"C:\Program Files (x86)\Steam\steam.exe",
+        r"C:\Program Files\Steam\steam.exe",
+        r"D:\Steam\steam.exe",
+        r"E:\Steam\steam.exe",
+    ):
+        candidates.append(Path(p_str))
+
+    seen: set[str] = set()
+    for exe in candidates:
+        key = str(exe).lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        if exe.is_file():
+            try:
+                subprocess.Popen([str(exe)], shell=False)
+                return True, f"Steam başlatıldı ({exe})."
+            except Exception:
+                pass
+
+    # 3) steam:// protokolü
+    try:
+        os.startfile("steam://open/main")
+        return True, "Steam başlatıldı (steam://open/main)."
+    except Exception as exc:
+        return False, f"Steam bulunamadı veya açılamadı: {exc}"
 
 
 def open_app(app_name: str) -> str:
     if not app_name:
         return "Uygulama adı belirtilmedi."
 
-    normalized = app_name.lower().strip()
+    normalized = _strip_turkish_accusative(app_name)
     if sys.platform == "darwin":
         mac_target = MAC_APP_ALIASES.get(normalized, app_name)
         try:
@@ -118,7 +204,12 @@ def open_app(app_name: str) -> str:
             return f"'{app_name}' açılamadı: {e}"
         return f"'{app_name}' Mac üzerinde bulunamadı."
 
-    resolved = APP_ALIASES.get(normalized, app_name)
+    # Steam özel güvenilir başlatıcı (Registry + kurulum yolları + steam://)
+    if normalized == "steam":
+        ok, msg = _launch_steam_windows()
+        return msg
+
+    resolved = APP_ALIASES.get(normalized, normalized or app_name)
 
     # URI scheme (ms-settings: vb.)
     if any(resolved.startswith(scheme) for scheme in URI_SCHEMES):

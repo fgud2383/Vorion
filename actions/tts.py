@@ -27,7 +27,9 @@ def speak_text(text: str, on_done=None, blocking: bool = False):
     safe_text = text.replace("'", "''").replace('"', '`"')
     script = (
         "Add-Type -AssemblyName System.Speech; "
-        f"$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
+        "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
+        "$tr = $s.GetInstalledVoices() | Where-Object { $_.VoiceInfo.Culture.Name -like 'tr*' } | Select-Object -First 1; "
+        "if ($tr) { $s.SelectVoice($tr.VoiceInfo.Name) }; "
         f"$s.Speak('{safe_text}')"
     )
 

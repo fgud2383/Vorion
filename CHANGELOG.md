@@ -1,5 +1,18 @@
 # Değişiklik Günlüğü (Changelog)
 
+## [v2.5.1] — 2026-11-30 (Ses Tekilleştirme, YouTube İndirici & 11 Kararlılık Güncellemesi)
+- **Tekilleştirilmiş V.O.R.I.O.N Sesi & Türkçe Günlük Özet:** Günlük Özet ve sohbet *"Dinle"* butonları V.O.R.I.O.N'un kendi orijinal Gemini Live sesini kullanır; çevrimdışında Türkçe SAPI sesine düşer.
+- **Akıllı Gürültü Filtresi (STT):** RMS eşiği ile sessiz ortamlarda tekrar eden *"Ses çözümleme hatası"* giderildi.
+- **Sohbet İçi Araç Akışı:** Tüm beyaz Tkinter `simpledialog` pencereleri kaldırıldı; `+` araçları sohbet üzerinden yazılı ve sesli çalışır.
+- **YouTube İndirici (`yt-dlp`):** MP4 (1080p/720p/480p/En İyi) ve MP3 (320/192/128 kbps) sohbet içi indirme kartı eklendi.
+- **Görüntü Üretimi & Sohbet İçi Önizleme:** Güncel Imagen/Gemini görsel modelleri + ücretsiz yedek motor + sohbet içi önizleme ve kaydetme kartı.
+- **Hızlı PDF Analizi (`pypdf`):** Ders & Özet bölümünde PDF metin çıkarımı ve yükleniyor göstergesi.
+- **Tam Esnek Pomodoro:** Masaüstü, mobil ve doğal dil komutlarında özel dakika desteği.
+- **Kararlı Canlı Ekran Rehberi:** Hızlı kare sıkıştırma (`800px`, `q=58`) ve çakışma kilidi.
+- **Türkçe Uygulama Başlatıcı:** *"Steam'i aç"*, *"Steami aç"* gibi ekli komutlar Registry ve standart yollarla doğrudan başlatılır.
+- **Serbest 2 Sütunlu Sürükle-Bırak Komuta Paneli:** 7 HUD kartı sola, sağa, yukarı veya aşağı serbestçe taşınabilir ve sıfırlanabilir.
+- **Marka & Dokümantasyon Temizliği:** Tüm harici marka ifadeleri temizlenip yalnızca **V.O.R.I.O.N** kimliği korundu; `README.md` ve sürüm notları sadeleştirildi.
+
 ## [v2.5.0] — 2026-11-30 (Claude/Gemini Sade Tasarım, Masaüstü & Mobil Büyük Yükseltme)
 ### Tasarım Dili & Ortak Özellikler (Masaüstü + Mobil)
 - **Claude & Gemini İlhamlı Sade ve Ferah Tasarım:** Hem Windows Masaüstü (`ui.py`) hem Android/iOS Mobil (`mobile_ui/index.html`) ilk açılışta ortalanmış ferah sohbet akışı, geniş boşluklar ve pill-shaped `+` menülü giriş çubuğuyla **Sade Görünüm (Zen)** olarak açılır.
@@ -62,8 +75,8 @@
 ---
 
 ## [v2.2.0] — 2026-11-29
-### Ders & Notlar Stüdyosu (Astra AI Yaklaşımı)
-- Masaüstü (`ui.py`), Android ve iOS PWA (`mobile_ui/index.html`, `docs/index.html`) için **3 sekmeli Astra AI Ders Stüdyosu**: `💬 Eğitmen & Özet`, `🎯 İnteraktif Quiz`, `🃏 Ezber Kartları (Flashcards)`.
+### Ders & Notlar Stüdyosu
+- Masaüstü (`ui.py`), Android ve iOS PWA (`mobile_ui/index.html`, `docs/index.html`) için **3 sekmeli V.O.R.I.O.N Ders Stüdyosu**: `💬 Eğitmen & Özet`, `🎯 İnteraktif Quiz`, `🃏 Ezber Kartları (Flashcards)`.
 - Ham Markdown (`###`, `**`, `---`) tamamen kaldırıldı; zengin tipografik Markdown motoru, tıklanabilir A/B/C/D şıklı Quiz (skor + adım adım açıklama + *"Yanlışlarımı Tekrar Anlat"*) ve çevrilebilir Flashcard kartları eklendi.
 
 ### Yerleşik Zamanlayıcı & Alarm Sesi

@@ -936,8 +936,10 @@
               <div id="dashPomClock" style="font-size:20px;font-weight:800;color:var(--amber);font-variant-numeric:tabular-nums;">25:00</div>
               <div id="dashPomSub" style="font-size:10px;color:var(--muted);">Genel Ders · Hazır</div>
             </div>
-            <div style="display:flex;gap:5px;flex-wrap:wrap;">
-              <button type="button" class="rbtn active" onclick="VorionModules.pomodoro.start(document.getElementById('dashPomSub')?.dataset?.subj || 'Genel Ders',25,5)">▶ Başlat</button>
+            <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;">
+              <input id="dashPomMin" type="number" min="1" max="180" value="25" aria-label="Dakika" style="width:52px;padding:4px 6px;border-radius:8px;border:1px solid var(--border);background:var(--panel);color:var(--text);font-size:12px;text-align:center;" />
+              <span style="font-size:11px;color:var(--muted);">dk</span>
+              <button type="button" class="rbtn active" onclick="VorionModules.pomodoro.start(document.getElementById('dashPomSub')?.dataset?.subj || 'Genel Ders', Math.max(1, Math.min(180, parseInt(document.getElementById('dashPomMin')?.value || '25', 10) || 25)), 5)">▶ Başlat</button>
               <button type="button" class="rbtn" onclick="VorionModules.pomodoro.pause()">⏸</button>
               <button type="button" class="rbtn" onclick="openModuleToolsModal('pomodoro')">🃏 Kartlar</button>
             </div>
@@ -1919,7 +1921,7 @@
       document.getElementById('studyHeader').style.display = 'flex';
       document.getElementById('studyTitle').textContent = '🎯 İnteraktif Quiz';
       panel.classList.remove('hidden');
-      panel.innerHTML = '<div style="padding:16px;text-align:center;color:var(--amber);">🎯 Astra AI soruları hazırlanıyor...</div>';
+      panel.innerHTML = '<div style="padding:16px;text-align:center;color:var(--amber);">🎯 V.O.R.I.O.N soruları hazırlanıyor...</div>';
       try {
         const res = await apiFetch('/api/study_quiz', { method: 'POST', body: JSON.stringify({ file_id: fileId, count: 6 }) });
         const d = await res.json();
@@ -2840,7 +2842,7 @@
       { id: 'light', name: 'Açık / Light', meta: '#F5F6F8' },
       { id: 'sepia', name: 'Sıcak Sepya / Okuma', meta: '#F4EDE2' },
     ];
-    const VORION_APP_VERSION = '2.5.0';
+    const VORION_APP_VERSION = '2.5.1';
     const DASH_DEFAULT_ORDER = ['actions', 'notes', 'pomodoro'];
     const DASH_ORDER_KEY = 'vorion_dashboard_order_v1';
     const DASH_NOTES_KEY = 'vorion_quick_notes_v1';
@@ -3683,12 +3685,15 @@
           ? decks.map(d => '<button type="button" class="rbtn active" style="padding:4px 9px;font-size:11px;" onclick="openLocal3DDeck(\'' + d.replace(/'/g, "\\'") + '\')">🃏 ' + d.replace(/</g, '&lt;') + '</button>').join(' ')
           : '<span style="color:var(--muted);">Henüz deste yok</span>';
         body.innerHTML =
-          '<div style="margin-bottom:8px;"><b>Ders Adı:</b> <input id="pomSubj" class="pin-input" style="font-size:13px;letter-spacing:0;text-align:left;padding:6px 8px;" value="' + st.subject + '" /></div>'
+          '<div style="display:flex;gap:8px;margin-bottom:8px;">'
+          + '<div style="flex:1;"><b>Ders Adı:</b> <input id="pomSubj" class="pin-input" style="font-size:13px;letter-spacing:0;text-align:left;padding:6px 8px;" value="' + st.subject + '" /></div>'
+          + '<div style="width:92px;"><b>Süre (dk):</b> <input id="pomMins" type="number" min="1" max="180" class="pin-input" style="font-size:13px;letter-spacing:0;text-align:center;padding:6px 6px;" value="' + (st.focusMinutes || 25) + '" /></div>'
+          + '</div>'
           + '<div id="pomClock" style="font-size:24px;font-weight:800;color:var(--amber);text-align:center;margin:6px 0;">' + Math.floor(st.remainingSec / 60) + ':' + String(st.remainingSec % 60).padStart(2, '0') + '</div>'
           + '<div style="display:flex;gap:6px;margin-bottom:10px;">'
-          + '<button class="primary-btn" onclick="VorionModules.pomodoro.start(document.getElementById(\'pomSubj\').value,25,5)" style="flex:1;padding:7px;font-size:12px;">▶ Başlat</button>'
+          + '<button class="primary-btn" onclick="VorionModules.pomodoro.start(document.getElementById(\'pomSubj\').value, Math.max(1, Math.min(180, parseInt(document.getElementById(\'pomMins\')?.value || \'25\', 10) || 25)), 5)" style="flex:1;padding:7px;font-size:12px;">▶ Başlat</button>'
           + '<button class="rbtn" onclick="VorionModules.pomodoro.pause()" style="flex:1;padding:7px;">⏸ Duraklat</button>'
-          + '<button class="rbtn" onclick="VorionModules.pomodoro.reset(25)" style="flex:1;padding:7px;">↺ Sıfırla</button></div>'
+          + '<button class="rbtn" onclick="VorionModules.pomodoro.reset(Math.max(1, Math.min(180, parseInt(document.getElementById(\'pomMins\')?.value || \'25\', 10) || 25)))" style="flex:1;padding:7px;">↺ Sıfırla</button></div>'
           + '<div style="font-size:11px;color:var(--muted);margin-bottom:10px;">Toplam Tamamlanan: ' + (st.stats.completedSessions || 0) + ' oturum (' + (st.stats.totalMinutes || 0) + ' dk)</div>'
           + '<hr style="border:0;border-top:1px solid var(--border);margin:8px 0;">'
           + '<div style="font-weight:700;margin-bottom:6px;">🃏 Kayıtlı 3D Kart Desteleri (' + decks.length + ')</div>'

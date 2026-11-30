@@ -206,7 +206,7 @@
     },
     education: {
       id: 'education', name: 'Eğitim & Ders Koçu',
-      prompt: 'Astra AI / Feynman yöntemini kullanan sabırlı bir Ders Koçu ol; basit analoji, adım adım anlatım, çözümlü örnek ve mini kontrol sorusu ver.',
+      prompt: 'V.O.R.I.O.N Feynman yöntemini kullanan sabırlı bir Ders Koçu ol; basit analoji, adım adım anlatım, çözümlü örnek ve mini kontrol sorusu ver.',
     },
     lifestyle: {
       id: 'lifestyle', name: 'Günlük Yaşam & Yaratıcılık',
@@ -1084,7 +1084,7 @@
 
   // ── v2.5.0: Sessiz Otomatik Güncelleme Kontrolcüsü (12 saatte bir) ─────────
   const updateChecker = {
-    APP_VERSION: '2.5.0',
+    APP_VERSION: '2.5.1',
     _parse(v) { return String(v || '0.0.0').replace(/^v/i, '').split('.').map(x => parseInt(x, 10) || 0); },
     _isNewer(latest, cur) {
       const a = this._parse(latest), b = this._parse(cur);

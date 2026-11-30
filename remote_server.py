@@ -1595,6 +1595,25 @@ class VorionRemoteServer:
                         self._send_json(500, {"ok": False, "error": str(exc)})
                     return
 
+                if path == "/api/youtube_download":
+                    from services import task_queue, youtube_downloader
+                    url = str(body.get("url", "") or "").strip()
+                    fmt = str(body.get("format", "mp4") or "mp4").strip().lower()
+                    quality = str(body.get("quality", "720p") or "720p").strip()
+                    if not url:
+                        self._send_json(400, {"ok": False, "error": "YouTube URL boş."})
+                        return
+                    tid = task_queue.submit(
+                        "youtube_download",
+                        f"YouTube İndir ({fmt.upper()} / {quality})",
+                        youtube_downloader.download_youtube,
+                        url,
+                        fmt,
+                        quality,
+                    )
+                    self._send_json(200, {"ok": True, "task_id": tid})
+                    return
+
                 if path == "/api/youtube_transcript":
                     url = str(body.get("url", "") or "").strip()
                     vid = url_analyzer.extract_youtube_video_id(url) or url

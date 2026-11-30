@@ -69,7 +69,7 @@ class TestPhase1V21ReleaseSecurity(unittest.TestCase):
     def test_gradle_has_release_signing_and_v210(self):
         txt = Path("android_app/app/build.gradle.kts").read_text(encoding="utf-8")
         self.assertIn("VORION_KEYSTORE_PATH", txt)
-        self.assertIn('versionName = "2.5.0"', txt)
+        self.assertIn('versionName = "2.5.1"', txt)
 
 
 if __name__ == "__main__":

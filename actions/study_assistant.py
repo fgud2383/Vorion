@@ -280,11 +280,44 @@ def _extract_docx_text(path: Path) -> str:
         return ""
 
 
+def _extract_pdf_text(file_path: Path, max_chars: int = 45000) -> str:
+    """pypdf ile PDF sayfalarından temiz metin çıkarır (uzun PDF'lerde token sınırını korur)."""
+    try:
+        from pypdf import PdfReader
+        reader = PdfReader(str(file_path))
+        chunks: list[str] = []
+        total = 0
+        for idx, page in enumerate(reader.pages, start=1):
+            try:
+                t = (page.extract_text() or "").strip()
+            except Exception:
+                t = ""
+            if not t:
+                continue
+            seg = f"--- Sayfa {idx} ---\n{t}\n"
+            if total + len(seg) > max_chars:
+                rem = max_chars - total
+                if rem > 120:
+                    chunks.append(seg[:rem] + "\n[...kısaltıldı...]")
+                break
+            chunks.append(seg)
+            total += len(seg)
+        return "\n".join(chunks).strip()
+    except Exception:
+        return ""
+
+
 def _build_content_parts(file_rec: dict, file_path: Path) -> list:
     ext = file_rec.get("ext", "").lower()
     raw = file_path.read_bytes()
     if ext == ".pdf":
-        return [types.Part.from_bytes(data=raw, mime_type="application/pdf")]
+        extracted = _extract_pdf_text(file_path, max_chars=45000)
+        if len(extracted) >= 60:
+            return [types.Part.from_text(text=f"[PDF Belgesi: {file_rec['name']}]\n{extracted}")]
+        # Taranmış (görsel) PDF ise doğrudan binary gönder (<= 14 MB)
+        if len(raw) <= 14 * 1024 * 1024:
+            return [types.Part.from_bytes(data=raw, mime_type="application/pdf")]
+        return [types.Part.from_text(text=f"[PDF Belgesi: {file_rec['name']}] (Görsel ağırlıklı büyük PDF; özet metin bulunamadı.)")]
     if ext in IMAGE_EXTS:
         mime = file_rec.get("mime") or "image/png"
         return [types.Part.from_bytes(data=raw, mime_type=mime)]
@@ -303,7 +336,7 @@ def _study_prompt(mode: str, filename: str = "", question: str = "") -> str:
     header = f"Kaynak Belge/Not: {filename}\n" if filename else ""
     if mode == "summarize":
         return (
-            "Sen Astra AI kalitesinde, Türkiye'deki üniversite ve lise müfredatına hakim uzman bir Türkçe ders özetleme eğitmenisin.\n"
+            "Sen V.O.R.I.O.N'un Türkiye'deki üniversite ve lise müfredatına hakim uzman Türkçe ders özetleme eğitmenisin.\n"
             f"{header}"
             "KURAL: Uzun, sıkıcı metin duvarları YAZMA. Öğrencinin 2 dakikada tüm konuyu kavrayıp sınavdan tam puan alacağı net, yüksek verimli bir çalışma kağıdı üret.\n"
             "Tam olarak şu yapıyı kullan:\n"
@@ -319,7 +352,7 @@ def _study_prompt(mode: str, filename: str = "", question: str = "") -> str:
         )
     if mode == "teach":
         return (
-            "Sen Astra AI tarzında çalışan, Feynman ve Sokratik yöntemle öğreten elit bir Türkçe özel ders öğretmenisin.\n"
+            "Sen V.O.R.I.O.N'un Feynman ve Sokratik yöntemle öğreten elit Türkçe özel ders öğretmenisin.\n"
             f"{header}"
             "KURAL: Ansiklopedi gibi düz metin dökme! Öğrenciyle birebir konuşur gibi, adım adım, görsel ve akılda kalıcı anlat.\n"
             "Tam olarak şu yapıyı izle:\n"
@@ -339,14 +372,14 @@ def _study_prompt(mode: str, filename: str = "", question: str = "") -> str:
         )
     if mode == "quiz":
         return (
-            "Sen Astra AI kalitesinde bir sınav hazırlık uzmanısın.\n"
+            "Sen V.O.R.I.O.N'un sınav hazırlık uzmanısın.\n"
             f"{header}"
             "Görev: Belgedeki gerçek kavramlara, karşılaştırmalara ve uygulamalara dayalı 10 adet kaliteli çoktan seçmeli (A-B-C-D) soru hazırla.\n"
             "Ezber değil kavrama ölçen çeldiriciler kullan. En sonda '## ✅ Cevap Anahtarı ve Kısa Açıklamalar' bölümünü ekle."
         )
     q = (question or "Bu belgeyi açıkla ve özetle.").strip()
     return (
-        "Sen Astra AI tarzında çalışan uzman bir Türkçe özel ders öğretmenisin.\n"
+        "Sen V.O.R.I.O.N'un uzman Türkçe özel ders öğretmenisin.\n"
         f"{header}"
         f"Öğrencinin sorusu / isteği: {q}\n"
         "Kurallar:\n"
@@ -412,7 +445,7 @@ def generate_interactive_quiz(
     count: int = 8,
     difficulty: str = "orta",
 ) -> dict:
-    """Astra AI tarzı tıklanabilir interaktif quiz için yapısal JSON soru seti üretir."""
+    """V.O.R.I.O.N tıklanabilir interaktif quiz için yapısal JSON soru seti üretir."""
     n = max(3, min(15, int(count or 8)))
     parts: list = []
     title_hint = "Konu"
@@ -429,7 +462,7 @@ def generate_interactive_quiz(
         return {"ok": False, "error": "Quiz üretmek için önce bir dosya yükleyin veya konu yazın."}
 
     prompt = (
-        f"Sen Astra AI kalitesinde bir Türkçe sınav hazırlık uzmanısın.\n"
+        f"Sen V.O.R.I.O.N'un Türkçe sınav hazırlık uzmanısın.\n"
         f"Aşağıdaki materyalden zorluk seviyesi '{difficulty}' olan, ezber yerine KAVRAMA ve UYGULAMA ölçen tam {n} adet çoktan seçmeli soru üret.\n"
         "SADECE geçerli JSON döndür, başka hiçbir açıklama ekleme. Şema:\n"
         "{\n"
@@ -476,7 +509,7 @@ def generate_interactive_quiz(
 
 
 def generate_flashcards(file_id: str = "", text: str = "", count: int = 8) -> dict:
-    """Astra AI / Quizlet tarzı tıkla-çevir bilgi kartları üretir."""
+    """V.O.R.I.O.N tıkla-çevir bilgi kartları üretir."""
     n = max(4, min(16, int(count or 8)))
     parts: list = []
     title_hint = "Bilgi Kartları"
@@ -491,7 +524,7 @@ def generate_flashcards(file_id: str = "", text: str = "", count: int = 8) -> di
         return {"ok": False, "error": "Bilgi kartı üretmek için önce bir dosya yükleyin veya konu yazın."}
 
     prompt = (
-        f"Sen Astra AI kalitesinde bir Türkçe eğitim tasarımcısısın.\n"
+        f"Sen V.O.R.I.O.N'un Türkçe eğitim tasarımcısısın.\n"
         f"Verilen materyaldeki en kritik kavramlar, formüller ve sınav noktaları için tam {n} adet akılda kalıcı bilgi kartı (flashcard) oluştur.\n"
         "SADECE geçerli JSON döndür. Şema:\n"
         "{\n"

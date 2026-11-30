@@ -17,8 +17,8 @@ from app_config import get_app_config_value
 from services.model_router import FAST_MODEL
 
 
-def capture_screen_jpeg(max_width: int = 960, quality: int = 65) -> bytes:
-    """Masaüstü ekranını JPEG byte dizisi olarak yakalar (mss veya PIL ImageGrab)."""
+def capture_screen_jpeg(max_width: int = 800, quality: int = 58) -> bytes:
+    """Masaüstü ekranını düşük gecikmeli, sıkıştırılmış JPEG olarak yakalar (mss veya PIL ImageGrab)."""
     img = None
     try:
         import mss
@@ -37,9 +37,9 @@ def capture_screen_jpeg(max_width: int = 960, quality: int = 65) -> bytes:
         return b""
     if img.width > max_width:
         ratio = max_width / float(img.width)
-        img = img.resize((max_width, max(1, int(img.height * ratio))), Image.Resampling.LANCZOS)
+        img = img.resize((max_width, max(1, int(img.height * ratio))), Image.Resampling.BILINEAR)
     buf = io.BytesIO()
-    img.save(buf, format="JPEG", quality=max(30, min(90, int(quality))))
+    img.save(buf, format="JPEG", quality=max(30, min(85, int(quality))), optimize=True)
     return buf.getvalue()
 
 
