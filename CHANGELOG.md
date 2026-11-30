@@ -1,5 +1,25 @@
 # Değişiklik Günlüğü (Changelog)
 
+## [v2.5.0] — 2026-11-30 (Claude/Gemini Sade Tasarım, Masaüstü & Mobil Büyük Yükseltme)
+### Tasarım Dili & Ortak Özellikler (Masaüstü + Mobil)
+- **Claude & Gemini İlhamlı Sade ve Ferah Tasarım:** Hem Windows Masaüstü (`ui.py`) hem Android/iOS Mobil (`mobile_ui/index.html`) ilk açılışta ortalanmış ferah sohbet akışı, geniş boşluklar ve pill-shaped `+` menülü giriş çubuğuyla **Sade Görünüm (Zen)** olarak açılır.
+- **Derin Araştırma (Deep Research) & Arka Plan Görev Kuyruğu (`services/deep_research.py`, `services/task_queue.py`):** Çoklu web kaynağı ve belgelerle tablolu, kaynakçalı kapsamlı rapor üretimi; asenkron görev kuyruğu, üst bar ilerleme göstergesi (`⏳`) ve tamamlanınca toast + sistem bildirimi.
+- **Sessiz Otomatik Güncelleme Kontrolcüsü (`services/update_checker.py`):** GitHub Releases API üzerinden yeni sürüm kontrolü ve ince üst bildirim şeridi.
+- **Akıllı Altyapı (`services/model_router.py`, `services/live_vision.py`, `services/self_verify.py`):** Hızlı (`gemini-2.5-flash`) ↔ akıl yürütme (`gemini-2.5-pro`) dinamik model yönlendirmesi, Canlı Kamera/Ekran Rehberi ve sandboxed Python/JS/matematik Otonom Doğrulama.
+- **Proaktif Günlük Özet (`services/morning_brief.py`):** Günün ilk açılışında sınav geri sayımları, görevler ve önemli notlar için ~30 sn sesli/yazılı özet kartı.
+- **4 Canlı Tema (Masaüstü + Mobil), `+` Popover, URL Önizleme Kartları, Uzmanlık Çubuğu, Yeniden Yazıcı, Sesli Özet (1x–2x), Kişisel Hafıza, Geçici Sohbet & 4 Haneli PIN Kilidi.**
+
+### Sadece Mobil (Android & iOS PWA)
+- **QR Kod ile Tek Tıkla Eşleştirme (`BarcodeDetector` + WebView `CAMERA` izni):** Masaüstündeki QR kodu okutarak sunucu adresi, MAC ve API senkronizasyonu.
+- **PC Sağlığı (CPU/RAM/Disk/Pil) mobilden tamamen kaldırıldı** (yalnızca masaüstü Komuta Merkezi'nde).
+- **Zamanlanmış PC Kapatma (`⏻ PC'yi Kapat`):** Şimdi / 30 dk / 1 saat / İptal Et onay penceresi (`/api/pc_shutdown`).
+- **Tek Tıkla `🖥 Bilgisayarda Aç` (`/api/open_url`)** ve **Çevrimdışı (Offline) IndexedDB + Service Worker Not Önbelleği**.
+
+### Sadece Masaüstü (Windows & macOS)
+- **QR Kod Eşleştirme Üreticisi (`qrcode`)**, **MCP (Model Context Protocol) JSON istemcisi (`services/mcp_client.py`)**, **Çok Adımlı PC Ajanı (`services/pc_agent.py`)**, **Yerel Bilgi Bankası RAG (`services/rag_service.py`)**, **Sürükle-Bırak Komuta Merkezi Widget Sıralama**, **Tam Ekran Ders Anlatım / Sunum Modu (`⛶`)**.
+
+---
+
 ## [v2.4.0] — 2026-11-30 (Büyük Güncelleme)
 ### 5 Yeni Çekirdek Modül (Altyapı & API)
 - **Gemini API Genişletmeleri & Modüler Üretim Servisleri (`services/gemini_extended.py`, `services/media_generation.py`, `services/drive_service.py`):** Açılıp kapatılabilir **Google'da Ara (Search Grounding)** desteği, `Görüntü oluştur`, `Video oluştur`, `Müzik oluştur` ve `Drive'dan ekle` servisleri ile eksik anahtarda hata fırlatmayan temiz uyarı altyapısı.

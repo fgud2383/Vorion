@@ -221,7 +221,37 @@ class VorionLive:
         self.ui.on_remote_forgot_password    = self._remote_server.request_password_reset
         self.ui.on_remote_reset_password     = self._remote_server.verify_reset_and_change_password
         self.ui.on_remote_change_password    = self._remote_server.change_current_password
+        def _generate_pair_qr():
+            if not self._remote_server._running:
+                self._remote_server.start(with_tunnel=True)
+            return self._remote_server.create_pair_uri()
+        self.ui.on_generate_pair_qr          = _generate_pair_qr
         self.ui.update_remote_info(self._remote_server.get_info())
+
+        # v2.5.0: Sessiz Otomatik Güncelleme Kontrolü ve Proaktif Günlük Özet (arka plan)
+        def _startup_v250_checks():
+            try:
+                from services import update_checker
+                from core.auto_updater import CURRENT_VERSION
+                info = update_checker.check_latest(CURRENT_VERSION)
+                if info.get("ok") and info.get("update_available"):
+                    fn = getattr(self.ui, "show_update_banner", None)
+                    if callable(fn):
+                        fn(info)
+            except Exception:
+                pass
+            try:
+                time.sleep(6.0)
+                if get_app_config_value("morning_brief_enabled", True):
+                    from services import morning_brief
+                    brief = morning_brief.build_morning_brief()
+                    if brief.get("ok"):
+                        fn = getattr(self.ui, "show_morning_brief", None)
+                        if callable(fn):
+                            fn(brief)
+            except Exception:
+                pass
+        threading.Thread(target=_startup_v250_checks, daemon=True, name="vorion-startup-checks").start()
 
         # Watchdog (Ardışık 2 çökmede Güvenli Mod), Hibrit AI Router, QR Eşleştirme ve Gecikmeli Yükleme
         self._lock_fn = _lock_workstation

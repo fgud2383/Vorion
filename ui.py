@@ -39,7 +39,38 @@ REMINDERS_PATH = data_path("memory", "ui_reminders.json")
 SYSTEM_NAME = "V.O.R.I.O.N"
 MODEL_BADGE = "VORION NEURAL CORE"
 
-# ── Vorion Obsidian & Amber Paleti ───────────────────────────────────────────
+# ── Vorion Obsidian & Amber Paleti + 4 Seçilebilir Masaüstü Teması (v2.5.0) ──
+DESKTOP_THEMES = {
+    "dark-gold": {
+        "name": "V.O.R.I.O.N Koyu Altın",
+        "bg": "#050608", "panel": "#0A0C10", "card": "#0D1016",
+        "border": "#1D212B", "divider": "#141821", "hover": "#171B24",
+        "pri": "#F5A11C", "gold": "#FFC857", "text": "#F3F4F6",
+        "subtext": "#8B93A5", "mid": "#525866", "bar": "#07090D",
+    },
+    "amoled": {
+        "name": "AMOLED Saf Siyah",
+        "bg": "#000000", "panel": "#050507", "card": "#0A0A0E",
+        "border": "#1C1C24", "divider": "#121218", "hover": "#14141C",
+        "pri": "#FFB703", "gold": "#FFD166", "text": "#FFFFFF",
+        "subtext": "#9CA3AF", "mid": "#6B7280", "bar": "#000000",
+    },
+    "light": {
+        "name": "Açık / Light",
+        "bg": "#F3F4F6", "panel": "#FFFFFF", "card": "#FFFFFF",
+        "border": "#D1D5DB", "divider": "#E5E7EB", "hover": "#F3F4F6",
+        "pri": "#D97706", "gold": "#B45309", "text": "#111827",
+        "subtext": "#4B5563", "mid": "#6B7280", "bar": "#E5E7EB",
+    },
+    "sepia": {
+        "name": "Sıcak Sepya / Okuma Modu",
+        "bg": "#F4EDE2", "panel": "#EFE5D5", "card": "#FAF5EC",
+        "border": "#D8C8B0", "divider": "#E5D8C3", "hover": "#E9DEC9",
+        "pri": "#B45309", "gold": "#92400E", "text": "#2D2218",
+        "subtext": "#6B5744", "mid": "#856E57", "bar": "#E9DEC9",
+    },
+}
+
 C_BG      = "#050608"
 C_PANEL   = "#0A0C10"
 C_CARD    = "#0D1016"
@@ -150,6 +181,15 @@ VORION_TOOLS = [
     ("WhatsApp Otomasyonu", "İletişim", "send_whatsapp_message",
      "Kayıtlı kişilere veya telefon numaralarına hızlı WhatsApp mesajı hazırlar.",
      "__prefill_wa__"),
+    ("🤖 Çok Adımlı PC Ajanı", "Sistem", "pc_agent",
+     "Çok adımlı klasör düzenleme ve belge özetleme görevlerini planlayıp onayınızla yürütür.",
+     "__open_pc_agent__"),
+    ("👁 Canlı Ekran Rehberi", "Görüş & Medya", "live_vision",
+     "Ekranı periyodik analiz edip anlık sesli ve yazılı adım adım rehberlik sunar.",
+     "__toggle_live_vision__"),
+    ("🔬 Derin Araştırma (Deep Research)", "Üretkenlik", "deep_research",
+     "Çoklu web kaynağı ve belgelerle başlıklandırılmış, tablolu ve kaynakçalı rapor üretir.",
+     "__open_deep_research__"),
 ]
 
 W_TARGET = 1500
@@ -524,6 +564,31 @@ class VorionUI:
         self._brief_refresh_busy = False
         self._msg_count = 0
 
+        # ── v2.5.0 Masaüstü Durumu (Tema, Claude/Gemini Zen↔Komuta, Uzmanlık, Geçici, Sesli Özet) ─
+        self._active_theme = str(get_app_config_value("ui_theme", "dark-gold") or "dark-gold")
+        if self._active_theme not in DESKTOP_THEMES:
+            self._active_theme = "dark-gold"
+        self._apply_theme_globals(self._active_theme)
+        self.root.configure(bg=C_BG)
+        self._zen_mode = str(get_app_config_value("desktop_view_mode", "zen") or "zen") == "zen"
+        self._ephemeral_mode = False
+        self._search_grounding = bool(get_app_config_value("google_search_grounding", False))
+        self._expert_mode = str(get_app_config_value("active_expert_mode", "auto") or "auto")
+        self._lang_coach_target = str(get_app_config_value("language_coach_target", "İngilizce") or "İngilizce")
+        self._last_ai_reply = ""
+        self._briefing_rate = 1.0
+        self._briefing_proc = None
+        self._briefing_paused = False
+        self._plus_popup = None
+        self._study_focus_mode = False
+        self._live_vision_active = False
+        self._live_vision_question = ""
+        self._zen_img_refs: list[Any] = []
+        self._left_widget_order = list(
+            get_app_config_value("desktop_widget_order", ["time", "sys", "timer", "notes"])
+            or ["time", "sys", "timer", "notes"]
+        )
+
         # ── Orb Animation State ──────────────────────────────────────────────
         self.tick = 0
         self._orb_phase = 0.0
@@ -607,6 +672,10 @@ class VorionUI:
         self._build_settings_view()
 
         self._switch_nav("hud")
+        self._apply_view_mode_ui()
+        self._bind_task_queue_listener()
+        if str(get_app_config_value("desktop_pin_hash", "") or "").strip():
+            self.root.after(250, self._show_pin_lock_overlay)
 
         # ── Global Shortcuts ─────────────────────────────────────────────────
         self.root.bind("<F4>",        lambda e: self._toggle_mute())
@@ -669,14 +738,35 @@ class VorionUI:
         inner.pack(fill="both", expand=True, padx=padx, pady=pady)
         return outer, inner
 
-    # ── 3-Zone Top Header ────────────────────────────────────────────────────
+    # ── 3-Zone Top Header + Sessiz Güncelleme Bannerı ────────────────────────
     def _build_header(self):
+        # İnce Otomatik Güncelleme Bildirim Çubuğu (yeni sürüm yoksa gizli)
+        self._update_banner = tk.Frame(self.root, bg=C_PRI, height=30)
+        self._update_banner_lbl = tk.Label(
+            self._update_banner, text="", fg="#050608", bg=C_PRI, font=font_body_bold(9),
+        )
+        self._update_banner_lbl.pack(side="left", padx=(18, 8))
+        self._update_banner_dl = tk.Button(
+            self._update_banner, text="⬇ İndir", command=self._open_update_download,
+            fg=C_PRI, bg="#050608", activeforeground=C_GOLD, activebackground="#171B24",
+            font=font_body_bold(8), borderwidth=0, cursor="hand2", padx=10, pady=2,
+        )
+        self._update_banner_dl.pack(side="left", pady=3)
+        tk.Button(
+            self._update_banner, text="✕", command=self._update_banner.pack_forget,
+            fg="#050608", bg=C_PRI, activeforeground="#050608", activebackground=C_GOLD,
+            font=font_body_bold(9), borderwidth=0, cursor="hand2", padx=10,
+        ).pack(side="right")
+        self._pending_update_url = ""
+
         hdr = tk.Frame(self.root, bg=C_BG, height=56)
         hdr.pack(fill="x", side="top")
         hdr.pack_propagate(False)
+        self._hdr_frame = hdr
 
         # Bottom divider
-        tk.Frame(self.root, bg=C_BORDER, height=1).pack(fill="x", side="top")
+        self._hdr_div = tk.Frame(self.root, bg=C_BORDER, height=1)
+        self._hdr_div.pack(fill="x", side="top")
 
         # Zone 1: Wordmark
         left = tk.Frame(hdr, bg=C_BG)
@@ -688,7 +778,7 @@ class VorionUI:
         )
         brand.pack(side="left", pady=12)
 
-        # Zone 3: Right Primary Action + Window Controls
+        # Zone 3: Right Primary Action + View/Theme/Ephemeral/Tasks + Window Controls
         right = tk.Frame(hdr, bg=C_BG)
         right.pack(side="right", padx=(0, 18), fill="y")
 
@@ -708,12 +798,42 @@ class VorionUI:
         )
         self._top_fs_btn.pack(side="right", padx=(6, 0), pady=12)
 
+        self._theme_top_btn = tk.Button(
+            right, text="🎨", command=self._open_theme_menu,
+            fg=C_SUBTEXT, bg=C_CARD, activeforeground=C_PRI, activebackground=C_HOVER,
+            font=font_body_bold(10), borderwidth=0, cursor="hand2",
+            highlightthickness=1, highlightbackground=C_BORDER, width=3,
+        )
+        self._theme_top_btn.pack(side="right", padx=(6, 0), pady=12)
+
+        self._eph_top_btn = tk.Button(
+            right, text="🕶", command=self._toggle_ephemeral_mode,
+            fg=C_SUBTEXT, bg=C_CARD, activeforeground=C_PRI, activebackground=C_HOVER,
+            font=font_body_bold(10), borderwidth=0, cursor="hand2",
+            highlightthickness=1, highlightbackground=C_BORDER, width=3,
+        )
+        self._eph_top_btn.pack(side="right", padx=(6, 0), pady=12)
+
+        self._view_mode_btn = tk.Button(
+            right, text="🎛 Komuta" if self._zen_mode else "✨ Sade",
+            command=self._toggle_view_mode,
+            fg=C_PRI, bg=C_CARD, activeforeground=C_GOLD, activebackground=C_HOVER,
+            font=font_body_bold(8), borderwidth=0, cursor="hand2",
+            highlightthickness=1, highlightbackground=C_BORDER, padx=10, pady=5,
+        )
+        self._view_mode_btn.pack(side="right", padx=(6, 0), pady=12)
+
         self._top_mic_btn = tk.Button(
             right, text="●  Mikrofon Açık", command=self._toggle_mute,
             fg="#050608", bg=C_PRI, activeforeground="#050608", activebackground=C_GOLD,
-            font=font_body_bold(9), borderwidth=0, cursor="hand2", padx=14, pady=5,
+            font=font_body_bold(9), borderwidth=0, cursor="hand2", padx=12, pady=5,
         )
-        self._top_mic_btn.pack(side="right", pady=12)
+        self._top_mic_btn.pack(side="right", padx=(6, 0), pady=12)
+
+        self._bg_task_lbl = tk.Label(
+            right, text="", fg=C_GOLD, bg=C_BG, font=font_body_bold(8),
+        )
+        self._bg_task_lbl.pack(side="right", padx=(0, 6), pady=12)
 
         # Zone 2: Center 4 Navigation Links
         center = tk.Frame(hdr, bg=C_BG)
@@ -785,55 +905,224 @@ class VorionUI:
                     highlightbackground=C_BORDER,
                 )
 
-    # ── VIEW 1: ANA EKRAN (3-Column HUD + Bottom Command Bar) ────────────────
+    # ── VIEW 1: ANA EKRAN (Claude/Gemini Sade Zen ↔ Komuta Merkezi HUD) ──────
     def _build_hud_view(self):
         root_v = tk.Frame(self._content_host, bg=C_BG)
         self._views["hud"] = root_v
 
-        # Bottom Command Bar (packed first with side="bottom" so it never clips)
+        # Bottom Command Bar (Komuta Merkezi görünümünde gösterilir)
         self._build_bottom_command_bar(root_v)
 
-        # Main 3-column grid area
+        # ── CLAUDE & GEMINI İLHAMLI SADE GÖRÜNÜM (ZEN — VARSAYILAN) ──────────
+        self._zen_stage = tk.Frame(root_v, bg=C_BG)
+        zen_center = tk.Frame(self._zen_stage, bg=C_BG)
+        zen_center.pack(fill="both", expand=True, padx=40, pady=(14, 18))
+
+        # Ortalanmış ferah sütun (max ~860px genişlik)
+        zen_col = tk.Frame(zen_center, bg=C_BG, width=860)
+        zen_col.pack(fill="y", expand=True)
+        zen_col.pack_propagate(False)
+        self._zen_col = zen_col
+
+        def _resize_zen_col(ev):
+            target_w = min(860, max(540, ev.width - 48))
+            if abs(zen_col.winfo_width() - target_w) > 8:
+                zen_col.configure(width=target_w)
+        zen_center.bind("<Configure>", _resize_zen_col)
+
+        # Karşılama & Durum Satırı (temiz, çerçevesiz)
+        z_hero = tk.Frame(zen_col, bg=C_BG)
+        z_hero.pack(fill="x", pady=(6, 10))
+        self._zen_greet_lbl = tk.Label(
+            z_hero, text="✦  Merhaba, bugün ne yapalım?",
+            fg=C_TEXT, bg=C_BG, font=font_display(20), anchor="w",
+        )
+        self._zen_greet_lbl.pack(side="left")
+        self._zen_state_pill = tk.Label(
+            z_hero, text="● Dinliyor", fg=C_PRI, bg=C_BG, font=font_body_bold(9),
+        )
+        self._zen_state_pill.pack(side="right", pady=(6, 0))
+
+        # Yatay Uzmanlık Çubuğu ("Her Dalda Uzman" + Dil Koçu)
+        exp_bar = tk.Frame(zen_col, bg=C_BG)
+        exp_bar.pack(fill="x", pady=(0, 10))
+        self._expert_chip_btns: dict[str, tk.Button] = {}
+        expert_items = [
+            ("auto", "✨ Otomatik"),
+            ("engineering", "⚙ Mühendislik"),
+            ("business", "📊 İş & Strateji"),
+            ("education", "🎓 Ders Koçu"),
+            ("lifestyle", "💡 Yaşam"),
+            ("language_coach", "🗣 Dil Koçu"),
+        ]
+        for eid, elbl in expert_items:
+            active = (eid == self._expert_mode)
+            b = tk.Button(
+                exp_bar, text=elbl, command=lambda m=eid: self._select_expert_mode(m),
+                fg="#050608" if active else C_SUBTEXT,
+                bg=C_PRI if active else C_PANEL,
+                activeforeground="#050608", activebackground=C_GOLD,
+                font=font_body_bold(8), borderwidth=0, cursor="hand2",
+                highlightthickness=1, highlightbackground=C_PRI if active else C_BORDER,
+                padx=10, pady=5,
+            )
+            b.pack(side="left", padx=(0, 6))
+            self._expert_chip_btns[eid] = b
+
+        self._lang_coach_var = tk.StringVar(value=self._lang_coach_target)
+        self._lang_coach_menu = tk.OptionMenu(
+            exp_bar, self._lang_coach_var,
+            "İngilizce", "Almanca", "Fransızca", "İspanyolca", "Japonca",
+            command=self._on_lang_coach_change,
+        )
+        self._lang_coach_menu.config(
+            fg=C_PRI, bg=C_PANEL, activeforeground="#050608", activebackground=C_PRI,
+            font=font_body_bold(8), borderwidth=0, highlightthickness=1, highlightbackground=C_PRI,
+        )
+        self._lang_coach_menu["menu"].config(fg=C_TEXT, bg=C_PANEL, font=font_body(8))
+        if self._expert_mode == "language_coach":
+            self._lang_coach_menu.pack(side="left", padx=(2, 0))
+
+        # Hızlı Öneri Çipleri (İlk açılışta ferah kısayollar)
+        sugg_bar = tk.Frame(zen_col, bg=C_BG)
+        sugg_bar.pack(fill="x", pady=(0, 10))
+        for slbl, scmd in (
+            ("🔬 Derin Araştırma", self._prompt_deep_research),
+            ("▶ YouTube Özetle", lambda: self._prompt_url_dialog("youtube")),
+            ("🌐 Makale Analiz", lambda: self._prompt_url_dialog("web")),
+            ("📚 Bilgi Bankama Sor", self._open_rag_dialog),
+            ("🤖 PC Ajanı", self._open_pc_agent_dialog),
+        ):
+            sb = tk.Button(
+                sugg_bar, text=slbl, command=scmd,
+                fg=C_SUBTEXT, bg=C_BG, activeforeground=C_PRI, activebackground=C_PANEL,
+                font=font_body(8), borderwidth=0, cursor="hand2",
+                highlightthickness=1, highlightbackground=C_DIVIDER, padx=10, pady=4,
+            )
+            sb.pack(side="left", padx=(0, 6))
+            sb.bind("<Enter>", lambda _e, bt=sb: bt.configure(fg=C_PRI, highlightbackground=C_PRI))
+            sb.bind("<Leave>", lambda _e, bt=sb: bt.configure(fg=C_SUBTEXT, highlightbackground=C_DIVIDER))
+
+        # Pill-Shaped Sohbet Giriş Çubuğu (altta sabit, taşmaz)
+        zen_input_outer = tk.Frame(zen_col, bg=C_BG)
+        zen_input_outer.pack(side="bottom", fill="x", pady=(10, 0))
+
+        # Kompakt Sesli Özet (Audio Briefing) Oynatıcı (aktifken görünür)
+        self._briefing_bar = tk.Frame(zen_input_outer, bg=C_PANEL, highlightbackground=C_PRI, highlightthickness=1)
+        self._briefing_lbl = tk.Label(self._briefing_bar, text="🎧 Sesli Özet hazır", fg=C_PRI, bg=C_PANEL, font=font_body_bold(8))
+        self._briefing_lbl.pack(side="left", padx=10, pady=5)
+        tk.Button(
+            self._briefing_bar, text="⏹ Durdur", command=self._stop_audio_briefing,
+            fg=C_RED, bg=C_CARD, font=font_body_bold(8), borderwidth=0, cursor="hand2", padx=8, pady=3,
+        ).pack(side="right", padx=(4, 8), pady=4)
+        self._briefing_rate_btn = tk.Button(
+            self._briefing_bar, text="1x", command=self._cycle_briefing_rate,
+            fg=C_PRI, bg=C_CARD, font=font_body_bold(8), borderwidth=0, cursor="hand2", padx=8, pady=3,
+        )
+        self._briefing_rate_btn.pack(side="right", padx=4, pady=4)
+
+        pill = tk.Frame(zen_input_outer, bg=C_PANEL, highlightbackground=C_BORDER, highlightthickness=1)
+        pill.pack(fill="x", pady=(6, 0))
+        self._zen_pill = pill
+
+        self._zen_plus_btn = tk.Button(
+            pill, text="+", command=lambda: self._open_plus_popover(self._zen_plus_btn),
+            fg=C_PRI, bg=C_CARD, activeforeground="#050608", activebackground=C_PRI,
+            font=font_display(14), borderwidth=0, cursor="hand2", width=3,
+        )
+        self._zen_plus_btn.pack(side="left", padx=(8, 6), pady=7)
+
+        self._zen_send_btn = tk.Button(
+            pill, text="Gönder ↑", command=self._on_zen_submit,
+            fg="#050608", bg=C_PRI, activeforeground="#050608", activebackground=C_GOLD,
+            font=font_body_bold(9), borderwidth=0, cursor="hand2", padx=16, pady=7,
+        )
+        self._zen_send_btn.pack(side="right", padx=(6, 8), pady=7)
+
+        self._zen_input_var = tk.StringVar()
+        self._zen_entry = tk.Entry(
+            pill, textvariable=self._zen_input_var,
+            fg=C_SUBTEXT, bg=C_PANEL, insertbackground=C_PRI,
+            borderwidth=0, font=font_body(11),
+        )
+        self._zen_entry.pack(side="left", fill="both", expand=True, ipady=8, padx=4)
+        self._zen_entry.insert(0, "V.O.R.I.O.N'a sor, komut ver veya YouTube/Web linki yapıştır...")
+        self._zen_entry.bind("<FocusIn>", self._on_zen_focus_in)
+        self._zen_entry.bind("<FocusOut>", self._on_zen_focus_out)
+        self._zen_entry.bind("<Return>", self._on_zen_submit)
+        self._zen_entry.bind("<KP_Enter>", self._on_zen_submit)
+
+        # Ortalanmış Ferah Sohbet Akışı (çerçevesiz, bol boşluklu, Markdown destekli)
+        zen_chat_wrap = tk.Frame(zen_col, bg=C_BG)
+        zen_chat_wrap.pack(fill="both", expand=True)
+        zen_scroll = tk.Scrollbar(
+            zen_chat_wrap, orient="vertical", bg=C_HOVER, troughcolor=C_BG,
+            activebackground=C_PRI, highlightthickness=0, borderwidth=0, width=7,
+        )
+        self._zen_chat_text = tk.Text(
+            zen_chat_wrap, fg=C_TEXT, bg=C_BG, insertbackground=C_PRI,
+            borderwidth=0, highlightthickness=0, wrap="word",
+            font=font_body(10), padx=8, pady=8, spacing1=3, spacing3=4,
+            yscrollcommand=zen_scroll.set,
+        )
+        zen_scroll.configure(command=self._zen_chat_text.yview)
+        zen_scroll.pack(side="right", fill="y")
+        self._zen_chat_text.pack(side="left", fill="both", expand=True)
+        self._configure_zen_chat_tags()
+        self._zen_chat_text.configure(state="disabled")
+
+        # ── KOMUTA MERKEZİ (3-SÜTUNLU TAM PANEL — SADECE MASAÜSTÜ PC SAĞLIĞI & WIDGET SIRALAMA) ─
         grid = tk.Frame(root_v, bg=C_BG)
-        grid.pack(fill="both", expand=True, padx=16, pady=14)
+        self._cmd_grid = grid
         grid.grid_rowconfigure(0, weight=1)
         grid.grid_columnconfigure(0, minsize=316, weight=0)
         grid.grid_columnconfigure(1, weight=1)
         grid.grid_columnconfigure(2, minsize=356, weight=0)
 
-        # ── LEFT COLUMN ──────────────────────────────────────────────────────
+        # ── LEFT COLUMN (Sürükle-Bırak / Sıralanabilir Widget'lar) ───────────
         left_col = tk.Frame(grid, bg=C_BG, width=316)
         left_col.grid(row=0, column=0, sticky="nsew", padx=(0, 14))
         left_col.grid_propagate(False)
+        self._left_col = left_col
+
+        lw_bar = tk.Frame(left_col, bg=C_BG)
+        lw_bar.pack(fill="x", pady=(0, 6))
+        tk.Label(lw_bar, text="Komuta Paneli", fg=C_SUBTEXT, bg=C_BG, font=font_body_bold(8)).pack(side="left")
+        tk.Button(
+            lw_bar, text="↺ Düzeni Sıfırla", command=self._reset_left_widgets,
+            fg=C_SUBTEXT, bg=C_BG, activeforeground=C_PRI, activebackground=C_BG,
+            font=font_body(8), borderwidth=0, cursor="hand2",
+        ).pack(side="right")
+
+        self._left_widgets_host = tk.Frame(left_col, bg=C_BG)
+        self._left_widgets_host.pack(fill="both", expand=True)
 
         # 1. Yerel Zaman Card
-        self._card_time, t_in = self._make_card(left_col, padx=14, pady=12)
-        self._card_time.pack(fill="x", pady=(0, 12))
-        self._clock_canvas = tk.Canvas(t_in, width=78, height=78, bg=C_CARD, highlightthickness=0)
+        self._card_time, t_in = self._make_card(self._left_widgets_host, padx=14, pady=10)
+        self._attach_widget_order_bar(t_in, "time", "Yerel Zaman")
+        t_row = tk.Frame(t_in, bg=C_CARD)
+        t_row.pack(fill="x", pady=(4, 0))
+        self._clock_canvas = tk.Canvas(t_row, width=74, height=74, bg=C_CARD, highlightthickness=0)
         self._clock_canvas.pack(side="left", padx=(0, 12))
-        t_txt = tk.Frame(t_in, bg=C_CARD)
+        t_txt = tk.Frame(t_row, bg=C_CARD)
         t_txt.pack(side="left", fill="both", expand=True)
-        tk.Label(t_txt, text="Yerel Zaman", fg=C_PRI, bg=C_CARD, font=font_body_bold(8), anchor="w").pack(fill="x")
         self._date_lbl = tk.Label(t_txt, text=self._tr_date_str(), fg=C_TEXT, bg=C_CARD, font=font_display(11), anchor="w")
-        self._date_lbl.pack(fill="x", pady=(3, 1))
+        self._date_lbl.pack(fill="x", pady=(6, 2))
         self._uptime_lbl = tk.Label(t_txt, text="Oturum · 00:00:00", fg=C_SUBTEXT, bg=C_CARD, font=font_body(8), anchor="w")
         self._uptime_lbl.pack(fill="x")
 
-        # 2. Sistem Durumu Card
-        self._card_sys, s_in = self._make_card(left_col, padx=14, pady=12)
-        self._card_sys.pack(fill="x", pady=(0, 12))
-        s_hdr = tk.Frame(s_in, bg=C_CARD)
-        s_hdr.pack(fill="x")
-        tk.Label(s_hdr, text="Sistem Durumu", fg=C_PRI, bg=C_CARD, font=font_body_bold(9)).pack(side="left")
+        # 2. Sistem Durumu Card (Sadece Masaüstü)
+        self._card_sys, s_in = self._make_card(self._left_widgets_host, padx=14, pady=10)
+        s_hdr = self._attach_widget_order_bar(s_in, "sys", "Sistem Durumu")
         tk.Button(
             s_hdr, text="↻", command=self._manual_refresh_stats,
             fg=C_SUBTEXT, bg=C_CARD, activeforeground=C_PRI, activebackground=C_HOVER,
-            font=font_body_bold(10), borderwidth=0, cursor="hand2", padx=4,
-        ).pack(side="right")
+            font=font_body_bold(9), borderwidth=0, cursor="hand2", padx=4,
+        ).pack(side="right", padx=(0, 4))
 
         s_body = tk.Frame(s_in, bg=C_CARD)
-        s_body.pack(fill="x", pady=(8, 0))
-        self._cpu_canvas = tk.Canvas(s_body, width=74, height=74, bg=C_CARD, highlightthickness=0)
+        s_body.pack(fill="x", pady=(6, 0))
+        self._cpu_canvas = tk.Canvas(s_body, width=70, height=70, bg=C_CARD, highlightthickness=0)
         self._cpu_canvas.pack(side="left", padx=(0, 12))
 
         bars = tk.Frame(s_body, bg=C_CARD)
@@ -848,26 +1137,23 @@ class VorionUI:
         self._batt_lbl.pack(side="right")
 
         net_row = tk.Frame(s_in, bg=C_CARD)
-        net_row.pack(fill="x", pady=(8, 0))
-        tk.Frame(net_row, bg=C_DIVIDER, height=1).pack(fill="x", pady=(0, 6))
+        net_row.pack(fill="x", pady=(6, 0))
+        tk.Frame(net_row, bg=C_DIVIDER, height=1).pack(fill="x", pady=(0, 5))
         self._net_lbl = tk.Label(net_row, text="Ağ  ↓ 0 KB/s   ↑ 0 KB/s", fg=C_SUBTEXT, bg=C_CARD, font=font_body(8), anchor="w")
         self._net_lbl.pack(fill="x")
 
         # 3. Zamanlayıcı Card
-        self._card_timer, tm_in = self._make_card(left_col, padx=14, pady=12)
-        self._card_timer.pack(fill="x", pady=(0, 12))
-        tm_hdr = tk.Frame(tm_in, bg=C_CARD)
-        tm_hdr.pack(fill="x")
-        tk.Label(tm_hdr, text="Zamanlayıcı", fg=C_PRI, bg=C_CARD, font=font_body_bold(9)).pack(side="left")
+        self._card_timer, tm_in = self._make_card(self._left_widgets_host, padx=14, pady=10)
+        tm_hdr = self._attach_widget_order_bar(tm_in, "timer", "Zamanlayıcı")
         tk.Button(
             tm_hdr, text="↺ Sıfırla", command=self._reset_timer,
             fg=C_SUBTEXT, bg=C_CARD, activeforeground=C_RED, activebackground=C_HOVER,
             font=font_body(8), borderwidth=0, cursor="hand2",
-        ).pack(side="right")
+        ).pack(side="right", padx=(0, 4))
 
         tm_body = tk.Frame(tm_in, bg=C_CARD)
-        tm_body.pack(fill="x", pady=(8, 0))
-        self._timer_canvas = tk.Canvas(tm_body, width=72, height=72, bg=C_CARD, highlightthickness=0)
+        tm_body.pack(fill="x", pady=(6, 0))
+        self._timer_canvas = tk.Canvas(tm_body, width=70, height=70, bg=C_CARD, highlightthickness=0)
         self._timer_canvas.pack(side="left", padx=(0, 10))
 
         tm_btns = tk.Frame(tm_body, bg=C_CARD)
@@ -892,16 +1178,21 @@ class VorionUI:
         self._timer_status_lbl = tk.Label(
             tm_in, text="", fg=C_SUBTEXT, bg=C_CARD, font=font_body(8), anchor="w",
         )
-        self._timer_status_lbl.pack(fill="x", pady=(6, 0))
+        self._timer_status_lbl.pack(fill="x", pady=(4, 0))
 
         # 4. Hızlı Notlar Card
-        self._card_notes, n_in = self._make_card(left_col, padx=14, pady=12)
-        self._card_notes.pack(fill="both", expand=True)
-        n_hdr = tk.Frame(n_in, bg=C_CARD)
-        n_hdr.pack(fill="x")
-        tk.Label(n_hdr, text="Hızlı Notlar", fg=C_PRI, bg=C_CARD, font=font_body_bold(9)).pack(side="left")
+        self._card_notes, n_in = self._make_card(self._left_widgets_host, padx=14, pady=10)
+        n_hdr = self._attach_widget_order_bar(n_in, "notes", "Hızlı Notlar")
         self._notes_count_lbl = tk.Label(n_hdr, text="0 kayıt", fg=C_SUBTEXT, bg=C_CARD, font=font_body(8))
-        self._notes_count_lbl.pack(side="right")
+        self._notes_count_lbl.pack(side="right", padx=(0, 4))
+
+        self._left_cards_map = {
+            "time": self._card_time,
+            "sys": self._card_sys,
+            "timer": self._card_timer,
+            "notes": self._card_notes,
+        }
+        self._pack_left_widgets()
 
         n_form = tk.Frame(n_in, bg=C_CARD)
         n_form.pack(fill="x", pady=(8, 8))
@@ -1132,13 +1423,22 @@ class VorionUI:
         canvas.create_rectangle(0, 0, int(w * pct / 100.0), 5, fill=col, outline="")
 
     def _build_bottom_command_bar(self, parent):
-        tk.Frame(parent, bg=C_BORDER, height=1).pack(fill="x", side="bottom")
+        self._cmd_bar_div = tk.Frame(parent, bg=C_BORDER, height=1)
         bar = tk.Frame(parent, bg="#07090D", height=58)
-        bar.pack(fill="x", side="bottom")
         bar.pack_propagate(False)
+        self._cmd_bar_frame = bar
 
         inner = tk.Frame(bar, bg="#07090D")
         inner.pack(fill="both", expand=True, padx=18, pady=10)
+
+        # Left "+" popover button
+        self._cmd_plus_btn = tk.Button(
+            inner, text="+", command=lambda: self._open_plus_popover(self._cmd_plus_btn),
+            fg=C_PRI, bg=C_CARD, activeforeground="#050608", activebackground=C_PRI,
+            font=font_display(13), borderwidth=0, cursor="hand2",
+            highlightthickness=1, highlightbackground=C_BORDER, width=3,
+        )
+        self._cmd_plus_btn.pack(side="left", padx=(0, 8))
 
         # Right shortcut legend + brand link
         right = tk.Frame(inner, bg="#07090D")
@@ -1196,6 +1496,8 @@ class VorionUI:
         sb = tk.Frame(body, bg=C_PANEL, highlightbackground=C_BORDER, highlightthickness=1, width=272)
         sb.grid(row=0, column=0, sticky="nsew", padx=(0, 14))
         sb.grid_propagate(False)
+        self._study_sidebar = sb
+        self._study_body = body
         sb_in = tk.Frame(sb, bg=C_PANEL)
         sb_in.pack(fill="both", expand=True, padx=12, pady=12)
 
@@ -1280,6 +1582,14 @@ class VorionUI:
                 font=font_body_bold(8), borderwidth=0, cursor="hand2",
                 highlightthickness=1, highlightbackground=C_BORDER, padx=10, pady=6,
             ).pack(side="left", padx=3)
+
+        self._study_focus_btn = tk.Button(
+            btn_grp, text="⛶ Odak / Sunum", command=self._toggle_study_focus_mode,
+            fg=C_PRI, bg=C_PANEL, activeforeground="#050608", activebackground=C_PRI,
+            font=font_body_bold(8), borderwidth=0, cursor="hand2",
+            highlightthickness=1, highlightbackground=C_BORDER, padx=10, pady=6,
+        )
+        self._study_focus_btn.pack(side="left", padx=(6, 0))
 
         # Uploaded Files Strip + Astra AI Studio Mode Switcher
         meta_row = tk.Frame(ws_in, bg=C_CARD)
@@ -2493,20 +2803,34 @@ class VorionUI:
             r, c = divmod(idx, 3)
             card, inner = self._make_card(self._tools_grid, padx=14, pady=12)
             card.grid(row=r, column=c, sticky="nsew", padx=6, pady=6)
+            card.bind("<Enter>", lambda _e, cd=card: cd.configure(highlightbackground=C_PRI))
+            card.bind("<Leave>", lambda _e, cd=card: cd.configure(highlightbackground=C_BORDER))
             tk.Label(inner, text=f"{cat}  ·  {fn_name}", fg=C_PRI, bg=C_CARD, font=font_body(8), anchor="w").pack(fill="x")
             tk.Label(inner, text=title, fg=C_TEXT, bg=C_CARD, font=font_display(11), anchor="w").pack(fill="x", pady=(4, 2))
             tk.Label(inner, text=desc, fg=C_SUBTEXT, bg=C_CARD, font=font_body(8), anchor="w", justify="left", wraplength=340).pack(fill="x", pady=(0, 10))
             ft = tk.Frame(inner, bg=C_CARD)
             ft.pack(fill="x", side="bottom")
             tk.Frame(ft, bg=C_DIVIDER, height=1).pack(fill="x", pady=(0, 8))
-            tk.Button(
+            run_b = tk.Button(
                 ft, text="▶  Çalıştır", command=lambda s=sample: self._run_tool_from_catalog(s),
                 fg=C_TEXT, bg=C_PANEL, activeforeground="#050608", activebackground=C_PRI,
                 font=font_body_bold(8), borderwidth=0, cursor="hand2",
                 highlightthickness=1, highlightbackground=C_BORDER, padx=12, pady=4,
-            ).pack(side="right")
+            )
+            run_b.pack(side="right")
+            run_b.bind("<Enter>", lambda _e, bt=run_b: bt.configure(bg=C_PRI, fg="#050608", highlightbackground=C_PRI))
+            run_b.bind("<Leave>", lambda _e, bt=run_b: bt.configure(bg=C_PANEL, fg=C_TEXT, highlightbackground=C_BORDER))
 
     def _run_tool_from_catalog(self, sample: str):
+        if sample == "__open_pc_agent__":
+            self._open_pc_agent_dialog()
+            return
+        if sample == "__toggle_live_vision__":
+            self._toggle_live_screen_guide()
+            return
+        if sample == "__open_deep_research__":
+            self._prompt_deep_research()
+            return
         self._switch_nav("hud")
         if sample == "__toggle_cam__":
             self._toggle_webcam_ui()
@@ -2543,6 +2867,11 @@ class VorionUI:
         rm_hdr = tk.Frame(rm_in, bg=C_CARD)
         rm_hdr.pack(fill="x", pady=(0, 12))
         tk.Label(rm_hdr, text="📱  Hesap ve Bağlantı Kontrolü", fg=C_PRI, bg=C_CARD, font=font_display(13)).pack(side="left")
+        tk.Button(
+            rm_hdr, text="📱 QR Kod ile Eşleştir", command=self._open_qr_pairing_modal,
+            fg="#050608", bg=C_PRI, activeforeground="#050608", activebackground=C_GOLD,
+            font=font_body_bold(8), borderwidth=0, cursor="hand2", padx=10, pady=4,
+        ).pack(side="right", padx=(8, 0))
         self._remote_status_lbl = tk.Label(rm_hdr, text="● Kapalı", fg=C_SUBTEXT, bg=C_CARD, font=font_body_bold(9))
         self._remote_status_lbl.pack(side="right")
 
@@ -2826,6 +3155,29 @@ class VorionUI:
             font=font_body_bold(8), borderwidth=0, highlightthickness=1, highlightbackground=C_BORDER,
             cursor="hand2", pady=6,
         ).pack(side="left", fill="x", expand=True, padx=(4, 0))
+
+        tk.Frame(l_in, bg=C_DIVIDER, height=1).pack(fill="x", pady=(12, 10))
+        tk.Label(l_in, text="Akıllı Altyapı, Gizlilik & Masaüstü Eklentileri", fg=C_PRI, bg=C_CARD, font=font_body_bold(9)).pack(anchor="w", pady=(0, 8))
+        adv_grid = tk.Frame(l_in, bg=C_CARD)
+        adv_grid.pack(fill="x")
+        adv_items = [
+            ("⚙ Gelişmiş API & Drive", self._open_advanced_settings_dialog),
+            ("🧠 Kişisel Hafıza", self._open_personal_memory_dialog),
+            ("🔒 4 Haneli PIN Kilidi", self._open_pin_settings_dialog),
+            ("🔌 MCP Sunucuları", self._open_mcp_dialog),
+            ("📚 Yerel Bilgi Bankası (RAG)", self._open_rag_dialog),
+            ("☀️ Günlük Özet & Sınavlar", self._open_morning_brief_settings_dialog),
+        ]
+        for idx, (lbl, fn) in enumerate(adv_items):
+            r, c = divmod(idx, 3)
+            tk.Button(
+                adv_grid, text=lbl, command=fn,
+                fg=C_TEXT, bg=C_PANEL, activeforeground="#050608", activebackground=C_PRI,
+                font=font_body_bold(8), borderwidth=0, highlightthickness=1, highlightbackground=C_BORDER,
+                cursor="hand2", pady=7, padx=6,
+            ).grid(row=r, column=c, sticky="ew", padx=3, pady=3)
+        for c in range(3):
+            adv_grid.columnconfigure(c, weight=1)
 
         # Right: Debug Console
         r_card, r_in = self._make_card(cols, padx=18, pady=16)
@@ -3152,7 +3504,9 @@ class VorionUI:
             self.root.geometry(self._window_geometry)
 
     def _esc_action(self):
-        if self._fullscreen:
+        if getattr(self, "_study_focus_mode", False):
+            self._toggle_study_focus_mode()
+        elif self._fullscreen:
             self._toggle_fullscreen()
         else:
             self._shutdown()
@@ -3187,17 +3541,8 @@ class VorionUI:
         text = self._input_var.get().strip()
         if not text or text.startswith("Konuş ya da komut yaz"):
             return
-        if self.paused:
-            self.write_log("SYS: VORION duraklatılmış durumda.")
-            return
         self._input_var.set("")
-        if text.lower() in ("sus", "dur", "stop", "sessiz", "kes"):
-            self._stop_speaking_click()
-            return
-        if self.on_text_command:
-            threading.Thread(target=self.on_text_command, args=(text,), daemon=True).start()
-        else:
-            self.write_log(f"Siz: {text}")
+        self._handle_submitted_text(text)
 
     def _handle_quick_prompt(self, payload: str):
         if payload == "__timer_300__":
@@ -3373,6 +3718,13 @@ class VorionUI:
             self.sound.stop_thinking()
         if state == "ERROR" and previous != "ERROR":
             self.sound.play_error()
+        if hasattr(self, "_zen_state_pill"):
+            lbl = STATE_TR.get(state, state)
+            col = STATE_HEX_COLORS.get(state, C_PRI)
+            try:
+                self.root.after(0, lambda l=lbl, c=col: self._zen_state_pill.configure(text=f"● {l}", fg=c))
+            except Exception:
+                pass
 
     def mark_user_activity(self, active: bool = True):
         self.user_speaking = active
@@ -3531,7 +3883,7 @@ class VorionUI:
             return
         rep = cb()
         lines = [
-            "=== SİSTEM SAĞLIĞI RAPORU (v2.4.0) ===",
+            "=== SİSTEM SAĞLIĞI RAPORU (v2.5.0) ===",
             f"Firebase: {rep.get('firebase_status')}",
             f"HMAC-SHA256: {rep.get('hmac_status')}",
             f"AI Motoru: {rep.get('active_ai_engine')}",
@@ -3653,6 +4005,10 @@ class VorionUI:
         self.log_text.configure(state="normal")
         self.log_text.delete("1.0", tk.END)
         self.log_text.configure(state="disabled")
+        if hasattr(self, "_zen_chat_text"):
+            self._zen_chat_text.configure(state="normal")
+            self._zen_chat_text.delete("1.0", tk.END)
+            self._zen_chat_text.configure(state="disabled")
 
     def write_log(self, text: str):
         if self.on_log_mirror:
@@ -3795,6 +4151,14 @@ class VorionUI:
         self._chat_count_lbl.configure(text=f"{self._msg_count} ileti")
         tl = text.lower()
         tag = "you" if tl.startswith("siz:") else "ai" if tl.startswith("vorion:") else "err" if tl.startswith("err:") else "sys"
+        if tag == "ai":
+            clean_ai = text.split(":", 1)[1].strip() if ":" in text else text
+            self._last_ai_reply = clean_ai
+        if hasattr(self, "_zen_chat_text"):
+            try:
+                self._append_zen_message(text, tag)
+            except Exception:
+                pass
         self.log_text.configure(state="normal")
         self.log_text.insert(tk.END, f"[{time.strftime('%H:%M')}] ", "ts")
         self._type_char(text, 0, tag)
@@ -4142,6 +4506,1212 @@ class VorionUI:
         self._refresh_settings_status()
         self._kick_brief_refresh()
         self.write_log("SYS: API ayarları güncellendi." if was_ready else "SYS: VORION hazır. Dinliyorum...")
+
+    # ══════════════════════════════════════════════════════════════════════════
+    # v2.5.0 MASAÜSTÜ MOTORLARI: 4 TEMA · CLAUDE/GEMINI ZEN · + MENÜSÜ · URL ·
+    # GÖREV KUYRUĞU · QR EŞLEŞTİRME · MCP · RAG · PC AJANI · CANLI REHBER · PIN
+    # ══════════════════════════════════════════════════════════════════════════
+
+    @staticmethod
+    def _apply_theme_globals(theme_id: str):
+        global C_BG, C_PANEL, C_CARD, C_BORDER, C_DIVIDER, C_HOVER, C_PRI, C_GOLD, C_TEXT, C_SUBTEXT, C_MID
+        pal = DESKTOP_THEMES.get(theme_id) or DESKTOP_THEMES["dark-gold"]
+        C_BG = pal["bg"]
+        C_PANEL = pal["panel"]
+        C_CARD = pal["card"]
+        C_BORDER = pal["border"]
+        C_DIVIDER = pal["divider"]
+        C_HOVER = pal["hover"]
+        C_PRI = pal["pri"]
+        C_GOLD = pal["gold"]
+        C_TEXT = pal["text"]
+        C_SUBTEXT = pal["subtext"]
+        C_MID = pal["mid"]
+        STATE_HEX_COLORS["LISTENING"] = C_PRI
+        STATE_HEX_COLORS["INITIALISING"] = C_GOLD
+        STATE_HEX_COLORS["PAUSED"] = C_SUBTEXT
+
+    def _open_theme_menu(self):
+        menu = tk.Menu(self.root, tearoff=0, bg=C_PANEL, fg=C_TEXT, activebackground=C_PRI, activeforeground="#050608", font=font_body_bold(9))
+        for tid, pal in DESKTOP_THEMES.items():
+            mark = "✓  " if tid == self._active_theme else "    "
+            menu.add_command(label=mark + pal["name"], command=lambda t=tid: self._set_desktop_theme(t))
+        try:
+            x = self._theme_top_btn.winfo_rootx()
+            y = self._theme_top_btn.winfo_rooty() + self._theme_top_btn.winfo_height() + 4
+            menu.tk_popup(x, y)
+        finally:
+            try:
+                menu.grab_release()
+            except Exception:
+                pass
+
+    def _set_desktop_theme(self, theme_id: str):
+        if theme_id not in DESKTOP_THEMES:
+            return
+        old_pal = DESKTOP_THEMES.get(self._active_theme, DESKTOP_THEMES["dark-gold"])
+        new_pal = DESKTOP_THEMES[theme_id]
+        cmap = {old_pal[k].lower(): new_pal[k] for k in old_pal if isinstance(old_pal[k], str) and old_pal[k].startswith("#")}
+        self._active_theme = theme_id
+        self._apply_theme_globals(theme_id)
+        save_app_config({"ui_theme": theme_id})
+
+        def _recolor(widget):
+            for opt in ("bg", "fg", "insertbackground", "highlightbackground", "highlightcolor", "troughcolor", "activebackground", "activeforeground"):
+                try:
+                    cur = str(widget.cget(opt) or "").lower()
+                    if cur in cmap:
+                        widget.configure(**{opt: cmap[cur]})
+                except Exception:
+                    pass
+            for ch in widget.winfo_children():
+                _recolor(ch)
+
+        _recolor(self.root)
+        self._configure_zen_chat_tags()
+        if hasattr(self, "log_text"):
+            self.log_text.tag_config("you", foreground=C_TEXT)
+            self.log_text.tag_config("ai", foreground=C_PRI)
+            self.log_text.tag_config("sys", foreground=C_GOLD)
+        self.write_log(f"SYS: 🎨 Tema değiştirildi → {new_pal['name']}")
+
+    def _toggle_view_mode(self):
+        self._zen_mode = not self._zen_mode
+        save_app_config({"desktop_view_mode": "zen" if self._zen_mode else "command"})
+        self._apply_view_mode_ui()
+
+    def _apply_view_mode_ui(self):
+        if not hasattr(self, "_zen_stage") or not hasattr(self, "_cmd_grid"):
+            return
+        if self._zen_mode:
+            self._cmd_grid.pack_forget()
+            self._cmd_bar_frame.pack_forget()
+            self._cmd_bar_div.pack_forget()
+            self._zen_stage.pack(fill="both", expand=True)
+            if hasattr(self, "_view_mode_btn"):
+                self._view_mode_btn.configure(text="🎛 Komuta")
+        else:
+            self._zen_stage.pack_forget()
+            self._cmd_bar_div.pack(fill="x", side="bottom")
+            self._cmd_bar_frame.pack(fill="x", side="bottom")
+            self._cmd_grid.pack(fill="both", expand=True, padx=16, pady=14)
+            if hasattr(self, "_view_mode_btn"):
+                self._view_mode_btn.configure(text="✨ Sade")
+
+    def _toggle_ephemeral_mode(self):
+        self._ephemeral_mode = not self._ephemeral_mode
+        if hasattr(self, "_eph_top_btn"):
+            self._eph_top_btn.configure(
+                fg="#050608" if self._ephemeral_mode else C_SUBTEXT,
+                bg=C_PRI if self._ephemeral_mode else C_CARD,
+            )
+        self.write_log(
+            "SYS: 🕶 Geçici (Gizli) Sohbet AÇIK — bu oturum geçmişe ve hafızaya kaydedilmeyecek."
+            if self._ephemeral_mode else "SYS: 🕶 Geçici Sohbet kapatıldı."
+        )
+
+    def _select_expert_mode(self, mode: str):
+        self._expert_mode = mode
+        for eid, btn in getattr(self, "_expert_chip_btns", {}).items():
+            act = (eid == mode)
+            btn.configure(
+                fg="#050608" if act else C_SUBTEXT,
+                bg=C_PRI if act else C_PANEL,
+                highlightbackground=C_PRI if act else C_BORDER,
+            )
+        if hasattr(self, "_lang_coach_menu"):
+            if mode == "language_coach":
+                self._lang_coach_menu.pack(side="left", padx=(2, 0))
+            else:
+                self._lang_coach_menu.pack_forget()
+        try:
+            from services import expert_modes
+            expert_modes.set_expert_mode_config(mode, self._lang_coach_target, "B1")
+            name = expert_modes.EXPERT_MODES.get(mode, {}).get("name", mode)
+        except Exception:
+            save_app_config({"active_expert_mode": mode})
+            name = mode
+        extra = f" ({self._lang_coach_target})" if mode == "language_coach" else ""
+        self.write_log(f"SYS: Uzman modu → {name}{extra}")
+
+    def _on_lang_coach_change(self, lang: str):
+        self._lang_coach_target = lang
+        save_app_config({"language_coach_target": lang})
+        self.write_log(f"SYS: 🗣 Dil Koçu hedef dili → {lang}")
+
+    # ── Sürükle-Bırak + ▲/▼ Masaüstü Widget Sıralama ─────────────────────────
+    def _attach_widget_order_bar(self, parent, widget_id: str, title: str):
+        hdr = tk.Frame(parent, bg=C_CARD)
+        hdr.pack(fill="x")
+        grip = tk.Label(hdr, text="⠿", fg=C_MID, bg=C_CARD, font=font_body_bold(10), cursor="fleur")
+        grip.pack(side="left", padx=(0, 4))
+        lbl = tk.Label(hdr, text=title, fg=C_PRI, bg=C_CARD, font=font_body_bold(9))
+        lbl.pack(side="left")
+
+        for g in (grip, lbl):
+            g.bind("<ButtonPress-1>", lambda e, wid=widget_id: self._on_widget_drag_start(e, wid))
+            g.bind("<ButtonRelease-1>", lambda e, wid=widget_id: self._on_widget_drag_drop(e, wid))
+
+        tk.Button(
+            hdr, text="▼", command=lambda wid=widget_id: self._move_left_widget(wid, 1),
+            fg=C_MID, bg=C_CARD, activeforeground=C_PRI, activebackground=C_HOVER,
+            font=font_body(7), borderwidth=0, cursor="hand2", padx=3,
+        ).pack(side="right")
+        tk.Button(
+            hdr, text="▲", command=lambda wid=widget_id: self._move_left_widget(wid, -1),
+            fg=C_MID, bg=C_CARD, activeforeground=C_PRI, activebackground=C_HOVER,
+            font=font_body(7), borderwidth=0, cursor="hand2", padx=3,
+        ).pack(side="right")
+        return hdr
+
+    def _on_widget_drag_start(self, event, widget_id: str):
+        self._dragging_widget_id = widget_id
+        self._dragging_start_y = event.y_root
+
+    def _on_widget_drag_drop(self, event, widget_id: str):
+        if getattr(self, "_dragging_widget_id", None) != widget_id:
+            return
+        dy = event.y_root - getattr(self, "_dragging_start_y", event.y_root)
+        self._dragging_widget_id = None
+        if abs(dy) > 36:
+            self._move_left_widget(widget_id, 1 if dy > 0 else -1)
+
+    def _pack_left_widgets(self):
+        default_order = ["time", "sys", "timer", "notes"]
+        clean = [w for w in self._left_widget_order if w in self._left_cards_map]
+        for w in default_order:
+            if w not in clean:
+                clean.append(w)
+        self._left_widget_order = clean
+        for card in self._left_cards_map.values():
+            card.pack_forget()
+        for idx, wid in enumerate(clean):
+            card = self._left_cards_map[wid]
+            if wid == "notes" and idx == len(clean) - 1:
+                card.pack(fill="both", expand=True)
+            else:
+                card.pack(fill="x", pady=(0, 10))
+
+    def _move_left_widget(self, widget_id: str, delta: int):
+        order = list(self._left_widget_order)
+        if widget_id not in order:
+            return
+        idx = order.index(widget_id)
+        nxt = idx + delta
+        if 0 <= nxt < len(order):
+            order[idx], order[nxt] = order[nxt], order[idx]
+            self._left_widget_order = order
+            save_app_config({"desktop_widget_order": order})
+            self._pack_left_widgets()
+
+    def _reset_left_widgets(self):
+        self._left_widget_order = ["time", "sys", "timer", "notes"]
+        save_app_config({"desktop_widget_order": self._left_widget_order})
+        self._pack_left_widgets()
+        self.write_log("SYS: ↺ Komuta Merkezi widget düzeni varsayılana sıfırlandı.")
+
+    # ── Claude/Gemini Zen Sohbet Akışı + Markdown + AI Aksiyonları ───────────
+    def _configure_zen_chat_tags(self):
+        if not hasattr(self, "_zen_chat_text"):
+            return
+        t = self._zen_chat_text
+        t.tag_config("ts", foreground=C_MID, font=font_body(8))
+        t.tag_config("you_lbl", foreground=C_PRI, font=font_body_bold(9))
+        t.tag_config("you_body", foreground=C_TEXT, font=font_body(10), lmargin1=14, lmargin2=14)
+        t.tag_config("ai_lbl", foreground=C_PRI, font=font_body_bold(9))
+        t.tag_config("ai_body", foreground=C_TEXT, font=font_body(10), lmargin1=6, lmargin2=6)
+        t.tag_config("md_h", foreground=C_PRI, font=font_display(12), spacing1=6, spacing3=3)
+        t.tag_config("md_bold", foreground=C_TEXT, font=font_body_bold(10))
+        t.tag_config("md_code", foreground=C_GOLD, background=C_PANEL, font=(FONT_MONO_FAMILY, 9))
+        t.tag_config("sys", foreground=C_SUBTEXT, font=font_body(9))
+        t.tag_config("err", foreground=C_RED, font=font_body_bold(9))
+
+    def _insert_markdown_zen(self, t: tk.Text, body: str):
+        import re
+        in_code = False
+        for line in str(body or "").splitlines():
+            if line.strip().startswith("```"):
+                in_code = not in_code
+                continue
+            if in_code:
+                t.insert(tk.END, "  " + line + "\n", "md_code")
+                continue
+            if line.startswith("#"):
+                t.insert(tk.END, line.lstrip("# ").strip() + "\n", "md_h")
+                continue
+            # Inline **bold** ve `code`
+            parts = re.split(r"(\*\*[^*]+\*\*|`[^`]+`)", line)
+            for p in parts:
+                if p.startswith("**") and p.endswith("**") and len(p) > 4:
+                    t.insert(tk.END, p[2:-2], "md_bold")
+                elif p.startswith("`") and p.endswith("`") and len(p) > 2:
+                    t.insert(tk.END, p[1:-1], "md_code")
+                else:
+                    t.insert(tk.END, p, "ai_body")
+            t.insert(tk.END, "\n")
+
+    def _append_zen_message(self, text: str, tag: str):
+        t = self._zen_chat_text
+        t.configure(state="normal")
+        if tag == "you":
+            body = text.split(":", 1)[1].strip() if ":" in text else text
+            t.insert(tk.END, f"\nSiz  ·  {time.strftime('%H:%M')}\n", "you_lbl")
+            t.insert(tk.END, body + "\n", "you_body")
+        elif tag == "ai":
+            body = text.split(":", 1)[1].strip() if ":" in text else text
+            t.insert(tk.END, f"\n✦ V.O.R.I.O.N  ·  {time.strftime('%H:%M')}\n", "ai_lbl")
+            self._insert_markdown_zen(t, body)
+            if len(body) > 24:
+                bar = tk.Frame(t, bg=C_BG)
+                for lbl, lvl in (
+                    ("Basitleştir (10 yaş)", "simplify_10"),
+                    ("Detaylı / Teknik", "technical"),
+                    ("Yönetici Özeti", "executive"),
+                ):
+                    tk.Button(
+                        bar, text=lbl, command=lambda b=body, lv=lvl: self._rewrite_reply(b, lv),
+                        fg=C_SUBTEXT, bg=C_PANEL, activeforeground="#050608", activebackground=C_PRI,
+                        font=font_body(8), borderwidth=0, cursor="hand2",
+                        highlightthickness=1, highlightbackground=C_BORDER, padx=8, pady=2,
+                    ).pack(side="left", padx=(0, 5))
+                tk.Button(
+                    bar, text="🎧 Dinle", command=lambda b=body: self._play_audio_briefing(b, "VORION Yanıtı"),
+                    fg=C_PRI, bg=C_PANEL, activeforeground="#050608", activebackground=C_PRI,
+                    font=font_body_bold(8), borderwidth=0, cursor="hand2",
+                    highlightthickness=1, highlightbackground=C_PRI, padx=8, pady=2,
+                ).pack(side="left")
+                t.window_create(tk.END, window=bar)
+                t.insert(tk.END, "\n")
+        elif tag == "err":
+            t.insert(tk.END, f"⚠ {text}\n", "err")
+        else:
+            t.insert(tk.END, f"· {text.replace('SYS:', '').strip()}\n", "sys")
+        t.see(tk.END)
+        t.configure(state="disabled")
+
+    def _on_zen_focus_in(self, _e=None):
+        if self._zen_entry.get().startswith("V.O.R.I.O.N'a sor"):
+            self._zen_entry.delete(0, tk.END)
+            self._zen_entry.configure(fg=C_TEXT)
+
+    def _on_zen_focus_out(self, _e=None):
+        if not self._zen_entry.get().strip():
+            self._zen_entry.insert(0, "V.O.R.I.O.N'a sor, komut ver veya YouTube/Web linki yapıştır...")
+            self._zen_entry.configure(fg=C_SUBTEXT)
+
+    def _on_zen_submit(self, _e=None):
+        text = self._zen_input_var.get().strip()
+        if not text or text.startswith("V.O.R.I.O.N'a sor"):
+            return
+        self._zen_input_var.set("")
+        self._handle_submitted_text(text)
+
+    def _handle_submitted_text(self, text: str):
+        if self.paused:
+            self.write_log("SYS: VORION duraklatılmış durumda.")
+            return
+        if text.lower() in ("sus", "dur", "stop", "sessiz", "kes"):
+            self._stop_speaking_click()
+            return
+        # Yalnızca URL yapıştırıldıysa otomatik kapak görselli URL Önizleme Kartı göster
+        try:
+            from services import url_analyzer
+            if text.startswith(("http://", "https://")) and " " not in text:
+                urls = url_analyzer.detect_urls(text)
+                if urls:
+                    self._render_zen_url_card(urls[0])
+                    return
+        except Exception:
+            pass
+        if self.on_text_command:
+            threading.Thread(target=self.on_text_command, args=(text,), daemon=True).start()
+        else:
+            self.write_log(f"Siz: {text}")
+
+    # ── Kapak Görselli URL Önizleme Kartı (YouTube & Web/Makale) ─────────────
+    def _render_zen_url_card(self, url_info: dict):
+        if not hasattr(self, "_zen_chat_text"):
+            return
+        t = self._zen_chat_text
+        card = tk.Frame(t, bg=C_CARD, highlightbackground=C_PRI, highlightthickness=1, padx=12, pady=10)
+        kind = url_info.get("kind", "web")
+        url = url_info.get("url", "")
+        vid = url_info.get("video_id", "")
+
+        top = tk.Frame(card, bg=C_CARD)
+        top.pack(fill="x")
+        thumb_lbl = tk.Label(top, text="▶" if kind == "youtube" else "🌐", fg=C_PRI, bg=C_PANEL, font=font_display(18), width=6, height=3)
+        thumb_lbl.pack(side="left", padx=(0, 12))
+
+        info_box = tk.Frame(top, bg=C_CARD)
+        info_box.pack(side="left", fill="both", expand=True)
+        tk.Label(info_box, text="▶ YOUTUBE VİDEO" if kind == "youtube" else "🌐 WEB / MAKALE", fg=C_PRI, bg=C_CARD, font=font_body_bold(8), anchor="w").pack(fill="x")
+        tk.Label(info_box, text=url[:90], fg=C_TEXT, bg=C_CARD, font=font_body_bold(9), anchor="w", wraplength=520, justify="left").pack(fill="x", pady=(2, 6))
+
+        act_row = tk.Frame(info_box, bg=C_CARD)
+        act_row.pack(fill="x")
+        actions = [
+            ("Özetle", "summarize"),
+            ("Ders Notu Çıkar", "study_notes"),
+        ]
+        if kind == "youtube":
+            actions.append(("Zaman Damgalı Bölümler", "timestamps"))
+        actions.extend([
+            ("Bilgi Kartı / Test", "flashcards_quiz"),
+            ("🎧 Sesli Dinle", "audio_briefing"),
+        ])
+        for lbl, act_id in actions:
+            tk.Button(
+                act_row, text=lbl,
+                command=lambda u=url, a=act_id, lb=lbl: self._run_url_analysis_bg(u, a, lb),
+                fg="#050608" if act_id == "summarize" else C_TEXT,
+                bg=C_PRI if act_id == "summarize" else C_PANEL,
+                activeforeground="#050608", activebackground=C_GOLD,
+                font=font_body_bold(8), borderwidth=0, cursor="hand2",
+                highlightthickness=1, highlightbackground=C_BORDER, padx=8, pady=4,
+            ).pack(side="left", padx=(0, 5), pady=2)
+
+        if kind == "youtube" and vid:
+            def _fetch_thumb():
+                try:
+                    import ssl, urllib.request
+                    req = urllib.request.Request(f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg", headers={"User-Agent": "VORION/2.5"})
+                    with urllib.request.urlopen(req, context=ssl._create_unverified_context(), timeout=6) as r:
+                        im = Image.open(io.BytesIO(r.read())).resize((112, 64), Image.Resampling.LANCZOS)
+                        photo = ImageTk.PhotoImage(im)
+                        def _set_im():
+                            self._zen_img_refs.append(photo)
+                            thumb_lbl.configure(image=photo, text="", width=112, height=64)
+                        self.root.after(0, _set_im)
+                except Exception:
+                    pass
+            threading.Thread(target=_fetch_thumb, daemon=True).start()
+
+        t.configure(state="normal")
+        t.insert(tk.END, "\n")
+        t.window_create(tk.END, window=card)
+        t.insert(tk.END, "\n\n")
+        t.see(tk.END)
+        t.configure(state="disabled")
+
+    def _run_url_analysis_bg(self, url: str, action: str, label: str):
+        self.write_log(f"Siz: [{label}] {url}")
+        try:
+            from services import task_queue, url_analyzer
+            def _job(progress_cb=None):
+                if progress_cb:
+                    progress_cb(25, "İçerik alınıyor...")
+                res = url_analyzer.analyze_url(url, action=action, search_grounding=True)
+                if progress_cb:
+                    progress_cb(95, "Sonuç hazırlanıyor...")
+                res["_action"] = action
+                return res
+            task_queue.submit("analyze_url", f"{label}: {url[:36]}", _job)
+        except Exception as exc:
+            self.write_log(f"ERR: URL analizi başlatılamadı: {exc}")
+
+    # ── Modern "+" İki Bölümlü Açılır Menü (Popover) ─────────────────────────
+    def _open_plus_popover(self, anchor_btn: tk.Widget):
+        if self._plus_popup and self._plus_popup.winfo_exists():
+            self._plus_popup.destroy()
+            self._plus_popup = None
+            return
+        pop = tk.Toplevel(self.root)
+        pop.overrideredirect(True)
+        pop.configure(bg=C_BORDER)
+        self._plus_popup = pop
+
+        box = tk.Frame(pop, bg=C_PANEL, padx=8, pady=8)
+        box.pack(padx=1, pady=1)
+
+        def _close():
+            if pop.winfo_exists():
+                pop.destroy()
+            self._plus_popup = None
+
+        def _sec(title: str):
+            tk.Label(box, text=title.upper(), fg=C_MID, bg=C_PANEL, font=font_body_bold(7), anchor="w").pack(fill="x", padx=6, pady=(4, 2))
+
+        def _item(lbl: str, fn, badge: str = ""):
+            row = tk.Frame(box, bg=C_PANEL)
+            row.pack(fill="x", pady=1)
+            b = tk.Button(
+                row, text=lbl, command=lambda: (_close(), fn()), anchor="w",
+                fg=C_TEXT, bg=C_PANEL, activeforeground="#050608", activebackground=C_PRI,
+                font=font_body_bold(9), borderwidth=0, cursor="hand2", padx=10, pady=6, width=28,
+            )
+            b.pack(side="left", fill="x", expand=True)
+            if badge:
+                tk.Label(row, text=badge, fg=C_PRI, bg=C_CARD, font=font_body_bold(7), padx=6, pady=2).pack(side="right", padx=6)
+
+        _sec("Yükle & Ekle")
+        _item("📄  Dosya yükleyin (PDF / Resim / Not)", lambda: (self._switch_nav("study"), self._study_upload_dialog()))
+        _item("☁  Drive'dan ekle", self._open_drive_info)
+        _item("▶  YouTube linki analiz et", lambda: self._prompt_url_dialog("youtube"))
+        _item("🌐  Web / Makale linki analiz et", lambda: self._prompt_url_dialog("web"))
+        _item("👁  Canlı Ekran Rehberi", self._toggle_live_screen_guide, "AÇIK" if self._live_vision_active else "")
+
+        tk.Frame(box, bg=C_DIVIDER, height=1).pack(fill="x", pady=6)
+        _sec("Üretim & Araçlar")
+        _item("🌐  Google'da Ara (Search Grounding)", self._toggle_search_grounding, "AÇIK" if self._search_grounding else "Kapalı")
+        _item("🔬  Derin Araştırma (Deep Research)", self._prompt_deep_research)
+        _item("🎨  Görüntü oluştur", lambda: self._prompt_media_generation("image"))
+        _item("🎬  Video oluştur", lambda: self._prompt_media_generation("video"))
+        _item("🎵  Müzik oluştur", lambda: self._prompt_media_generation("music"))
+        _item("🎓  Ders Özeti & Bilgi Kartları", lambda: self._switch_nav("study"))
+        _item("🍅  Pomodoro Başlat (25 dk)", lambda: self._start_countdown(1500, label="Pomodoro"))
+        _item("🗣  Dil Koçu Modu", lambda: self._select_expert_mode("language_coach"))
+
+        pop.update_idletasks()
+        pw, ph = pop.winfo_reqwidth(), pop.winfo_reqheight()
+        x = anchor_btn.winfo_rootx()
+        y = max(16, anchor_btn.winfo_rooty() - ph - 8)
+        pop.geometry(f"{pw}x{ph}+{x}+{y}")
+        pop.bind("<FocusOut>", lambda _e: _close())
+        pop.bind("<Escape>", lambda _e: _close())
+        pop.focus_force()
+
+    def _toggle_search_grounding(self):
+        self._search_grounding = not self._search_grounding
+        save_app_config({"google_search_grounding": self._search_grounding})
+        self.write_log(f"SYS: 🌐 Google'da Ara (Search Grounding) {'AÇIK' if self._search_grounding else 'Kapalı'}.")
+
+    def _prompt_url_dialog(self, kind: str):
+        from tkinter import simpledialog
+        hint = "YouTube video linkini yapıştırın:" if kind == "youtube" else "Web / makale linkini yapıştırın:"
+        raw = simpledialog.askstring("Link Analizi", hint, parent=self.root)
+        if not raw or not raw.strip():
+            return
+        try:
+            from services import url_analyzer
+            urls = url_analyzer.detect_urls(raw.strip())
+            if urls:
+                self._switch_nav("hud")
+                if not self._zen_mode:
+                    self._toggle_view_mode()
+                self._render_zen_url_card(urls[0])
+            else:
+                self.write_log("ERR: Geçerli bir http/https linki girilmedi.")
+        except Exception as exc:
+            self.write_log(f"ERR: {exc}")
+
+    def _prompt_deep_research(self):
+        from tkinter import simpledialog
+        topic = simpledialog.askstring(
+            "🔬 Derin Araştırma (Deep Research)",
+            "Kapsamlı, tablolu ve kaynakçalı rapor hazırlanacak konuyu yazın:",
+            parent=self.root,
+        )
+        if not topic or not topic.strip():
+            return
+        self._switch_nav("hud")
+        self.write_log(f"Siz: [Derin Araştırma] {topic.strip()}")
+        try:
+            from services import task_queue, deep_research
+            max_src = int(get_app_config_value("deep_research_max_sources", 6) or 6)
+            task_queue.submit(
+                "deep_research",
+                f"Derin Araştırma: {topic.strip()[:36]}",
+                deep_research.run_deep_research,
+                topic.strip(),
+                None,
+                max_src,
+            )
+            self.write_log("SYS: 🔬 Derin Araştırma arka planda başlatıldı. Bu sırada diğer sekmeleri kullanabilirsin.")
+        except Exception as exc:
+            self.write_log(f"ERR: Derin Araştırma başlatılamadı: {exc}")
+
+    def _prompt_media_generation(self, kind: str):
+        from tkinter import simpledialog
+        labels = {"image": "Üretilecek görüntüyü tarif edin:", "video": "Üretilecek videoyu tarif edin:", "music": "Üretilecek müziği tarif edin:"}
+        prompt = simpledialog.askstring("Üretim Stüdyosu", labels.get(kind, "Açıklama:"), parent=self.root)
+        if not prompt or not prompt.strip():
+            return
+        self.write_log(f"Siz: [{kind.upper()} ÜRET] {prompt.strip()}")
+        def _run():
+            try:
+                from services import media_generation
+                res = (
+                    media_generation.generate_image(prompt.strip()) if kind == "image"
+                    else media_generation.generate_video(prompt.strip()) if kind == "video"
+                    else media_generation.generate_music(prompt.strip())
+                )
+                if res.get("ok") and res.get("data_b64"):
+                    import base64
+                    out_dir = data_path("generated")
+                    out_dir.mkdir(parents=True, exist_ok=True)
+                    out_file = out_dir / f"vorion_{int(time.time())}.png"
+                    out_file.write_bytes(base64.b64decode(res["data_b64"]))
+                    self.write_log(f"VORION: 🎨 Görsel üretildi ve kaydedildi → {out_file}")
+                else:
+                    self.write_log("SYS: " + str(res.get("message") or res.get("error") or "Gelişmiş Ayarlar'dan ilgili API anahtarını ekleyebilirsiniz."))
+            except Exception as exc:
+                self.write_log(f"ERR: {exc}")
+        threading.Thread(target=_run, daemon=True).start()
+
+    def _open_drive_info(self):
+        def _run():
+            try:
+                from services import drive_service
+                res = drive_service.list_drive_files("")
+                if res.get("ok"):
+                    names = ", ".join(f.get("name", "") for f in (res.get("files") or [])[:6]) or "Dosya bulunamadı."
+                    self.write_log(f"VORION: ☁ Google Drive dosyaları: {names}")
+                else:
+                    self.write_log("SYS: ☁ " + str(res.get("message") or "Google Drive OAuth token'ı Ayarlar → Gelişmiş API & Drive bölümünden eklenebilir."))
+            except Exception as exc:
+                self.write_log(f"SYS: ☁ {exc}")
+        threading.Thread(target=_run, daemon=True).start()
+
+    # ── Anlatım Seviyesi Yeniden Yazıcı & Sesli Özet (Audio Briefing) ────────
+    def _rewrite_reply(self, text: str, level: str):
+        names = {"simplify_10": "Basitleştir (10 yaş)", "technical": "Detaylı / Teknik", "executive": "Yönetici Özeti"}
+        self.write_log(f"SYS: Yanıt yeniden yazılıyor ({names.get(level, level)})...")
+        def _run():
+            try:
+                from services import expert_modes
+                res = expert_modes.rewrite_explanation(text, level)
+                if res.get("ok") and res.get("result"):
+                    self.write_log(f"VORION: {res['result']}")
+                else:
+                    self.write_log(f"ERR: {res.get('error', 'Yeniden yazılamadı.')}")
+            except Exception as exc:
+                self.write_log(f"ERR: {exc}")
+        threading.Thread(target=_run, daemon=True).start()
+
+    def _play_audio_briefing(self, text: str, title: str = "Sesli Özet"):
+        self._stop_audio_briefing()
+        try:
+            from services import study_briefing
+            clean = study_briefing.clean_text_for_tts(text)[:1800]
+        except Exception:
+            clean = str(text or "")[:1800]
+        if not clean.strip():
+            return
+        self._briefing_last_text = clean
+        self._briefing_last_title = title
+        if hasattr(self, "_briefing_bar"):
+            self._briefing_lbl.configure(text=f"🎧 {title} ({self._briefing_rate:g}x)")
+            self._briefing_rate_btn.configure(text=f"{self._briefing_rate:g}x")
+            self._briefing_bar.pack(fill="x", pady=(0, 6))
+        def _speak():
+            try:
+                if sys.platform.startswith("win"):
+                    rate_val = 0 if self._briefing_rate <= 1.0 else (3 if self._briefing_rate <= 1.5 else 6)
+                    safe_txt = clean.replace("'", " ").replace('"', " ")
+                    ps = (
+                        "Add-Type -AssemblyName System.Speech; "
+                        "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
+                        f"$s.Rate = {rate_val}; $s.Speak('{safe_txt}')"
+                    )
+                    self._briefing_proc = _sp.Popen(["powershell", "-NoProfile", "-Command", ps], creationflags=_sp.CREATE_NO_WINDOW)
+                    self._briefing_proc.wait()
+                elif sys.platform == "darwin":
+                    wpm = int(175 * self._briefing_rate)
+                    self._briefing_proc = _sp.Popen(["say", "-r", str(wpm), clean])
+                    self._briefing_proc.wait()
+            except Exception:
+                pass
+            finally:
+                self.root.after(0, lambda: self._briefing_bar.pack_forget() if hasattr(self, "_briefing_bar") else None)
+        threading.Thread(target=_speak, daemon=True).start()
+
+    def _stop_audio_briefing(self):
+        if self._briefing_proc is not None:
+            try:
+                self._briefing_proc.terminate()
+            except Exception:
+                pass
+            self._briefing_proc = None
+        if hasattr(self, "_briefing_bar"):
+            self._briefing_bar.pack_forget()
+
+    def _cycle_briefing_rate(self):
+        rates = [1.0, 1.5, 2.0]
+        cur = self._briefing_rate
+        nxt = rates[(rates.index(cur) + 1) % len(rates)] if cur in rates else 1.5
+        self._briefing_rate = nxt
+        if hasattr(self, "_briefing_rate_btn"):
+            self._briefing_rate_btn.configure(text=f"{nxt:g}x")
+        if getattr(self, "_briefing_last_text", ""):
+            self._play_audio_briefing(self._briefing_last_text, getattr(self, "_briefing_last_title", "Sesli Özet"))
+
+    # ── Arka Plan Görev Kuyruğu İlerleme & Toast Bildirimi ───────────────────
+    def _bind_task_queue_listener(self):
+        try:
+            from services import task_queue
+            def _on_task(snap: dict):
+                self.root.after(0, lambda s=snap: self._handle_task_update_ui(s))
+            task_queue.add_listener(_on_task)
+        except Exception:
+            pass
+
+    def _handle_task_update_ui(self, snap: dict):
+        try:
+            from services import task_queue
+            active = task_queue.active_count()
+        except Exception:
+            active = 0
+        if hasattr(self, "_bg_task_lbl"):
+            if active > 0:
+                self._bg_task_lbl.configure(text=f"⏳ {active} görev · %{snap.get('progress', 0)}")
+            else:
+                self._bg_task_lbl.configure(text="")
+        st = snap.get("status")
+        if st == "done":
+            res = snap.get("result") or {}
+            title = snap.get("title", "Görev")
+            self._show_toast(f"✓ {title} hazır!")
+            if snap.get("kind") == "deep_research" and isinstance(res, dict) and res.get("report_markdown"):
+                self.write_log("VORION: " + res["report_markdown"])
+            elif snap.get("kind") == "analyze_url" and isinstance(res, dict) and res.get("result"):
+                self.write_log("VORION: " + res["result"])
+                if res.get("_action") == "audio_briefing":
+                    self._play_audio_briefing(res["result"], res.get("title") or "Sesli Özet")
+        elif st == "error":
+            self._show_toast(f"⚠ {snap.get('title', 'Görev')}: {snap.get('error', 'Hata')}")
+
+    def _show_toast(self, message: str, duration_ms: int = 4500):
+        try:
+            toast = tk.Toplevel(self.root)
+            toast.overrideredirect(True)
+            toast.attributes("-topmost", True)
+            toast.configure(bg=C_PRI)
+            inner = tk.Frame(toast, bg=C_CARD, padx=14, pady=10)
+            inner.pack(padx=1, pady=1)
+            tk.Label(inner, text=message[:110], fg=C_TEXT, bg=C_CARD, font=font_body_bold(9)).pack()
+            toast.update_idletasks()
+            tw, th = toast.winfo_reqwidth(), toast.winfo_reqheight()
+            rx = self.root.winfo_rootx() + self.root.winfo_width() - tw - 24
+            ry = self.root.winfo_rooty() + self.root.winfo_height() - th - 24
+            toast.geometry(f"{tw}x{th}+{max(10, rx)}+{max(10, ry)}")
+            self.root.after(duration_ms, lambda: toast.destroy() if toast.winfo_exists() else None)
+        except Exception:
+            pass
+
+    # ── Otomatik Güncelleme Bannerı & Proaktif Günlük Özet ───────────────────
+    def show_update_banner(self, info: dict):
+        def _apply():
+            if not info or not info.get("update_available"):
+                return
+            self._pending_update_url = info.get("download_url_windows") or info.get("url") or "https://github.com/fgud2383/Vorion/releases"
+            self._update_banner_lbl.configure(text=f"✨ Yeni V.O.R.I.O.N v{info.get('latest', '')} sürümü yayınlandı!")
+            self._update_banner.pack(fill="x", side="top", before=self._hdr_frame)
+        self.root.after(0, _apply)
+
+    def _open_update_download(self):
+        if self._pending_update_url:
+            webbrowser.open(self._pending_update_url)
+
+    def show_morning_brief(self, brief: dict):
+        def _apply():
+            if not brief or not brief.get("ok") or not hasattr(self, "_zen_chat_text"):
+                return
+            t = self._zen_chat_text
+            card = tk.Frame(t, bg=C_CARD, highlightbackground=C_PRI, highlightthickness=1, padx=14, pady=10)
+            hdr = tk.Frame(card, bg=C_CARD)
+            hdr.pack(fill="x")
+            tk.Label(hdr, text=brief.get("title", "☀️ Günlük Özet"), fg=C_PRI, bg=C_CARD, font=font_display(11)).pack(side="left")
+            tk.Button(
+                hdr, text="🎧 30sn Dinle",
+                command=lambda txt=brief.get("text", ""): self._play_audio_briefing(txt, "Günlük Özet"),
+                fg="#050608", bg=C_PRI, font=font_body_bold(8), borderwidth=0, cursor="hand2", padx=10, pady=3,
+            ).pack(side="right")
+            for it in (brief.get("items") or [])[:5]:
+                tk.Label(card, text=it, fg=C_TEXT, bg=C_CARD, font=font_body(9), anchor="w", justify="left", wraplength=700).pack(fill="x", pady=1)
+            t.configure(state="normal")
+            t.insert("1.0", "\n\n")
+            t.window_create("1.0", window=card)
+            t.configure(state="disabled")
+        self.root.after(0, _apply)
+
+    # ── Tam Ekran Ders Anlatım / Sunum Modu (Sadece Masaüstü) ────────────────
+    def _toggle_study_focus_mode(self):
+        self._study_focus_mode = not self._study_focus_mode
+        if self._study_focus_mode:
+            if hasattr(self, "_hdr_frame"):
+                self._hdr_frame.pack_forget()
+            if hasattr(self, "_hdr_div"):
+                self._hdr_div.pack_forget()
+            if hasattr(self, "_study_sidebar"):
+                self._study_sidebar.grid_remove()
+            if hasattr(self, "_study_focus_btn"):
+                self._study_focus_btn.configure(text="✕ Sunumdan Çık (ESC)", bg=C_PRI, fg="#050608")
+        else:
+            if hasattr(self, "_hdr_frame"):
+                self._hdr_frame.pack(fill="x", side="top", before=self._content_host)
+            if hasattr(self, "_hdr_div"):
+                self._hdr_div.pack(fill="x", side="top", before=self._content_host)
+            if hasattr(self, "_study_sidebar"):
+                self._study_sidebar.grid()
+            if hasattr(self, "_study_focus_btn"):
+                self._study_focus_btn.configure(text="⛶ Odak / Sunum", bg=C_PANEL, fg=C_PRI)
+
+    # ── QR Kod Eşleştirme Üreticisi (Sadece Masaüstü) ────────────────────────
+    def _open_qr_pairing_modal(self):
+        gen_fn = getattr(self, "on_generate_pair_qr", None)
+        if not callable(gen_fn):
+            self._show_toast("Önce Uzaktan Erişimi Başlat butonuna basın.")
+            return
+        data = gen_fn()
+        if not data or not data.get("ok"):
+            self._show_toast("QR kodu üretilemedi.")
+            return
+        uri = data["uri"]
+        exp = int(data.get("expires_at") or (time.time() + 300))
+
+        win = tk.Toplevel(self.root)
+        win.title("📱 Telefon ile QR Kod Eşleştirme")
+        win.configure(bg=C_BG)
+        win.geometry("400x480")
+        win.transient(self.root)
+
+        tk.Label(win, text="📱 Tek Tıkla PC–Telefon Eşleştirme", fg=C_PRI, bg=C_BG, font=font_display(13)).pack(pady=(16, 4))
+        tk.Label(
+            win, text="Android uygulamasında 'QR Kod ile Bağlan'a dokunup okutun.\nBağlantı, MAC adresi ve API ayarları otomatik aktarılır.",
+            fg=C_SUBTEXT, bg=C_BG, font=font_body(8), justify="center",
+        ).pack(pady=(0, 12))
+
+        qr_lbl = tk.Label(win, bg="#FFFFFF", padx=10, pady=10)
+        qr_lbl.pack(pady=6)
+        try:
+            import qrcode
+            qr_img = qrcode.make(uri).resize((240, 240))
+            photo = ImageTk.PhotoImage(qr_img)
+            qr_lbl.configure(image=photo)
+            qr_lbl._img_ref = photo  # type: ignore[attr-defined]
+        except Exception as exc:
+            qr_lbl.configure(text=f"QR oluşturulamadı: {exc}", bg=C_CARD, fg=C_RED)
+
+        cd_lbl = tk.Label(win, text="Kalan süre: 05:00", fg=C_GOLD, bg=C_BG, font=font_body_bold(9))
+        cd_lbl.pack(pady=(8, 6))
+
+        def _tick_cd():
+            if not win.winfo_exists():
+                return
+            rem = max(0, int(exp - time.time()))
+            cd_lbl.configure(text=f"Tek kullanımlık kod · Kalan süre: {rem // 60:02d}:{rem % 60:02d}")
+            if rem > 0:
+                win.after(1000, _tick_cd)
+        _tick_cd()
+
+        def _copy_uri():
+            self.root.clipboard_clear()
+            self.root.clipboard_append(uri)
+            self._show_toast("✓ Eşleştirme bağlantısı panoya kopyalandı.")
+
+        tk.Button(
+            win, text="📋 Eşleştirme Bağlantısını Kopyala", command=_copy_uri,
+            fg="#050608", bg=C_PRI, font=font_body_bold(9), borderwidth=0, cursor="hand2", padx=14, pady=7,
+        ).pack(pady=(4, 8))
+
+    # ── Çok Adımlı PC Ajanı (Makro Planlayıcı — Sadece Masaüstü) ─────────────
+    def _open_pc_agent_dialog(self):
+        win = tk.Toplevel(self.root)
+        win.title("🤖 Çok Adımlı PC Ajanı (Makro Planlayıcı)")
+        win.configure(bg=C_BG)
+        win.geometry("640x500")
+        win.transient(self.root)
+
+        tk.Label(win, text="🤖 Çok Adımlı PC Ajanı", fg=C_PRI, bg=C_BG, font=font_display(14)).pack(anchor="w", padx=18, pady=(14, 2))
+        tk.Label(win, text="Görevi yazın; V.O.R.I.O.N adımları planlar ve yalnızca onayladıklarınızı güvenle yürütür.", fg=C_SUBTEXT, bg=C_BG, font=font_body(8)).pack(anchor="w", padx=18, pady=(0, 10))
+
+        top = tk.Frame(win, bg=C_BG)
+        top.pack(fill="x", padx=18)
+        goal_var = tk.StringVar(value="İndirilenlerdeki PDF'leri 'Dersler' klasörüne taşı ve en yenisini özetle")
+        tk.Entry(top, textvariable=goal_var, fg=C_TEXT, bg=C_CARD, insertbackground=C_PRI, font=font_body(10), borderwidth=0, highlightthickness=1, highlightbackground=C_BORDER).pack(side="left", fill="x", expand=True, ipady=6, padx=(0, 8))
+
+        steps_frame = tk.Frame(win, bg=C_PANEL, padx=10, pady=10)
+        steps_frame.pack(fill="both", expand=True, padx=18, pady=10)
+        out_txt = tk.Text(win, height=7, fg=C_TEXT, bg=C_CARD, font=font_body(9), borderwidth=0, highlightthickness=1, highlightbackground=C_BORDER)
+        out_txt.pack(fill="x", padx=18, pady=(0, 10))
+
+        step_vars: list[tuple[tk.BooleanVar, dict]] = []
+
+        def _do_plan():
+            for w in steps_frame.winfo_children():
+                w.destroy()
+            step_vars.clear()
+            tk.Label(steps_frame, text="Plan hazırlanıyor...", fg=C_GOLD, bg=C_PANEL, font=font_body(9)).pack(anchor="w")
+            def _bg():
+                from services import pc_agent
+                res = pc_agent.plan(goal_var.get())
+                def _show():
+                    for w in steps_frame.winfo_children():
+                        w.destroy()
+                    for st in res.get("steps") or []:
+                        v = tk.BooleanVar(value=True)
+                        step_vars.append((v, st))
+                        tk.Checkbutton(
+                            steps_frame,
+                            text=f"Adım {st['id']} [{st['action']}]: {st['description']}",
+                            variable=v, fg=C_TEXT, bg=C_PANEL, selectcolor=C_CARD,
+                            activebackground=C_PANEL, activeforeground=C_PRI, font=font_body(9), anchor="w",
+                        ).pack(fill="x", pady=2)
+                win.after(0, _show)
+            threading.Thread(target=_bg, daemon=True).start()
+
+        def _do_run():
+            selected = [st for v, st in step_vars if v.get()]
+            if not selected:
+                return
+            out_txt.delete("1.0", tk.END)
+            def _bg():
+                from services import pc_agent
+                for st in selected:
+                    r = pc_agent.execute_step(st)
+                    line = f"{'✓' if r.get('ok') else '✕'} Adım {st['id']}: {r.get('output', '')}\n"
+                    win.after(0, lambda ln=line: (out_txt.insert(tk.END, ln), out_txt.see(tk.END)))
+            threading.Thread(target=_bg, daemon=True).start()
+
+        tk.Button(top, text="Planla", command=_do_plan, fg="#050608", bg=C_PRI, font=font_body_bold(9), borderwidth=0, cursor="hand2", padx=14, pady=6).pack(side="right")
+        tk.Button(win, text="▶ Seçili Adımları Onayla ve Çalıştır", command=_do_run, fg="#050608", bg=C_GREEN, font=font_body_bold(9), borderwidth=0, cursor="hand2", pady=8).pack(fill="x", padx=18, pady=(0, 14))
+
+    # ── Canlı Ekran Rehberi (Real-Time Vision — Masaüstü) ────────────────────
+    def _toggle_live_screen_guide(self):
+        if self._live_vision_active:
+            self._live_vision_active = False
+            self.write_log("SYS: 👁 Canlı Ekran Rehberi durduruldu.")
+            return
+        from tkinter import simpledialog
+        q = simpledialog.askstring("👁 Canlı Ekran Rehberi", "Ekranda ne için rehberlik istersin? (boş bırakılabilir)", parent=self.root)
+        if q is None:
+            return
+        self._live_vision_question = q.strip()
+        self._live_vision_active = True
+        self.write_log("SYS: 👁 Canlı Ekran Rehberi başlatıldı (her 7 sn ekran analiz edilir; durdurmak için '+' → Canlı Ekran Rehberi).")
+        self._live_vision_loop()
+
+    def _live_vision_loop(self):
+        if not self._live_vision_active:
+            return
+        def _step():
+            try:
+                from services import live_vision
+                jpg = live_vision.capture_screen_jpeg()
+                res = live_vision.analyze_frame(jpg, question=self._live_vision_question)
+                if res.get("ok") and res.get("guidance"):
+                    self.write_log(f"VORION: 👁 [Canlı Rehber] {res['guidance']}")
+            except Exception:
+                pass
+            if self._live_vision_active:
+                self.root.after(7000, self._live_vision_loop)
+        threading.Thread(target=_step, daemon=True).start()
+
+    # ── Gelişmiş Ayarlar · Hafıza · PIN · MCP · RAG · Günlük Özet Diyalogları ─
+    def _open_advanced_settings_dialog(self):
+        win = tk.Toplevel(self.root)
+        win.title("⚙ Gelişmiş Ayarlar (Medya & Google Drive)")
+        win.configure(bg=C_BG)
+        win.geometry("460x390")
+        win.transient(self.root)
+        pad = tk.Frame(win, bg=C_BG, padx=18, pady=14)
+        pad.pack(fill="both", expand=True)
+
+        cfg = load_app_config()
+        fields = [
+            ("Görüntü API Anahtarı (boşsa Gemini kullanılır)", "image_api_key"),
+            ("Video API Anahtarı (Veo / Runway / Luma)", "video_api_key"),
+            ("Müzik API Anahtarı (Suno / Udio)", "music_api_key"),
+            ("Google Drive OAuth Access Token", "google_drive_access_token"),
+        ]
+        entries: dict[str, tk.Entry] = {}
+        for lbl, key in fields:
+            tk.Label(pad, text=lbl, fg=C_SUBTEXT, bg=C_BG, font=font_body_bold(8), anchor="w").pack(fill="x", pady=(6, 2))
+            e = tk.Entry(pad, show="*", fg=C_TEXT, bg=C_CARD, insertbackground=C_PRI, font=font_body(9), borderwidth=0, highlightthickness=1, highlightbackground=C_BORDER)
+            e.pack(fill="x", ipady=5)
+            if cfg.get(key):
+                e.insert(0, str(cfg.get(key)))
+            entries[key] = e
+
+        def _save():
+            updates = {k: e.get().strip() for k, e in entries.items() if e.get().strip()}
+            save_app_config(updates)
+            self._show_toast("✓ Gelişmiş API anahtarları şifreli kasaya kaydedildi.")
+            win.destroy()
+
+        tk.Button(pad, text="✓ Kaydet", command=_save, fg="#050608", bg=C_PRI, font=font_body_bold(9), borderwidth=0, cursor="hand2", pady=8).pack(fill="x", pady=(16, 0))
+
+    def _open_personal_memory_dialog(self):
+        win = tk.Toplevel(self.root)
+        win.title("🧠 V.O.R.I.O.N'un Hafızası (Kişisel Kurallar)")
+        win.configure(bg=C_BG)
+        win.geometry("480x420")
+        win.transient(self.root)
+        pad = tk.Frame(win, bg=C_BG, padx=16, pady=14)
+        pad.pack(fill="both", expand=True)
+
+        tk.Label(pad, text="Her sohbette sistem promptuna otomatik dahil edilen kurallar:", fg=C_SUBTEXT, bg=C_BG, font=font_body(8)).pack(anchor="w", pady=(0, 8))
+        add_row = tk.Frame(pad, bg=C_BG)
+        add_row.pack(fill="x", pady=(0, 10))
+        rule_var = tk.StringVar()
+        tk.Entry(add_row, textvariable=rule_var, fg=C_TEXT, bg=C_CARD, insertbackground=C_PRI, font=font_body(9), borderwidth=0, highlightthickness=1, highlightbackground=C_BORDER).pack(side="left", fill="x", expand=True, ipady=5, padx=(0, 6))
+        list_host = tk.Frame(pad, bg=C_BG)
+        list_host.pack(fill="both", expand=True)
+
+        def _render():
+            for w in list_host.winfo_children():
+                w.destroy()
+            rules = list(get_app_config_value("personal_memory_rules", []) or [])
+            if not rules:
+                tk.Label(list_host, text="Henüz kural yok (örn. 'Cevapları kısa tut').", fg=C_MID, bg=C_BG, font=font_body(9)).pack(anchor="w")
+                return
+            for i, r in enumerate(rules):
+                row = tk.Frame(list_host, bg=C_CARD, padx=8, pady=6)
+                row.pack(fill="x", pady=2)
+                tk.Label(row, text=str(r), fg=C_TEXT, bg=C_CARD, font=font_body(9), anchor="w").pack(side="left", fill="x", expand=True)
+                tk.Button(row, text="Sil", command=lambda idx=i: _del(idx), fg=C_RED, bg=C_PANEL, font=font_body_bold(8), borderwidth=0, cursor="hand2", padx=8, pady=2).pack(side="right")
+
+        def _add():
+            txt = rule_var.get().strip()
+            if not txt:
+                return
+            rules = list(get_app_config_value("personal_memory_rules", []) or [])
+            rules.append(txt)
+            save_app_config({"personal_memory_rules": rules})
+            rule_var.set("")
+            _render()
+
+        def _del(idx: int):
+            rules = list(get_app_config_value("personal_memory_rules", []) or [])
+            if 0 <= idx < len(rules):
+                rules.pop(idx)
+                save_app_config({"personal_memory_rules": rules})
+            _render()
+
+        tk.Button(add_row, text="Ekle", command=_add, fg="#050608", bg=C_PRI, font=font_body_bold(9), borderwidth=0, cursor="hand2", padx=12, pady=5).pack(side="right")
+        _render()
+
+    @staticmethod
+    def _hash_desktop_pin(pin: str, salt: str) -> str:
+        import hashlib
+        return hashlib.sha256((salt + ":" + pin).encode("utf-8")).hexdigest()
+
+    def verify_desktop_pin(self, pin: str) -> bool:
+        stored_hash = str(get_app_config_value("desktop_pin_hash", "") or "")
+        stored_salt = str(get_app_config_value("desktop_pin_salt", "") or "")
+        if not stored_hash or not stored_salt:
+            return True
+        return self._hash_desktop_pin(str(pin or ""), stored_salt) == stored_hash
+
+    def _open_pin_settings_dialog(self):
+        import secrets
+        win = tk.Toplevel(self.root)
+        win.title("🔒 4 Haneli PIN Kilidi")
+        win.configure(bg=C_BG)
+        win.geometry("360x240")
+        win.transient(self.root)
+        pad = tk.Frame(win, bg=C_BG, padx=18, pady=16)
+        pad.pack(fill="both", expand=True)
+        enabled = bool(get_app_config_value("desktop_pin_hash", ""))
+        tk.Label(pad, text=f"Durum: {'AKTİF' if enabled else 'Kapalı'}", fg=C_GREEN if enabled else C_SUBTEXT, bg=C_BG, font=font_body_bold(10)).pack(anchor="w", pady=(0, 8))
+        pin_var = tk.StringVar()
+        tk.Entry(pad, textvariable=pin_var, show="●", fg=C_TEXT, bg=C_CARD, insertbackground=C_PRI, font=font_display(14), justify="center", borderwidth=0, highlightthickness=1, highlightbackground=C_BORDER).pack(fill="x", ipady=6, pady=(0, 12))
+        msg_lbl = tk.Label(pad, text="", fg=C_GOLD, bg=C_BG, font=font_body(8))
+        msg_lbl.pack(pady=(0, 8))
+
+        def _save_pin():
+            p = pin_var.get().strip()
+            if not (len(p) == 4 and p.isdigit()):
+                msg_lbl.configure(text="PIN tam 4 rakamdan oluşmalıdır.", fg=C_RED)
+                return
+            salt = secrets.token_hex(8)
+            save_app_config({"desktop_pin_salt": salt, "desktop_pin_hash": self._hash_desktop_pin(p, salt)})
+            self._show_toast("✓ 4 haneli PIN kilidi etkinleştirildi.")
+            win.destroy()
+
+        def _disable_pin():
+            save_app_config({"desktop_pin_salt": "", "desktop_pin_hash": ""})
+            self._show_toast("✓ PIN kilidi kapatıldı.")
+            win.destroy()
+
+        btns = tk.Frame(pad, bg=C_BG)
+        btns.pack(fill="x")
+        tk.Button(btns, text="PIN Kaydet", command=_save_pin, fg="#050608", bg=C_PRI, font=font_body_bold(9), borderwidth=0, cursor="hand2", pady=7).pack(side="left", fill="x", expand=True, padx=(0, 6))
+        tk.Button(btns, text="PIN Kapat", command=_disable_pin, fg=C_RED, bg=C_CARD, font=font_body_bold(9), borderwidth=0, cursor="hand2", pady=7).pack(side="left", fill="x", expand=True)
+
+    def _show_pin_lock_overlay(self):
+        ov = tk.Frame(self.root, bg=C_BG)
+        ov.place(relx=0, rely=0, relwidth=1, relheight=1)
+        card = tk.Frame(ov, bg=C_CARD, highlightbackground=C_PRI, highlightthickness=1, padx=28, pady=24)
+        card.place(relx=0.5, rely=0.5, anchor="center")
+        tk.Label(card, text="🔒 V.O.R.I.O.N PIN Kilidi", fg=C_PRI, bg=C_CARD, font=font_display(14)).pack(pady=(0, 6))
+        dots_lbl = tk.Label(card, text="○  ○  ○  ○", fg=C_PRI, bg=C_CARD, font=font_display(18))
+        dots_lbl.pack(pady=(6, 12))
+        err_lbl = tk.Label(card, text="", fg=C_RED, bg=C_CARD, font=font_body(8))
+        err_lbl.pack(pady=(0, 6))
+        buf = [""]
+
+        def _update_dots():
+            n = len(buf[0])
+            dots_lbl.configure(text="  ".join("●" if i < n else "○" for i in range(4)))
+
+        def _press(d: str):
+            if len(buf[0]) >= 4:
+                return
+            buf[0] += d
+            _update_dots()
+            if len(buf[0]) == 4:
+                if self.verify_desktop_pin(buf[0]):
+                    ov.destroy()
+                else:
+                    buf[0] = ""
+                    _update_dots()
+                    err_lbl.configure(text="Hatalı PIN. Tekrar deneyin.")
+
+        pad = tk.Frame(card, bg=C_CARD)
+        pad.pack()
+        keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "C", "0", "⌫"]
+        for i, k in enumerate(keys):
+            r, c = divmod(i, 3)
+            def _cmd(ch=k):
+                if ch == "C":
+                    buf[0] = ""; _update_dots(); err_lbl.configure(text="")
+                elif ch == "⌫":
+                    buf[0] = buf[0][:-1]; _update_dots()
+                else:
+                    _press(ch)
+            tk.Button(pad, text=k, command=_cmd, fg=C_TEXT, bg=C_PANEL, activeforeground="#050608", activebackground=C_PRI, font=font_display(12), width=4, pady=8, borderwidth=0, cursor="hand2").grid(row=r, column=c, padx=4, pady=4)
+
+    def _open_mcp_dialog(self):
+        from services import mcp_client
+        win = tk.Toplevel(self.root)
+        win.title("🔌 MCP (Model Context Protocol) Sunucuları")
+        win.configure(bg=C_BG)
+        win.geometry("620x480")
+        win.transient(self.root)
+        pad = tk.Frame(win, bg=C_BG, padx=16, pady=14)
+        pad.pack(fill="both", expand=True)
+        tk.Label(pad, text="Harici MCP sunucularını JSON olarak yapılandırın (config/mcp_servers.json):", fg=C_SUBTEXT, bg=C_BG, font=font_body(8)).pack(anchor="w", pady=(0, 6))
+        txt = tk.Text(pad, height=16, fg=C_TEXT, bg=C_CARD, insertbackground=C_PRI, font=(FONT_MONO_FAMILY, 9), borderwidth=0, highlightthickness=1, highlightbackground=C_BORDER)
+        txt.pack(fill="both", expand=True)
+        txt.insert("1.0", json.dumps(mcp_client.load_config(), ensure_ascii=False, indent=2))
+        st_lbl = tk.Label(pad, text="", fg=C_GOLD, bg=C_BG, font=font_body(8), anchor="w", justify="left", wraplength=580)
+        st_lbl.pack(fill="x", pady=6)
+
+        def _save_mcp():
+            try:
+                cfg = json.loads(txt.get("1.0", tk.END))
+                res = mcp_client.save_config(cfg)
+                st_lbl.configure(text="✓ Kaydedildi." if res.get("ok") else res.get("error", "Hata"), fg=C_GREEN if res.get("ok") else C_RED)
+            except Exception as exc:
+                st_lbl.configure(text=f"JSON hatası: {exc}", fg=C_RED)
+
+        def _list_mcp_tools():
+            servers = [s["name"] for s in mcp_client.list_servers() if s.get("enabled")]
+            if not servers:
+                st_lbl.configure(text="Etkin (enabled: true) MCP sunucusu bulunamadı.", fg=C_GOLD)
+                return
+            st_lbl.configure(text=f"'{servers[0]}' araçları sorgulanıyor...", fg=C_GOLD)
+            def _bg():
+                res = mcp_client.list_tools(servers[0])
+                msg = f"Araçlar: {', '.join(t.get('name','') for t in res.get('tools',[]))}" if res.get("ok") else f"Hata: {res.get('error','')}"
+                win.after(0, lambda: st_lbl.configure(text=msg, fg=C_GREEN if res.get("ok") else C_RED))
+            threading.Thread(target=_bg, daemon=True).start()
+
+        row = tk.Frame(pad, bg=C_BG)
+        row.pack(fill="x")
+        tk.Button(row, text="✓ Kaydet", command=_save_mcp, fg="#050608", bg=C_PRI, font=font_body_bold(9), borderwidth=0, cursor="hand2", padx=14, pady=7).pack(side="left", padx=(0, 8))
+        tk.Button(row, text="🔍 Araçları Listele", command=_list_mcp_tools, fg=C_TEXT, bg=C_CARD, font=font_body_bold(9), borderwidth=0, cursor="hand2", padx=14, pady=7).pack(side="left")
+
+    def _open_rag_dialog(self):
+        from tkinter import filedialog
+        from services import rag_service
+        win = tk.Toplevel(self.root)
+        win.title("📚 Kişisel Bilgi Bankası (Yerel RAG)")
+        win.configure(bg=C_BG)
+        win.geometry("620x480")
+        win.transient(self.root)
+        pad = tk.Frame(win, bg=C_BG, padx=16, pady=14)
+        pad.pack(fill="both", expand=True)
+
+        fld_lbl = tk.Label(pad, text="Klasörler: " + (", ".join(rag_service.list_folders()) or "Henüz eklenmedi"), fg=C_SUBTEXT, bg=C_BG, font=font_body(8), anchor="w", wraplength=580, justify="left")
+        fld_lbl.pack(fill="x", pady=(0, 8))
+
+        btn_row = tk.Frame(pad, bg=C_BG)
+        btn_row.pack(fill="x", pady=(0, 10))
+
+        def _add_fld():
+            d = filedialog.askdirectory(title="Ders / Not Klasörü Seç", parent=win)
+            if not d:
+                return
+            res = rag_service.add_folder(d)
+            fld_lbl.configure(text="Klasörler: " + ", ".join(res.get("folders") or []))
+            out.insert(tk.END, f"✓ {res.get('message', '')}\n")
+
+        def _reidx():
+            res = rag_service.reindex()
+            out.insert(tk.END, f"↻ {res.get('message', '')}\n")
+
+        tk.Button(btn_row, text="+ Klasör Ekle", command=_add_fld, fg="#050608", bg=C_PRI, font=font_body_bold(8), borderwidth=0, cursor="hand2", padx=10, pady=5).pack(side="left", padx=(0, 6))
+        tk.Button(btn_row, text="↻ Yeniden İndeksle", command=_reidx, fg=C_TEXT, bg=C_CARD, font=font_body_bold(8), borderwidth=0, cursor="hand2", padx=10, pady=5).pack(side="left")
+
+        q_row = tk.Frame(pad, bg=C_BG)
+        q_row.pack(fill="x", pady=(0, 8))
+        q_var = tk.StringVar()
+        tk.Entry(q_row, textvariable=q_var, fg=C_TEXT, bg=C_CARD, insertbackground=C_PRI, font=font_body(10), borderwidth=0, highlightthickness=1, highlightbackground=C_BORDER).pack(side="left", fill="x", expand=True, ipady=5, padx=(0, 6))
+
+        out = tk.Text(pad, fg=C_TEXT, bg=C_CARD, font=font_body(9), wrap="word", borderwidth=0, highlightthickness=1, highlightbackground=C_BORDER)
+        out.pack(fill="both", expand=True)
+
+        def _ask():
+            q = q_var.get().strip()
+            if not q:
+                return
+            out.delete("1.0", tk.END)
+            out.insert(tk.END, "Yerel belgeler aranıyor...\n")
+            def _bg():
+                res = rag_service.query(q)
+                cites = "\n".join(f"• {c['file']} ({c['page']})" for c in (res.get("citations") or []))
+                txt_out = res.get("answer", res.get("error", "")) + (f"\n\nKaynaklar:\n{cites}" if cites else "")
+                win.after(0, lambda: (out.delete("1.0", tk.END), out.insert(tk.END, txt_out)))
+            threading.Thread(target=_bg, daemon=True).start()
+
+        tk.Button(q_row, text="Sor", command=_ask, fg="#050608", bg=C_PRI, font=font_body_bold(9), borderwidth=0, cursor="hand2", padx=14, pady=5).pack(side="right")
+
+    def _open_morning_brief_settings_dialog(self):
+        win = tk.Toplevel(self.root)
+        win.title("☀️ Proaktif Günlük Özet & Sınav Tarihleri")
+        win.configure(bg=C_BG)
+        win.geometry("460x380")
+        win.transient(self.root)
+        pad = tk.Frame(win, bg=C_BG, padx=16, pady=14)
+        pad.pack(fill="both", expand=True)
+
+        en_var = tk.BooleanVar(value=bool(get_app_config_value("morning_brief_enabled", True)))
+        tk.Checkbutton(pad, text="Günün ilk açılışında Günlük Özet kartı göster", variable=en_var, fg=C_TEXT, bg=C_BG, selectcolor=C_CARD, font=font_body_bold(9)).pack(anchor="w", pady=(0, 8))
+
+        tm_row = tk.Frame(pad, bg=C_BG)
+        tm_row.pack(fill="x", pady=(0, 8))
+        tk.Label(tm_row, text="Özet Saati (HH:MM):", fg=C_SUBTEXT, bg=C_BG, font=font_body(9)).pack(side="left")
+        tm_var = tk.StringVar(value=str(get_app_config_value("morning_brief_time", "08:00") or "08:00"))
+        tk.Entry(tm_row, textvariable=tm_var, width=10, fg=C_TEXT, bg=C_CARD, font=font_body(9), borderwidth=0, highlightthickness=1, highlightbackground=C_BORDER).pack(side="left", padx=8, ipady=3)
+
+        tk.Label(pad, text="Sınav Tarihleri (her satır: Sınav Adı | YYYY-AA-GG):", fg=C_SUBTEXT, bg=C_BG, font=font_body(8)).pack(anchor="w", pady=(4, 4))
+        ex_txt = tk.Text(pad, height=8, fg=C_TEXT, bg=C_CARD, font=font_body(9), borderwidth=0, highlightthickness=1, highlightbackground=C_BORDER)
+        ex_txt.pack(fill="both", expand=True, pady=(0, 10))
+        for item in (get_app_config_value("exam_dates", []) or []):
+            if isinstance(item, dict):
+                ex_txt.insert(tk.END, f"{item.get('name', '')} | {item.get('date', '')}\n")
+
+        def _save_mb():
+            exams = []
+            for ln in ex_txt.get("1.0", tk.END).splitlines():
+                if "|" in ln:
+                    nm, dt = [p.strip() for p in ln.split("|", 1)]
+                    if nm and dt:
+                        exams.append({"name": nm, "date": dt})
+            save_app_config({
+                "morning_brief_enabled": bool(en_var.get()),
+                "morning_brief_time": tm_var.get().strip() or "08:00",
+                "exam_dates": exams,
+            })
+            from services import morning_brief
+            self.show_morning_brief(morning_brief.build_morning_brief())
+            self._show_toast("✓ Günlük Özet ayarları kaydedildi ve özet oluşturuldu.")
+            win.destroy()
+
+        tk.Button(pad, text="✓ Kaydet ve Şimdi Özetle", command=_save_mb, fg="#050608", bg=C_PRI, font=font_body_bold(9), borderwidth=0, cursor="hand2", pady=8).pack(fill="x")
 
 
 JarvisUI = VorionUI

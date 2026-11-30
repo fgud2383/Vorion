@@ -454,6 +454,8 @@ class VorionRemoteServer:
         self._reset_otp_hash = ""
         self._reset_otp_expires = 0.0
         self._reset_otp_attempts = 0
+        self._pair_codes: dict[str, float] = {}     # one-time QR pair code -> unix expires_at
+        self._shutdown_scheduled_at: float = 0.0    # unix timestamp if PC shutdown timer active
 
         # Telefona gerçek Gemini Live ses aktarımı (24 kHz PCM -> WAV)
         self._pcm_chunks: list[bytes] = []
@@ -467,8 +469,96 @@ class VorionRemoteServer:
         self.get_ui_state = None        # fn() -> str
         self.on_notes_changed = None    # fn(notes: list[dict])
         self.on_file_received = None    # fn(info: dict)
-
         self.username, self._pass_salt, self._pass_hash, self._sync_topic, self.gmail = self._load_credentials()
+
+    def create_pair_uri(self, ttl_sec: int = 300) -> dict:
+        """5 dakika geçerli, tek kullanımlık QR eşleştirme URI'si üretir."""
+        code = secrets.token_urlsafe(24)
+        exp = int(time.time()) + max(60, int(ttl_sec))
+        with self._lock:
+            now = time.time()
+            self._pair_codes = {k: v for k, v in self._pair_codes.items() if v > now}
+            self._pair_codes[code] = float(exp)
+        base_url = (self._public_url or f"http://{_get_lan_ip()}:{self.port}").rstrip("/")
+        payload = {
+            "v": 1,
+            "server": base_url,
+            "mac": _get_primary_mac_address(),
+            "code": code,
+            "exp": exp,
+        }
+        raw = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        encoded = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+        return {
+            "ok": True,
+            "uri": f"vorion://pair?d={encoded}",
+            "expires_at": exp,
+            "server": base_url,
+            "code": code,
+        }
+
+    def claim_pair_code(self, code: str) -> bool:
+        clean = str(code or "").strip()
+        if not clean:
+            return False
+        now = time.time()
+        with self._lock:
+            exp = self._pair_codes.pop(clean, None)
+            if exp is None or exp < now:
+                return False
+            return True
+
+    def get_shutdown_status(self) -> dict:
+        now = time.time()
+        active = self._shutdown_scheduled_at > now
+        if not active:
+            self._shutdown_scheduled_at = 0.0
+        return {
+            "ok": True,
+            "active": active,
+            "scheduled_at": int(self._shutdown_scheduled_at) if active else 0,
+            "remaining_sec": int(self._shutdown_scheduled_at - now) if active else 0,
+        }
+
+    def schedule_pc_shutdown(self, action: str) -> dict:
+        act = str(action or "").strip().lower()
+        mapping = {"now": 0, "30m": 1800, "60m": 3600}
+        if act == "cancel":
+            try:
+                if sys.platform.startswith("win"):
+                    subprocess.run(["shutdown", "/a"], capture_output=True, timeout=5)
+                elif sys.platform == "darwin":
+                    subprocess.run(["killall", "shutdown"], capture_output=True, timeout=5)
+                else:
+                    subprocess.run(["shutdown", "-c"], capture_output=True, timeout=5)
+                self._shutdown_scheduled_at = 0.0
+                self.push_log("SYS: Zamanlanmış bilgisayar kapatma iptal edildi.")
+                return {"ok": True, "message": "Zamanlanmış PC kapatma iptal edildi.", "scheduled_at": 0}
+            except Exception as exc:
+                return {"ok": False, "message": f"İptal edilemedi: {exc}", "scheduled_at": 0}
+
+        if act not in mapping:
+            return {"ok": False, "message": "Geçersiz kapatma seçeneği (now, 30m, 60m, cancel).", "scheduled_at": 0}
+
+        sec = mapping[act]
+        try:
+            if sys.platform.startswith("win"):
+                subprocess.run(["shutdown", "/s", "/t", str(sec)], capture_output=True, timeout=5, check=False)
+            elif sys.platform == "darwin":
+                mins = max(1, sec // 60) if sec > 0 else "now"
+                subprocess.Popen(["shutdown", "-h", f"+{mins}" if isinstance(mins, int) else "now"])
+            else:
+                mins = max(1, sec // 60) if sec > 0 else "now"
+                subprocess.Popen(["shutdown", "-h", f"+{mins}" if isinstance(mins, int) else "now"])
+
+            scheduled_at = int(time.time()) + sec if sec > 0 else int(time.time())
+            self._shutdown_scheduled_at = float(scheduled_at) if sec > 0 else 0.0
+            label = "şimdi" if sec == 0 else (f"{sec // 60} dakika sonra")
+            msg = f"Bilgisayar {label} kapanacak şekilde ayarlandı."
+            self.push_log(f"SYS: ⏻ {msg}")
+            return {"ok": True, "message": msg, "scheduled_at": scheduled_at}
+        except Exception as exc:
+            return {"ok": False, "message": f"Kapatma komutu çalıştırılamadı: {exc}", "scheduled_at": 0}
 
     def _load_credentials(self) -> tuple[str, str, str, str, str]:
         u = str(get_app_config_value("remote_username", "") or "").strip()
@@ -1169,6 +1259,34 @@ class VorionRemoteServer:
                     })
                     return
 
+                if path == "/api/pc_shutdown":
+                    self._send_json(200, server_ref.get_shutdown_status())
+                    return
+
+                if path == "/api/tasks":
+                    from services import task_queue
+                    self._send_json(200, {"ok": True, "tasks": task_queue.list_tasks(25)})
+                    return
+
+                if path == "/api/task":
+                    from services import task_queue
+                    qs = parse_qs(parsed.query)
+                    tid = (qs.get("id") or [""])[0]
+                    res = task_queue.get(tid)
+                    self._send_json(200 if res.get("ok") else 404, res)
+                    return
+
+                if path == "/api/update_check":
+                    from services import update_checker
+                    from core.auto_updater import CURRENT_VERSION
+                    self._send_json(200, update_checker.check_latest(CURRENT_VERSION))
+                    return
+
+                if path == "/api/morning_brief":
+                    from services import morning_brief
+                    self._send_json(200, morning_brief.build_morning_brief())
+                    return
+
                 if path == "/api/screenshot":
                     jpg = _capture_jpeg_bytes()
                     if not jpg:
@@ -1243,6 +1361,30 @@ class VorionRemoteServer:
                     else:
                         server_ref._record_auth_failure(client_ip)
                     self._send_json(200 if ok else 400, {"ok": ok, "message": msg, "error": "" if ok else msg})
+                    return
+
+                if path == "/api/pair_claim":
+                    client_ip = self._client_ip()
+                    allowed, wait_sec = server_ref._check_rate_limit(client_ip)
+                    if not allowed:
+                        self._send_json(429, {"ok": False, "error": f"Çok fazla deneme. {wait_sec} sn sonra tekrar deneyin."})
+                        return
+                    code_in = str(body.get("code", "") or "").strip()
+                    if server_ref.claim_pair_code(code_in):
+                        server_ref._clear_auth_failures(client_ip)
+                        tok = secrets.token_urlsafe(32)
+                        with server_ref._lock:
+                            server_ref._tokens[tok] = time.monotonic() + server_ref._token_ttl_sec
+                        self._send_json(200, {
+                            "ok": True,
+                            "token": tok,
+                            "username": server_ref.username or "vorion",
+                            "pc_mac": _get_primary_mac_address(),
+                            "gemini_api_key": str(get_app_config_value("gemini_api_key", "") or ""),
+                        })
+                    else:
+                        server_ref._record_auth_failure(client_ip)
+                        self._send_json(401, {"ok": False, "error": "Eşleştirme kodu geçersiz veya süresi dolmuş."})
                     return
 
                 if path == "/api/logout":
@@ -1383,11 +1525,15 @@ class VorionRemoteServer:
                     return
 
                 if path == "/api/ai_chat":
+                    from services import model_router, self_verify
                     prompt = str(body.get("prompt", "") or "").strip()
                     if not prompt:
                         self._send_json(400, {"ok": False, "error": "Boş mesaj."})
                         return
                     ephemeral = bool(body.get("ephemeral", False))
+                    route = model_router.choose_model(prompt, has_attachments=bool(body.get("has_attachments")))
+                    chosen_model = f"models/{route['model']}"
+                    model_chain = (chosen_model, "models/gemini-2.5-flash") if chosen_model != "models/gemini-2.5-flash" else ("models/gemini-2.5-flash", "models/gemini-2.5-flash-lite")
                     sys_prompt = expert_modes.build_dynamic_system_prompt(
                         mode=body.get("expert_mode"),
                         language_target=str(body.get("language_target", "") or ""),
@@ -1400,7 +1546,18 @@ class VorionRemoteServer:
                         history=body.get("history") or [],
                         system_instruction=sys_prompt,
                         search_grounding=body.get("search_grounding"),
+                        models=model_chain,
                     )
+                    res["model_used"] = res.get("model") or route["model"]
+                    res["model_tier"] = route["tier"]
+                    res["model_reason"] = route["reason"]
+                    do_verify = body.get("verify")
+                    if do_verify is None:
+                        do_verify = bool(get_app_config_value("self_verify_enabled", True))
+                    if res.get("ok") and do_verify and res.get("reply"):
+                        ver = self_verify.verify_reply(res["reply"], timeout=4.0)
+                        if ver.get("checks"):
+                            res["verification"] = ver
                     chat_id = str(body.get("chat_id", "") or "").strip()
                     if res.get("ok") and chat_id and not ephemeral:
                         try:
@@ -1409,6 +1566,138 @@ class VorionRemoteServer:
                         except Exception:
                             pass
                     self._send_json(200, res)
+                    return
+
+                if path == "/api/pair_create":
+                    self._send_json(200, server_ref.create_pair_uri())
+                    return
+
+                if path == "/api/pc_shutdown":
+                    res = server_ref.schedule_pc_shutdown(str(body.get("action", "") or ""))
+                    self._send_json(200 if res.get("ok") else 400, res)
+                    return
+
+                if path == "/api/open_url":
+                    import webbrowser
+                    url = str(body.get("url", "") or "").strip()
+                    if not url or len(url) > 2048:
+                        self._send_json(400, {"ok": False, "error": "Geçersiz URL uzunluğu."})
+                        return
+                    parsed_u = urlparse(url)
+                    if parsed_u.scheme not in ("http", "https") or not parsed_u.netloc:
+                        self._send_json(400, {"ok": False, "error": "Yalnızca http veya https bağlantıları açılabilir."})
+                        return
+                    try:
+                        webbrowser.open(url)
+                        server_ref.push_log(f"SYS: 🖥 Telefondan gönderilen link tarayıcıda açıldı: {url[:80]}")
+                        self._send_json(200, {"ok": True, "message": "Bağlantı bilgisayar tarayıcısında açıldı."})
+                    except Exception as exc:
+                        self._send_json(500, {"ok": False, "error": str(exc)})
+                    return
+
+                if path == "/api/youtube_transcript":
+                    url = str(body.get("url", "") or "").strip()
+                    vid = url_analyzer.extract_youtube_video_id(url) or url
+                    yt = url_analyzer.fetch_youtube_transcript(vid)
+                    text = yt.get("transcript", "")
+                    segs = [ln for ln in text.splitlines() if ln.strip()]
+                    self._send_json(200, {
+                        "ok": bool(yt.get("ok") or text),
+                        "title": yt.get("title", ""),
+                        "text": text,
+                        "segments": segs,
+                        "has_transcript": bool(yt.get("has_transcript")),
+                    })
+                    return
+
+                if path == "/api/tasks/submit":
+                    from services import task_queue, deep_research
+                    kind = str(body.get("kind", "") or "").strip()
+                    if kind == "deep_research":
+                        topic = str(body.get("topic", "") or "").strip()
+                        if not topic:
+                            self._send_json(400, {"ok": False, "error": "Araştırma konusu boş."})
+                            return
+                        tid = task_queue.submit(
+                            "deep_research",
+                            f"Derin Araştırma: {topic[:42]}",
+                            deep_research.run_deep_research,
+                            topic,
+                            body.get("file_texts") or None,
+                            int(body.get("max_sources") or get_app_config_value("deep_research_max_sources", 6) or 6),
+                        )
+                        self._send_json(200, {"ok": True, "task_id": tid})
+                        return
+                    if kind == "analyze_url":
+                        url = str(body.get("url", "") or "").strip()
+                        action = str(body.get("action", "summarize") or "summarize").strip()
+                        if not url:
+                            self._send_json(400, {"ok": False, "error": "URL boş."})
+                            return
+                        tid = task_queue.submit(
+                            "analyze_url",
+                            f"URL Analizi: {url[:42]}",
+                            url_analyzer.analyze_url,
+                            url,
+                            action,
+                            str(body.get("question", "") or ""),
+                        )
+                        self._send_json(200, {"ok": True, "task_id": tid})
+                        return
+                    if kind == "study_summary":
+                        txt = str(body.get("text", "") or "").strip()
+                        if not txt:
+                            self._send_json(400, {"ok": False, "error": "Metin boş."})
+                            return
+                        tid = task_queue.submit(
+                            "study_summary",
+                            "Ders Özeti",
+                            lambda t: {"ok": True, "result": study.teach_or_summarize_text(t, mode="summarize")},
+                            txt,
+                        )
+                        self._send_json(200, {"ok": True, "task_id": tid})
+                        return
+                    self._send_json(400, {"ok": False, "error": f"Bilinmeyen görev türü: {kind}"})
+                    return
+
+                if path == "/api/model_route":
+                    from services import model_router
+                    res = model_router.choose_model(
+                        str(body.get("prompt", "") or ""),
+                        has_attachments=bool(body.get("has_attachments")),
+                    )
+                    self._send_json(200, res)
+                    return
+
+                if path == "/api/self_verify":
+                    from services import self_verify
+                    res = self_verify.verify_reply(str(body.get("text", "") or ""), timeout=4.0)
+                    self._send_json(200, res)
+                    return
+
+                if path == "/api/live_vision":
+                    from services import live_vision
+                    b64 = str(body.get("image_b64", "") or "").strip()
+                    if not b64:
+                        self._send_json(400, {"ok": False, "error": "Görüntü boş."})
+                        return
+                    try:
+                        img_bytes = base64.b64decode(b64)
+                    except Exception:
+                        self._send_json(400, {"ok": False, "error": "Geçersiz base64 görüntü."})
+                        return
+                    res = live_vision.analyze_frame(
+                        img_bytes,
+                        question=str(body.get("question", "") or ""),
+                        mime=str(body.get("mime", "image/jpeg") or "image/jpeg"),
+                    )
+                    self._send_json(200, res)
+                    return
+
+                if path == "/api/rag_query":
+                    from services import rag_service
+                    res = rag_service.query(str(body.get("question", "") or ""))
+                    self._send_json(200 if res.get("ok") else 400, res)
                     return
 
                 if path == "/api/rewrite":

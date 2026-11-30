@@ -165,6 +165,18 @@ DEFAULT_CONFIG = {
     "active_expert_mode": "auto",
     "language_coach_target": "İngilizce",
     "language_coach_level": "B1",
+    # v2.5.0 Yeni Ayarlar (Tema, Görünüm, Morning Brief, Deep Research, Self-Verify, PIN)
+    "ui_theme": "dark-gold",
+    "desktop_view_mode": "zen",
+    "desktop_widget_order": ["time", "sys", "timer", "notes"],
+    "morning_brief_enabled": True,
+    "morning_brief_time": "08:00",
+    "exam_dates": [],
+    "deep_research_max_sources": 6,
+    "self_verify_enabled": True,
+    "personal_memory_rules": [],
+    "desktop_pin_hash": "",
+    "desktop_pin_salt": "",
 }
 
 

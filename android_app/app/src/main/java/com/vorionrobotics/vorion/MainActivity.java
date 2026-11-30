@@ -128,7 +128,16 @@ public class MainActivity extends AppCompatActivity {
         webView.setWebChromeClient(new WebChromeClient() {
             @Override
             public void onPermissionRequest(final PermissionRequest request) {
-                runOnUiThread(() -> request.grant(request.getResources()));
+                runOnUiThread(() -> {
+                    for (String res : request.getResources()) {
+                        if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(res)
+                                && ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.CAMERA)
+                                != PackageManager.PERMISSION_GRANTED) {
+                            ActivityCompat.requestPermissions(MainActivity.this, new String[]{Manifest.permission.CAMERA}, REQ_PERMS);
+                        }
+                    }
+                    request.grant(request.getResources());
+                });
             }
 
             @Override
@@ -159,6 +168,7 @@ public class MainActivity extends AppCompatActivity {
     private void requestNeededPermissions() {
         String[] wanted = new String[]{
                 Manifest.permission.RECORD_AUDIO,
+                Manifest.permission.CAMERA,
                 Manifest.permission.READ_CONTACTS,
                 Manifest.permission.CALL_PHONE
         };

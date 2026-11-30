@@ -824,6 +824,416 @@
     },
   };
 
+  // ── v2.5.0: Dinamik Model Yönlendirici (Client) ────────────────────────────
+  const modelRouter = {
+    FAST_MODEL: 'gemini-2.5-flash',
+    REASONING_MODEL: 'gemini-2.5-pro',
+    chooseModel(prompt) {
+      const text = String(prompt || '').trim();
+      const low = text.toLowerCase();
+      let score = 0;
+      const reasons = [];
+      if (text.length > 600) { score += 2; reasons.push('uzun bağlam'); }
+      if (/```|def\s+\w+\(|function\s+\w+|\\frac|\\int|SELECT\s+.+\s+FROM/i.test(text)) {
+        score += 2; reasons.push('kod/matematik');
+      }
+      if (/(kanıtla|ispat|algoritma|karmaşıklık|optimize|mimari|derin analiz|debug|integral|türev)/i.test(low)) {
+        score += 2; reasons.push('analitik akıl yürütme');
+      }
+      if (score >= 2) {
+        return { model: this.REASONING_MODEL, tier: 'reasoning', reason: reasons.join(', ') };
+      }
+      return { model: this.FAST_MODEL, tier: 'fast', reason: 'hızlı genel yanıt' };
+    },
+  };
+
+  // ── v2.5.0: Otonom Doğrulama (Sandboxed Web Worker JS + Matematik) ─────────
+  const selfVerify = {
+    async verifyReply(text) {
+      const raw = String(text || '');
+      const checks = [];
+      const jsMatches = [...raw.matchAll(/```(?:js|javascript)\s*\n([\s\S]*?)```/gi)].slice(0, 2);
+      for (const m of jsMatches) {
+        const code = (m[1] || '').trim();
+        if (!code) continue;
+        checks.push(await this._runWorkerJs(code));
+      }
+      const mathRe = /(?<![\w.])(-?\d+(?:\.\d+)?)\s*([+\-*/])\s*(-?\d+(?:\.\d+)?)\s*=\s*(-?\d+(?:\.\d+)?)(?![\w.])/g;
+      let mm;
+      let cnt = 0;
+      while ((mm = mathRe.exec(raw)) !== null && cnt < 5) {
+        cnt++;
+        const a = parseFloat(mm[1]), op = mm[2], b = parseFloat(mm[3]), claimed = parseFloat(mm[4]);
+        const actual = op === '+' ? a + b : op === '-' ? a - b : op === '*' ? a * b : (b !== 0 ? a / b : NaN);
+        if (!Number.isNaN(actual)) {
+          const ok = Math.abs(actual - claimed) <= Math.max(1e-6, Math.abs(actual) * 1e-4);
+          checks.push({ kind: 'math', ok, detail: ok ? `${a}${op}${b}=${claimed} doğru` : `${a}${op}${b}=${claimed} hatalı (gerçek: ${actual})` });
+        }
+      }
+      if (!checks.length) return { verified: null, checks: [], summary: '' };
+      const allOk = checks.every(c => c.ok);
+      const passed = checks.filter(c => c.ok).length;
+      return {
+        verified: allOk,
+        checks,
+        summary: allOk ? `✓ Kod/Matematik doğrulandı (${passed}/${checks.length})` : `⚠ Doğrulama uyarısı (${passed}/${checks.length})`,
+      };
+    },
+    _runWorkerJs(code) {
+      return new Promise((resolve) => {
+        if (typeof Worker === 'undefined' || typeof Blob === 'undefined') {
+          resolve({ kind: 'js', ok: true, detail: 'Worker desteklenmiyor (atlandı)' });
+          return;
+        }
+        try {
+          const src = `
+            self.fetch = undefined; self.XMLHttpRequest = undefined; self.WebSocket = undefined; self.importScripts = undefined;
+            self.onmessage = function(e) {
+              try {
+                const fn = new Function(e.data);
+                const out = fn();
+                self.postMessage({ ok: true, detail: out !== undefined ? String(out).slice(0, 120) : 'Çalıştırıldı' });
+              } catch (err) {
+                self.postMessage({ ok: false, detail: String(err && err.message ? err.message : err) });
+              }
+            };
+          `;
+          const blob = new Blob([src], { type: 'application/javascript' });
+          const url = URL.createObjectURL(blob);
+          const w = new Worker(url);
+          const timer = setTimeout(() => {
+            try { w.terminate(); URL.revokeObjectURL(url); } catch (e) {}
+            resolve({ kind: 'js', ok: false, detail: 'Zaman aşımı (2s)' });
+          }, 2000);
+          w.onmessage = (ev) => {
+            clearTimeout(timer);
+            try { w.terminate(); URL.revokeObjectURL(url); } catch (e) {}
+            resolve({ kind: 'js', ok: !!ev.data?.ok, detail: ev.data?.detail || '' });
+          };
+          w.onerror = (err) => {
+            clearTimeout(timer);
+            try { w.terminate(); URL.revokeObjectURL(url); } catch (e) {}
+            resolve({ kind: 'js', ok: false, detail: err.message || 'Worker hatası' });
+          };
+          w.postMessage(code);
+        } catch (e) {
+          resolve({ kind: 'js', ok: false, detail: String(e) });
+        }
+      });
+    },
+  };
+
+  // ── v2.5.0: Çevrimdışı (Offline) Not & Özet Önbelleği (IndexedDB) ─────────
+  const offlineCache = {
+    DB_NAME: 'vorion_offline_v1',
+    STORE: 'items',
+    _open() {
+      return new Promise((resolve, reject) => {
+        if (typeof indexedDB === 'undefined') return reject(new Error('IndexedDB yok'));
+        const req = indexedDB.open(this.DB_NAME, 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(this.STORE)) {
+            db.createObjectStore(this.STORE, { keyPath: 'id' });
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    },
+    async put(item) {
+      const rec = Object.assign({
+        id: 'off_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+        kind: 'note',
+        title: 'Not',
+        content: '',
+        updatedAt: Date.now(),
+        pendingSync: false,
+      }, item || {});
+      try {
+        const db = await this._open();
+        await new Promise((res, rej) => {
+          const tx = db.transaction(this.STORE, 'readwrite');
+          tx.objectStore(this.STORE).put(rec);
+          tx.oncomplete = () => res();
+          tx.onerror = () => rej(tx.error);
+        });
+      } catch (e) {
+        const all = this._lsList();
+        const i = all.findIndex(x => x.id === rec.id);
+        if (i >= 0) all[i] = rec; else all.unshift(rec);
+        try { localStorage.setItem('vorion_offline_fallback_v1', JSON.stringify(all.slice(0, 60))); } catch (_) {}
+      }
+      return rec;
+    },
+    _lsList() {
+      try { return JSON.parse(localStorage.getItem('vorion_offline_fallback_v1') || '[]'); } catch (e) { return []; }
+    },
+    async list() {
+      try {
+        const db = await this._open();
+        return await new Promise((res, rej) => {
+          const tx = db.transaction(this.STORE, 'readonly');
+          const req = tx.objectStore(this.STORE).getAll();
+          req.onsuccess = () => res((req.result || []).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)));
+          req.onerror = () => rej(req.error);
+        });
+      } catch (e) {
+        return this._lsList();
+      }
+    },
+    async syncPendingToPc() {
+      if (!isPcOnline()) return 0;
+      const items = await this.list();
+      let synced = 0;
+      for (const it of items) {
+        if (!it.pendingSync) continue;
+        try {
+          const res = await fetch(getApiUrl('/api/notes'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + getAuthToken() },
+            body: JSON.stringify({ text: it.content || it.title }),
+          });
+          if (res.ok) {
+            it.pendingSync = false;
+            await this.put(it);
+            synced++;
+          }
+        } catch (e) {}
+      }
+      return synced;
+    },
+  };
+
+  // ── v2.5.0: Arka Plan Görev Kuyruğu & Derin Araştırma (Client/Server) ─────
+  const taskQueue = {
+    _tasks: {},
+    _listeners: [],
+    onChange(fn) { if (typeof fn === 'function') this._listeners.push(fn); },
+    _emit(t) {
+      const active = Object.values(this._tasks).filter(x => x.status === 'running' || x.status === 'queued');
+      for (const fn of this._listeners) { try { fn(t, active); } catch (e) {} }
+    },
+    async submitDeepResearch(topic) {
+      const clean = String(topic || '').trim();
+      if (!clean) return { ok: false, error: 'Konu boş.' };
+      if (isPcOnline()) {
+        try {
+          const r = await fetch(getApiUrl('/api/tasks/submit'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + getAuthToken() },
+            body: JSON.stringify({ kind: 'deep_research', topic: clean }),
+          });
+          const d = await r.json();
+          if (d.ok && d.task_id) {
+            this._pollServerTask(d.task_id, 'Derin Araştırma: ' + clean.slice(0, 32));
+            return { ok: true, task_id: d.task_id, mode: 'server' };
+          }
+        } catch (e) {}
+      }
+      // Bağımsız mod: istemci içi çok adımlı derin araştırma
+      const tid = 'local_' + Date.now();
+      const rec = { id: tid, kind: 'deep_research', title: 'Derin Araştırma: ' + clean.slice(0, 32), status: 'running', progress: 15, message: 'Alt sorular planlanıyor...' };
+      this._tasks[tid] = rec;
+      this._emit(rec);
+      (async () => {
+        try {
+          const prevSearch = searchGrounding.isEnabled();
+          searchGrounding.setEnabled(true);
+          const qRes = await callDirectGemini(`"${clean}" konusunda derin araştırma için 3 alt soru üret. Sadece madde listesi yaz.`);
+          rec.progress = 45; rec.message = 'Web kaynakları taranıyor...'; this._emit(rec);
+          const r1 = await callDirectGemini(`"${clean}" konusunu şu alt başlıklara göre kaynakçalı, en az 1 Markdown karşılaştırma tablosu ve sonunda Kaynakça olacak şekilde Türkçe derin araştırma raporu olarak yaz:\n${qRes.reply || clean}`);
+          searchGrounding.setEnabled(prevSearch);
+          if (r1.ok && r1.reply) {
+            rec.status = 'done'; rec.progress = 100; rec.result = { ok: true, report_markdown: r1.reply };
+            await offlineCache.put({ kind: 'report', title: 'Derin Araştırma: ' + clean.slice(0, 40), content: r1.reply });
+          } else {
+            rec.status = 'error'; rec.error = r1.error || 'Rapor üretilemedi.';
+          }
+          this._emit(rec);
+        } catch (e) {
+          rec.status = 'error'; rec.error = String(e); this._emit(rec);
+        }
+      })();
+      return { ok: true, task_id: tid, mode: 'local' };
+    },
+    _pollServerTask(taskId, title) {
+      const rec = { id: taskId, kind: 'server', title, status: 'running', progress: 10, message: 'PC çalışıyor...' };
+      this._tasks[taskId] = rec;
+      this._emit(rec);
+      const tick = async () => {
+        try {
+          const r = await fetch(getApiUrl('/api/task?id=' + encodeURIComponent(taskId)), {
+            headers: { 'Authorization': 'Bearer ' + getAuthToken() },
+          });
+          const d = await r.json();
+          Object.assign(rec, d);
+          this._emit(rec);
+          if (rec.status === 'done') {
+            const md = rec.result?.report_markdown || rec.result?.result || '';
+            if (md) await offlineCache.put({ kind: 'report', title: rec.title || title, content: md });
+            return;
+          }
+          if (rec.status === 'error' || rec.status === 'not_found') return;
+        } catch (e) {}
+        setTimeout(tick, 1800);
+      };
+      setTimeout(tick, 1200);
+    },
+  };
+
+  // ── v2.5.0: Sessiz Otomatik Güncelleme Kontrolcüsü (12 saatte bir) ─────────
+  const updateChecker = {
+    APP_VERSION: '2.5.0',
+    _parse(v) { return String(v || '0.0.0').replace(/^v/i, '').split('.').map(x => parseInt(x, 10) || 0); },
+    _isNewer(latest, cur) {
+      const a = this._parse(latest), b = this._parse(cur);
+      for (let i = 0; i < Math.max(a.length, b.length); i++) {
+        if ((a[i] || 0) > (b[i] || 0)) return true;
+        if ((a[i] || 0) < (b[i] || 0)) return false;
+      }
+      return false;
+    },
+    async check(force = false) {
+      const last = Number(localStorage.getItem('vorion_upd_checked_at') || 0);
+      if (!force && Date.now() - last < 12 * 3600 * 1000) return { ok: true, update_available: false, cached: true };
+      try {
+        const res = await fetch('https://api.github.com/repos/fgud2383/Vorion/releases/latest', { headers: { 'Accept': 'application/vnd.github+json' } });
+        if (!res.ok) return { ok: false, update_available: false };
+        const data = await res.json();
+        localStorage.setItem('vorion_upd_checked_at', String(Date.now()));
+        const latest = String(data.tag_name || '').replace(/^v/i, '');
+        const apk = (data.assets || []).find(a => String(a.name || '').toLowerCase().endsWith('.apk'));
+        return {
+          ok: true,
+          update_available: this._isNewer(latest, this.APP_VERSION),
+          latest,
+          url: (apk && apk.browser_download_url) || data.html_url || 'https://github.com/fgud2383/Vorion/releases',
+        };
+      } catch (e) {
+        return { ok: false, update_available: false };
+      }
+    },
+  };
+
+  // ── v2.5.0: Proaktif Günlük Özet (Morning Brief) ───────────────────────────
+  const morningBrief = {
+    async loadIfFirstToday() {
+      const today = new Date().toISOString().slice(0, 10);
+      if (localStorage.getItem('vorion_brief_shown_date') === today) return null;
+      localStorage.setItem('vorion_brief_shown_date', today);
+      if (isPcOnline()) {
+        try {
+          const r = await fetch(getApiUrl('/api/morning_brief'), { headers: { 'Authorization': 'Bearer ' + getAuthToken() } });
+          if (r.ok) { const d = await r.json(); if (d && d.ok) return d; }
+        } catch (e) {}
+      }
+      const items = [];
+      let exams = [];
+      try { exams = JSON.parse(localStorage.getItem('vorion_exam_dates') || '[]'); } catch (e) {}
+      const nowD = new Date(today);
+      for (const ex of exams) {
+        if (!ex?.name || !ex?.date) continue;
+        const diff = Math.round((new Date(ex.date) - nowD) / 86400000);
+        if (diff >= 0) items.push(`📅 ${ex.name} sınavına ${diff === 0 ? 'BUGÜN!' : diff + ' gün kaldı.'}`);
+      }
+      const pom = pomodoro.getState();
+      if (pom?.stats?.completedSessions) {
+        items.push(`🍅 Toplam ${pom.stats.completedSessions} Pomodoro (${pom.stats.totalMinutes || 0} dk) tamamlandı.`);
+      }
+      const off = await offlineCache.list();
+      if (off.length) items.push(`📚 Çevrimdışı önbellekte ${off.length} not/özet hazır.`);
+      if (!items.length) items.push('✨ Bugün için kayıtlı acil görev yok. Yeni bir konu veya hedefle başlayabilirsin.');
+      return {
+        ok: true,
+        title: `☀️ Günlük Özet (${today})`,
+        text: items.join(' '),
+        items,
+      };
+    },
+  };
+
+  // ── v2.5.0: Mobil → PC Uzaktan İşlemler (Kapatma, Link Aç, Live Vision, RAG, QR) ─
+  const pcRemote = {
+    async shutdown(action) {
+      if (!isPcOnline()) return { ok: false, message: 'PC bağlı değil.' };
+      const r = await fetch(getApiUrl('/api/pc_shutdown'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + getAuthToken() },
+        body: JSON.stringify({ action }),
+      });
+      return await r.json();
+    },
+    async shutdownStatus() {
+      if (!isPcOnline()) return { ok: false, active: false };
+      try {
+        const r = await fetch(getApiUrl('/api/pc_shutdown'), { headers: { 'Authorization': 'Bearer ' + getAuthToken() } });
+        return await r.json();
+      } catch (e) { return { ok: false, active: false }; }
+    },
+    async openUrlOnPc(url) {
+      if (!isPcOnline()) return { ok: false, error: 'Bilgisayar bağlı değil.' };
+      const r = await fetch(getApiUrl('/api/open_url'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + getAuthToken() },
+        body: JSON.stringify({ url }),
+      });
+      return await r.json();
+    },
+    async liveVisionFrame(image_b64, question = '') {
+      if (isPcOnline()) {
+        const r = await fetch(getApiUrl('/api/live_vision'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + getAuthToken() },
+          body: JSON.stringify({ image_b64, question, mime: 'image/jpeg' }),
+        });
+        return await r.json();
+      }
+      // Bağımsız mod: Gemini Vision doğrudan
+      const apiKey = (localStorage.getItem('vorion_ios_gemini_key') || '').trim();
+      if (!apiKey) return { ok: false, error: 'Canlı Rehber için PC bağlantısı veya Gemini API anahtarı gerekli.' };
+      try {
+        const resp = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent(apiKey), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{
+              role: 'user',
+              parts: [
+                { text: 'Sen V.O.R.I.O.N Canlı Kamera Rehberisin. Görüntüyü inceleyip en fazla 3 kısa Türkçe cümleyle anlık rehberlik ver. ' + (question || '') },
+                { inline_data: { mime_type: 'image/jpeg', data: image_b64 } },
+              ],
+            }],
+          }),
+        });
+        const d = await resp.json();
+        const g = d?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+        return g ? { ok: true, guidance: g.trim() } : { ok: false, error: d?.error?.message || 'Analiz başarısız.' };
+      } catch (e) { return { ok: false, error: String(e) }; }
+    },
+    async ragQuery(question) {
+      if (!isPcOnline()) return { ok: false, error: 'Yerel Bilgi Bankası (RAG) PC bağlıyken sorgulanabilir.' };
+      const r = await fetch(getApiUrl('/api/rag_query'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + getAuthToken() },
+        body: JSON.stringify({ question }),
+      });
+      return await r.json();
+    },
+    parsePairUri(raw) {
+      const txt = String(raw || '').trim();
+      const m = txt.match(/vorion:\/\/pair\?d=([A-Za-z0-9_-]+)/i);
+      if (!m) return null;
+      let b64 = m[1].replace(/-/g, '+').replace(/_/g, '/');
+      while (b64.length % 4) b64 += '=';
+      try {
+        const obj = JSON.parse(atob(b64));
+        if (obj && obj.server && obj.code) return obj;
+      } catch (e) {}
+      return null;
+    },
+  };
+
   global.VorionModules = {
     searchGrounding,
     advancedConfig,
@@ -838,5 +1248,12 @@
     ephemeral,
     pinLock,
     callDirectGemini,
+    modelRouter,
+    selfVerify,
+    offlineCache,
+    taskQueue,
+    updateChecker,
+    morningBrief,
+    pcRemote,
   };
 })(window);

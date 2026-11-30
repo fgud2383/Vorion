@@ -1,5 +1,5 @@
-// V.O.R.I.O.N v2.4.0 — iOS / Android PWA Service Worker (Çevrimdışı Önbellek + Web Push)
-const CACHE_NAME = 'vorion-pwa-v2.4.0';
+// V.O.R.I.O.N v2.5.0 — iOS / Android PWA Service Worker (Çevrimdışı Önbellek + Web Push)
+const CACHE_NAME = 'vorion-pwa-v2.5.0';
 const CORE_ASSETS = ['/', '/index.html', '/vorion_modules.js', '/manifest.json', '/icon.png'];
 
 self.addEventListener('install', (event) => {
