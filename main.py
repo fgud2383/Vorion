@@ -169,13 +169,18 @@ def load_system_prompt() -> str:
     try:
         raw = PROMPT_PATH.read_text(encoding="utf-8")
         # Prompt içindeki eski marka adını da otomatik VORION yap
-        return raw.replace("J.A.R.V.I.S", "VORION").replace("JARVIS", "VORION").replace("Jarvis", "Vorion")
+        base = raw.replace("J.A.R.V.I.S", "VORION").replace("JARVIS", "VORION").replace("Jarvis", "Vorion")
     except Exception:
-        return (
+        base = (
             "Sen VORION'sun — Vorion Robotics tarafından geliştirilen Windows kişisel AI asistanı. "
             "Türkçe konuş. Kısa ve net yanıtlar ver. "
             "Araçları kullanarak görevleri tamamla, asla taklit etme."
         )
+    try:
+        from services.expert_modes import build_dynamic_system_prompt
+        return build_dynamic_system_prompt(base_prompt=base)
+    except Exception:
+        return base
 
 
 class VorionLive:

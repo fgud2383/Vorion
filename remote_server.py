@@ -44,6 +44,7 @@ import psutil
 from actions import study_assistant as study
 from app_config import get_app_config_value, save_app_config
 from paths import data_path, resource_path
+from services import drive_service, expert_modes, gemini_extended, media_generation, study_briefing, url_analyzer
 
 _CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 _CLOUDFLARED_URL = "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe"
@@ -935,6 +936,21 @@ class VorionRemoteServer:
                     self.end_headers()
                     return
 
+                if path == "/vorion_modules.js":
+                    mod_file = resource_path("mobile_ui", "vorion_modules.js")
+                    if mod_file.exists():
+                        raw = mod_file.read_bytes()
+                        self.send_response(200)
+                        self.send_header("Content-Type", "application/javascript; charset=utf-8")
+                        self.send_header("Cache-Control", "no-store")
+                        self.send_header("Content-Length", str(len(raw)))
+                        self.end_headers()
+                        self.wfile.write(raw)
+                        return
+                    self.send_response(404)
+                    self.end_headers()
+                    return
+
                 if path == "/icon.png":
                     icon_file = resource_path("Icon", "vorion.png")
                     if icon_file.exists():
@@ -1087,6 +1103,31 @@ class VorionRemoteServer:
                         "folder": str(_get_transfers_dir()),
                         "files": list_transferred_files(limit=25),
                     })
+                    return
+
+                if path == "/api/advanced_settings":
+                    self._send_json(200, {
+                        "ok": True,
+                        "services": media_generation.get_advanced_services_status(),
+                        "expert": expert_modes.get_active_expert_state(),
+                        "expert_modes": expert_modes.list_expert_modes(),
+                    })
+                    return
+
+                if path == "/api/expert_modes":
+                    self._send_json(200, {
+                        "ok": True,
+                        "active": expert_modes.get_active_expert_state(),
+                        "modes": expert_modes.list_expert_modes(),
+                        "rewrite_levels": list(expert_modes.REWRITE_LEVELS.values()),
+                    })
+                    return
+
+                if path == "/api/drive/files":
+                    qs = parse_qs(parsed.query)
+                    q = (qs.get("q") or [""])[0]
+                    res = drive_service.list_drive_files(query=q)
+                    self._send_json(200, res)
                     return
 
                 if path == "/api/status":
@@ -1311,6 +1352,136 @@ class VorionRemoteServer:
                 if path == "/api/open_transfers_folder":
                     ok, msg = _open_known_folder("transfers")
                     self._send_json(200 if ok else 500, {"ok": ok, "message": msg})
+                    return
+
+                if path == "/api/advanced_settings":
+                    allowed_keys = {
+                        "google_search_grounding",
+                        "image_api_provider", "image_api_key",
+                        "video_api_provider", "video_api_key",
+                        "music_api_provider", "music_api_key",
+                        "google_drive_client_id", "google_drive_client_secret", "google_drive_access_token",
+                        "active_expert_mode", "language_coach_target", "language_coach_level",
+                    }
+                    updates = {k: v for k, v in body.items() if k in allowed_keys}
+                    if updates:
+                        save_app_config(updates)
+                    self._send_json(200, {
+                        "ok": True,
+                        "services": media_generation.get_advanced_services_status(),
+                        "expert": expert_modes.get_active_expert_state(),
+                    })
+                    return
+
+                if path == "/api/expert_mode":
+                    res = expert_modes.set_active_expert_state(
+                        str(body.get("mode", "auto")),
+                        str(body.get("language_target", "") or ""),
+                        str(body.get("language_level", "") or ""),
+                    )
+                    self._send_json(200 if res.get("ok") else 400, res)
+                    return
+
+                if path == "/api/ai_chat":
+                    prompt = str(body.get("prompt", "") or "").strip()
+                    if not prompt:
+                        self._send_json(400, {"ok": False, "error": "Boş mesaj."})
+                        return
+                    ephemeral = bool(body.get("ephemeral", False))
+                    sys_prompt = expert_modes.build_dynamic_system_prompt(
+                        mode=body.get("expert_mode"),
+                        language_target=str(body.get("language_target", "") or ""),
+                        language_level=str(body.get("language_level", "") or ""),
+                        personal_rules=body.get("personal_rules") or [],
+                        ephemeral=ephemeral,
+                    )
+                    res = gemini_extended.gemini_chat_extended(
+                        prompt,
+                        history=body.get("history") or [],
+                        system_instruction=sys_prompt,
+                        search_grounding=body.get("search_grounding"),
+                    )
+                    chat_id = str(body.get("chat_id", "") or "").strip()
+                    if res.get("ok") and chat_id and not ephemeral:
+                        try:
+                            study.append_chat_message(chat_id, "user", prompt)
+                            study.append_chat_message(chat_id, "vorion", res.get("reply", ""))
+                        except Exception:
+                            pass
+                    self._send_json(200, res)
+                    return
+
+                if path == "/api/rewrite":
+                    res = expert_modes.rewrite_explanation(
+                        str(body.get("text", "") or ""),
+                        str(body.get("level", "simplify_10") or "simplify_10"),
+                    )
+                    self._send_json(200 if res.get("ok") else 400, res)
+                    return
+
+                if path == "/api/analyze_url":
+                    url = str(body.get("url", "") or "").strip()
+                    action = str(body.get("action", "summarize") or "summarize").strip()
+                    question = str(body.get("question", "") or "").strip()
+                    sys_prompt = expert_modes.build_dynamic_system_prompt(
+                        mode=body.get("expert_mode"),
+                        personal_rules=body.get("personal_rules") or [],
+                        ephemeral=bool(body.get("ephemeral", False)),
+                    )
+                    res = url_analyzer.analyze_url(
+                        url,
+                        action=action,
+                        question=question,
+                        search_grounding=bool(body.get("search_grounding", True)),
+                        system_instruction=sys_prompt,
+                    )
+                    self._send_json(200, res)
+                    return
+
+                if path == "/api/audio_briefing":
+                    res = study_briefing.generate_audio_briefing(
+                        str(body.get("text", "") or ""),
+                        source_title=str(body.get("title", "") or ""),
+                        use_ai_polish=bool(body.get("polish", True)),
+                    )
+                    self._send_json(200 if res.get("ok") else 400, res)
+                    return
+
+                if path == "/api/generate_image":
+                    res = media_generation.generate_image(
+                        str(body.get("prompt", "") or ""),
+                        aspect_ratio=str(body.get("aspect_ratio", "1:1") or "1:1"),
+                        style=str(body.get("style", "") or ""),
+                    )
+                    self._send_json(200, res)
+                    return
+
+                if path == "/api/generate_video":
+                    res = media_generation.generate_video(
+                        str(body.get("prompt", "") or ""),
+                        duration_sec=int(body.get("duration_sec", 5) or 5),
+                        aspect_ratio=str(body.get("aspect_ratio", "16:9") or "16:9"),
+                    )
+                    self._send_json(200, res)
+                    return
+
+                if path == "/api/generate_music":
+                    res = media_generation.generate_music(
+                        str(body.get("prompt", "") or ""),
+                        duration_sec=int(body.get("duration_sec", 30) or 30),
+                        instrumental=bool(body.get("instrumental", False)),
+                    )
+                    self._send_json(200, res)
+                    return
+
+                if path == "/api/drive/import":
+                    res = drive_service.import_drive_file(
+                        str(body.get("file_id", "") or ""),
+                        filename=str(body.get("filename", "") or ""),
+                        mime_type=str(body.get("mime_type", "") or ""),
+                        notebook_id=str(body.get("notebook_id", "default") or "default"),
+                    )
+                    self._send_json(200, res)
                     return
 
                 if path == "/api/upload":

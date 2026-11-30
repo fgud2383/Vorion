@@ -491,17 +491,30 @@ public class MainActivity extends AppCompatActivity {
         }
 
         @JavascriptInterface
+        public String callStandaloneAIExtended(String prompt, String historyJson, String systemPrompt, boolean searchGrounding) {
+            if (secureVault == null) return "{\"ok\":false,\"error\":\"Kasa hazır değil.\"}";
+            return secureVault.callGeminiStandalone(prompt, historyJson, systemPrompt, searchGrounding);
+        }
+
+        @JavascriptInterface
         public String getSavedMac() {
             return secureVault != null ? secureVault.getSecret("pc_mac") : "";
         }
 
         @JavascriptInterface
         public void speak(String text) {
+            speakWithRate(text, 1.05f);
+        }
+
+        @JavascriptInterface
+        public void speakWithRate(String text, float rate) {
             if (tts == null || !ttsReady || text == null || text.trim().isEmpty()) return;
+            final float clamped = Math.max(0.5f, Math.min(2.2f, rate));
             runOnUiThread(() -> {
                 try {
                     String clean = text.replaceAll("[*#`_~]", " ").trim();
                     if (clean.length() > 480) clean = clean.substring(0, 480);
+                    tts.setSpeechRate(clamped);
                     tts.speak(clean, TextToSpeech.QUEUE_FLUSH, null, "vorion_tts");
                 } catch (Exception ignored) {}
             });

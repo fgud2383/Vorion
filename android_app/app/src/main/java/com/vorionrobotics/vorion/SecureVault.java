@@ -203,10 +203,14 @@ public final class SecureVault {
 
     /** PC kapalıyken bağımsız modda Gemini API'sine doğrudan HTTPS çağrısı yapar (anahtar JS'ye sızmaz). */
     public String callGeminiStandalone(String prompt) {
-        return callGeminiStandalone(prompt, "[]");
+        return callGeminiStandalone(prompt, "[]", "", false);
     }
 
     public String callGeminiStandalone(String prompt, String historyJson) {
+        return callGeminiStandalone(prompt, historyJson, "", false);
+    }
+
+    public String callGeminiStandalone(String prompt, String historyJson, String customSystemPrompt, boolean searchGrounding) {
         try {
             String apiKey = getSecret("gemini_api_key");
             if (apiKey.isEmpty()) {
@@ -236,16 +240,19 @@ public final class SecureVault {
             cur.put("parts", new JSONArray().put(new JSONObject().put("text", prompt == null ? "" : prompt)));
             contents.put(cur);
 
-            JSONObject sysPart = new JSONObject().put(
-                    "text",
-                    "Sen V.O.R.I.O.N'sun — Vorion Robotics kişisel yapay zeka asistanı. "
-                            + "Kullanıcının bilgisayarı şu an kapalı olduğu için telefonda Bağımsız Mod'da çalışıyorsun. "
-                            + "Samimi, zeki, kısa ve net Türkçe yanıtlar ver."
-            );
+            String sysText = (customSystemPrompt != null && !customSystemPrompt.trim().isEmpty())
+                    ? customSystemPrompt.trim()
+                    : "Sen V.O.R.I.O.N'sun — Vorion Robotics kişisel yapay zeka asistanı. "
+                      + "Kullanıcının bilgisayarı şu an kapalı olduğu için telefonda Bağımsız Mod'da çalışıyorsun. "
+                      + "Samimi, zeki, kısa ve net Türkçe yanıtlar ver.";
+            JSONObject sysPart = new JSONObject().put("text", sysText);
             JSONObject sysInstr = new JSONObject().put("parts", new JSONArray().put(sysPart));
             JSONObject body = new JSONObject();
             body.put("system_instruction", sysInstr);
             body.put("contents", contents);
+            if (searchGrounding) {
+                body.put("tools", new JSONArray().put(new JSONObject().put("google_search", new JSONObject())));
+            }
 
             String[] models = new String[]{"gemini-2.5-flash", "gemini-2.0-flash"};
             String lastErr = "Bilinmeyen hata";

@@ -1,5 +1,21 @@
 # Değişiklik Günlüğü (Changelog)
 
+## [v2.4.0] — 2026-11-30 (Büyük Güncelleme)
+### 5 Yeni Çekirdek Modül (Altyapı & API)
+- **Gemini API Genişletmeleri & Modüler Üretim Servisleri (`services/gemini_extended.py`, `services/media_generation.py`, `services/drive_service.py`):** Açılıp kapatılabilir **Google'da Ara (Search Grounding)** desteği, `Görüntü oluştur`, `Video oluştur`, `Müzik oluştur` ve `Drive'dan ekle` servisleri ile eksik anahtarda hata fırlatmayan temiz uyarı altyapısı.
+- **YouTube Video & Web/Makale URL Analiz Motoru (`services/url_analyzer.py`):** `youtube.com` / `youtu.be` ve haber/makale linklerini otomatik algılama, bağımsız mobil/PC analiz desteği ve 5 hazır aksiyon (`Özetle`, `Ders Notu Çıkar`, `Zaman Damgalı Bölümler`, `Bilgi Kartı / Test`, `Sesli Dinle`).
+- **"Her Dalda Uzman" Sistemi, Dil Koçu & Anlatım Yeniden Yazıcı (`services/expert_modes.py`):** 6 dinamik uzmanlık modu, sesli konuşma pratiği + gramer/telaffuz düzeltmeli **Dil Koçu** ve her AI yanıtında tek tıkla `Basitleştir`, `Detaylı`, `Yönetici Özeti` yeniden yazıcı.
+- **Sesli Özet, Markdown/Kod/LaTeX, Pomodoro & 3D Bilgi Kartları (`services/study_briefing.py`, `mobile_ui/vorion_modules.js`):** 1x–1.5x–2x hız kontrollü kompakt Sesli Özet oynatıcı, syntax highlighting + matematik formül desteği, ders bazlı `localStorage` Pomodoro ve **3D çevirme (flip)** animasyonlu Bilgi Kartları.
+- **Kişisel Hafıza, Geçici (Gizli) Sohbet & 4 Haneli PIN Kilidi:** Her sohbete otomatik enjekte edilen kişisel kurallar, kayıt tutmayan Geçici Sohbet anahtarı ve modern 4 haneli PIN tuş takımı.
+
+### Arayüz (UI/UX), Temalar & Mobil İyileştirmeler
+- **Sade Giriş & Tekil "PC Uyandır":** Giriş ekranı sadeleştirilip `PC'yi Uyandır` butonu kaldırıldı; uzaktan komutlardaki tekrar eden kart silinerek `⚡ PC Uyandır` yalnızca PC kapalıyken üst durum çubuğunda (ve `⚙ Gelişmiş Ayarlar`'da) tekilleştirildi.
+- **Modern `+` Açılır Menüsü & URL Önizleme Kartları:** İki bölümlü animasyonlu `+` popover menüsü (`Yükle & Ekle` + `Araçlar & Üretim`) ve sohbet içinde kapak görselli YouTube/Web önizleme kartları eklendi.
+- **Sade (Zen) ↔ Komuta Merkezi & Sürükle-Bırak Widget'lar:** Tek tık görünüm geçişi, `localStorage` kalıcılıklı sürükle-bırak widget sıralama + `↺ Düzeni Sıfırla`.
+- **4 Seçilebilir Tema & Mobil Alt Bar Düzeltmesi:** `V.O.R.I.O.N Koyu Altın`, `AMOLED Saf Siyah`, `Açık / Light`, `Sıcak Sepya / Okuma Modu`; mobilde taşan `Gönder` butonu flexbox düzeltmesiyle tüm ekranlarda tam hizalandı.
+
+---
+
 ## [v2.3.1] — 2026-11-29
 ### Android İmzalama & Paket Geçerliliği Düzeltmesi
 - Her derlemede rastgele değişen `Android Debug` anahtarı nedeniyle oluşan *"Paket geçersiz göründüğünden yüklenemedi"* hatası giderildi.

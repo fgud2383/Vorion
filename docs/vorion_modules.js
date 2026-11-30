@@ -1,0 +1,842 @@
+/**
+ * V.O.R.I.O.N — 5 Modüllü Çekirdek İş Mantığı, API & Veri Depolama Altyapısı
+ * WebView (Android), iOS PWA ve Masaüstü Sunucu ile %100 uyumludur.
+ *
+ * Modül 1: Search Grounding Toggle + Görüntü/Video/Müzik/Drive Servisleri
+ * Modül 2: YouTube & Web/Makale URL Analiz Motoru (5 Hazır Aksiyon)
+ * Modül 3: "Her Dalda Uzman" Sistemi, Dil Koçu & Anlatım Seviyesi Yeniden Yazıcı
+ * Modül 4: Sesli Özet (Audio Briefing), Markdown/Kod/LaTeX, Pomodoro & Flashcards
+ * Modül 5: V.O.R.I.O.N'un Kişisel Hafızası, Geçici Sohbet & 4 Haneli PIN Kilidi
+ */
+(function (global) {
+  'use strict';
+
+  const LS_KEYS = {
+    SEARCH: 'vorion_search_grounding_v1',
+    ADV: 'vorion_advanced_settings_v1',
+    EXPERT: 'vorion_expert_mode_v1',
+    POMODORO: 'vorion_pomodoro_v1',
+    FLASHCARDS: 'vorion_flashcards_v1',
+    MEMORY: 'vorion_personal_memory_v1',
+    PIN: 'vorion_pin_lock_v1',
+  };
+
+  function safeJsonParse(raw, fallback) {
+    try { return raw ? JSON.parse(raw) : fallback; } catch (e) { return fallback; }
+  }
+
+  function escapeHtml(s) {
+    return String(s || '')
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function isOnlineWithPc() {
+    return !!(typeof global.pcIsOnline !== 'undefined' && global.pcIsOnline && typeof global.token === 'string' && global.token);
+  }
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // MODÜL 1: Google Search Grounding + Medya Üretim & Drive Servisleri
+  // ══════════════════════════════════════════════════════════════════════════
+  const searchGrounding = {
+    isEnabled() {
+      return localStorage.getItem(LS_KEYS.SEARCH) === '1';
+    },
+    setEnabled(val) {
+      const on = !!val;
+      localStorage.setItem(LS_KEYS.SEARCH, on ? '1' : '0');
+      if (isOnlineWithPc() && typeof global.apiFetch === 'function') {
+        global.apiFetch('/api/advanced_settings', {
+          method: 'POST',
+          body: JSON.stringify({ google_search_grounding: on }),
+        }).catch(() => {});
+      }
+      return on;
+    },
+    toggle() {
+      return this.setEnabled(!this.isEnabled());
+    },
+  };
+
+  const advancedConfig = {
+    get() {
+      return Object.assign({
+        image_api_provider: 'gemini',
+        video_api_provider: 'veo',
+        music_api_provider: 'suno',
+        has_image_key: false,
+        has_video_key: false,
+        has_music_key: false,
+        has_drive_token: false,
+      }, safeJsonParse(localStorage.getItem(LS_KEYS.ADV), {}));
+    },
+    async save(partial) {
+      const cur = this.get();
+      const safeLocal = Object.assign({}, cur);
+      if (partial.image_api_provider) safeLocal.image_api_provider = partial.image_api_provider;
+      if (partial.video_api_provider) safeLocal.video_api_provider = partial.video_api_provider;
+      if (partial.music_api_provider) safeLocal.music_api_provider = partial.music_api_provider;
+      if (partial.image_api_key) safeLocal.has_image_key = true;
+      if (partial.video_api_key) safeLocal.has_video_key = true;
+      if (partial.music_api_key) safeLocal.has_music_key = true;
+      if (partial.google_drive_access_token) safeLocal.has_drive_token = true;
+      localStorage.setItem(LS_KEYS.ADV, JSON.stringify(safeLocal));
+
+      // Android kasasına şifreli saklama
+      if (global.VorionAndroid && typeof global.VorionAndroid.saveVaultSecret === 'function') {
+        for (const k of ['image_api_key', 'video_api_key', 'music_api_key', 'google_drive_access_token']) {
+          if (partial[k]) global.VorionAndroid.saveVaultSecret(k, String(partial[k]).trim());
+        }
+      }
+      if (isOnlineWithPc() && typeof global.apiFetch === 'function') {
+        try {
+          const res = await global.apiFetch('/api/advanced_settings', {
+            method: 'POST',
+            body: JSON.stringify(partial),
+          });
+          return await res.json();
+        } catch (e) {
+          return { ok: true, local_only: true };
+        }
+      }
+      return { ok: true, local_only: true };
+    },
+  };
+
+  const media = {
+    async generateImage(prompt, opts = {}) {
+      const clean = (prompt || '').trim();
+      if (!clean) return { ok: false, status: 'invalid_input', message: 'Görsel açıklaması girin.' };
+      if (isOnlineWithPc() && typeof global.apiFetch === 'function') {
+        try {
+          const res = await global.apiFetch('/api/generate_image', {
+            method: 'POST',
+            body: JSON.stringify(Object.assign({ prompt: clean }, opts)),
+          });
+          return await res.json();
+        } catch (e) {}
+      }
+      return {
+        ok: false,
+        status: 'missing_key',
+        required_key: 'image_api_key',
+        message: 'Görsel oluşturma için PC bağlantısı veya Gelişmiş Ayarlar > Görüntü API Anahtarı gerekir.',
+      };
+    },
+    async generateVideo(prompt, opts = {}) {
+      const clean = (prompt || '').trim();
+      if (!clean) return { ok: false, status: 'invalid_input', message: 'Video sahne açıklaması girin.' };
+      if (isOnlineWithPc() && typeof global.apiFetch === 'function') {
+        try {
+          const res = await global.apiFetch('/api/generate_video', {
+            method: 'POST',
+            body: JSON.stringify(Object.assign({ prompt: clean }, opts)),
+          });
+          return await res.json();
+        } catch (e) {}
+      }
+      return {
+        ok: false,
+        status: 'missing_key',
+        required_key: 'video_api_key',
+        message: 'Video oluşturma için Gelişmiş Ayarlar > Video API Anahtarı (Veo / Runway / Luma) girin.',
+      };
+    },
+    async generateMusic(prompt, opts = {}) {
+      const clean = (prompt || '').trim();
+      if (!clean) return { ok: false, status: 'invalid_input', message: 'Müzik tarz/tema açıklaması girin.' };
+      if (isOnlineWithPc() && typeof global.apiFetch === 'function') {
+        try {
+          const res = await global.apiFetch('/api/generate_music', {
+            method: 'POST',
+            body: JSON.stringify(Object.assign({ prompt: clean }, opts)),
+          });
+          return await res.json();
+        } catch (e) {}
+      }
+      return {
+        ok: false,
+        status: 'missing_key',
+        required_key: 'music_api_key',
+        message: 'Müzik oluşturma için Gelişmiş Ayarlar > Müzik API Anahtarı (Suno / Udio / Lyria) girin.',
+      };
+    },
+    async listDriveFiles(query = '') {
+      if (isOnlineWithPc() && typeof global.apiFetch === 'function') {
+        try {
+          const res = await global.apiFetch('/api/drive/files?q=' + encodeURIComponent(query || ''));
+          return await res.json();
+        } catch (e) {}
+      }
+      return {
+        ok: false,
+        status: 'missing_config',
+        required_key: 'google_drive_access_token',
+        files: [],
+        message: 'Google Drive erişimi için Gelişmiş Ayarlar > Google Drive OAuth Token alanını doldurun.',
+      };
+    },
+    async importDriveFile(fileId, filename = '', mimeType = '', notebookId = 'default') {
+      if (!isOnlineWithPc() || typeof global.apiFetch !== 'function') {
+        return { ok: false, status: 'offline', message: 'Drive dosyası içe aktarmak için PC bağlantısı gerekir.' };
+      }
+      const res = await global.apiFetch('/api/drive/import', {
+        method: 'POST',
+        body: JSON.stringify({ file_id: fileId, filename, mime_type: mimeType, notebook_id: notebookId }),
+      });
+      return await res.json();
+    },
+  };
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // MODÜL 3: "Her Dalda Uzman" Sistemi, Dil Koçu & Anlatım Seviyesi Yeniden Yazıcı
+  // ══════════════════════════════════════════════════════════════════════════
+  const EXPERT_MODES = {
+    auto: {
+      id: 'auto', name: 'Otomatik',
+      prompt: 'Sorunun bağlamına göre tonunu ve teknik derinliğini otomatik ayarla; net ve Türkçe yanıt ver.',
+    },
+    engineering: {
+      id: 'engineering', name: 'Mühendislik & Teknoloji',
+      prompt: 'Kıdemli Sistem Mimarı ve Yazılım/Mekatronik Mühendisi gibi yanıt ver; temiz kod, güvenlik ve performans odaklı ol.',
+    },
+    business: {
+      id: 'business', name: 'İş Dünyası & Strateji',
+      prompt: 'Strateji ve Ürün Danışmanı gibi yanıt ver; artı/eksi, riskler, KPI ve uygulanabilir aksiyon adımları sun.',
+    },
+    education: {
+      id: 'education', name: 'Eğitim & Ders Koçu',
+      prompt: 'Astra AI / Feynman yöntemini kullanan sabırlı bir Ders Koçu ol; basit analoji, adım adım anlatım, çözümlü örnek ve mini kontrol sorusu ver.',
+    },
+    lifestyle: {
+      id: 'lifestyle', name: 'Günlük Yaşam & Yaratıcılık',
+      prompt: 'Yaratıcı, samimi ve pratik bir günlük yaşam/içerik rehberi gibi öneriler sun.',
+    },
+    language_coach: {
+      id: 'language_coach', name: 'Dil Koçu (Pratik & Çeviri)',
+      prompt: 'Sabırlı bir Dil Koçusun. Seçilen hedef dilde doğal sohbet et ve her yanıtının en sonunda mutlaka "📝 Düzeltme & Telaffuz İpucu:" başlığı altında kısa Türkçe düzeltme ver.',
+    },
+  };
+
+  const REWRITE_LEVELS = [
+    { id: 'simplify_10', name: 'Basitleştir (10 yaş)', instr: 'Bu metni 10 yaşındaki bir çocuğun kolayca anlayacağı sade, jargonsuz ve benzetmeli Türkçe ile yeniden yaz.' },
+    { id: 'technical', name: 'Detaylı / Teknik', instr: 'Bu metni mühendislik/akademik derinlikte, teknik kavramlar ve alt başlıklarla genişleterek yeniden yaz.' },
+    { id: 'executive', name: 'Yönetici Özeti (3-4 madde)', instr: 'Bu metni yalnızca 3-4 net, aksiyon odaklı yönetici özeti maddesi halinde yeniden yaz.' },
+  ];
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // MODÜL 5 (Erken Tanım): Kişisel Hafıza & Geçici (Gizli) Sohbet
+  // ══════════════════════════════════════════════════════════════════════════
+  const personalMemory = {
+    list() {
+      const arr = safeJsonParse(localStorage.getItem(LS_KEYS.MEMORY), []);
+      return Array.isArray(arr) ? arr : [];
+    },
+    saveAll(arr) {
+      localStorage.setItem(LS_KEYS.MEMORY, JSON.stringify(arr));
+    },
+    add(text) {
+      if (ephemeral.isActive()) {
+        return { ok: false, error: 'Geçici (Gizli) Sohbet açıkken kişisel hafızaya kayıt yapılmaz.' };
+      }
+      const clean = String(text || '').trim();
+      if (!clean) return { ok: false, error: 'Kural metni boş olamaz.' };
+      const items = this.list();
+      const item = { id: 'pm-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6), text: clean, active: true };
+      items.push(item);
+      this.saveAll(items);
+      return { ok: true, item };
+    },
+    remove(id) {
+      const items = this.list().filter(x => x.id !== id);
+      this.saveAll(items);
+      return items;
+    },
+    toggle(id) {
+      const items = this.list().map(x => x.id === id ? Object.assign({}, x, { active: !x.active }) : x);
+      this.saveAll(items);
+      return items;
+    },
+    getActiveRules() {
+      return this.list().filter(x => x.active !== false).map(x => x.text);
+    },
+  };
+
+  let _ephemeralActive = false;
+  const ephemeral = {
+    isActive() { return _ephemeralActive; },
+    setActive(val) { _ephemeralActive = !!val; return _ephemeralActive; },
+    toggle() { return this.setActive(!_ephemeralActive); },
+  };
+
+  const expert = {
+    MODES: EXPERT_MODES,
+    REWRITE_LEVELS,
+    getState() {
+      return Object.assign(
+        { mode: 'auto', language_target: 'İngilizce', language_level: 'B1' },
+        safeJsonParse(localStorage.getItem(LS_KEYS.EXPERT), {})
+      );
+    },
+    setState(mode, language_target, language_level) {
+      const cur = this.getState();
+      const next = {
+        mode: EXPERT_MODES[mode] ? mode : cur.mode,
+        language_target: language_target ? String(language_target).trim() : cur.language_target,
+        language_level: language_level ? String(language_level).trim().toUpperCase() : cur.language_level,
+      };
+      localStorage.setItem(LS_KEYS.EXPERT, JSON.stringify(next));
+      if (isOnlineWithPc() && typeof global.apiFetch === 'function') {
+        global.apiFetch('/api/expert_mode', { method: 'POST', body: JSON.stringify(next) }).catch(() => {});
+      }
+      return next;
+    },
+    buildSystemPrompt() {
+      const st = this.getState();
+      const m = EXPERT_MODES[st.mode] || EXPERT_MODES.auto;
+      const parts = [
+        "Sen V.O.R.I.O.N'sun — Vorion Robotics kişisel yapay zeka asistanı.",
+        `[AKTİF UZMAN MODU: ${m.name}]\n${m.prompt}`,
+      ];
+      if (st.mode === 'language_coach') {
+        parts.push(`[DİL KOÇU]\nHedef Dil: ${st.language_target} | Seviye: ${st.language_level}. Ana yanıtı ${st.language_target} ver, sonuna kısa Türkçe '📝 Düzeltme & Telaffuz İpucu:' ekle.`);
+      }
+      const rules = personalMemory.getActiveRules();
+      if (rules.length) {
+        parts.push('[KULLANICININ KİŞİSEL KURALLARI]\n' + rules.map(r => '- ' + r).join('\n'));
+      }
+      if (ephemeral.isActive()) {
+        parts.push('[GEÇİCİ GİZLİ SOHBET]\nBu sohbet geçicidir; geçmişe veya hafızaya kaydedilmez.');
+      }
+      return parts.join('\n\n');
+    },
+    async rewrite(text, levelId) {
+      const clean = String(text || '').trim();
+      if (!clean) return { ok: false, error: 'Yeniden yazılacak metin boş.' };
+      if (isOnlineWithPc() && typeof global.apiFetch === 'function') {
+        try {
+          const res = await global.apiFetch('/api/rewrite', {
+            method: 'POST',
+            body: JSON.stringify({ text: clean, level: levelId }),
+          });
+          return await res.json();
+        } catch (e) {}
+      }
+      const cfg = REWRITE_LEVELS.find(r => r.id === levelId) || REWRITE_LEVELS[0];
+      return await callDirectGemini(cfg.instr + '\n\n--- METİN ---\n' + clean.slice(0, 12000), false);
+    },
+  };
+
+  // Ortak Bağımsız/Doğrudan Gemini çağrısı (Android SecureVault veya iOS HTTPS)
+  async function callDirectGemini(prompt, useSearch = null, history = []) {
+    const sysPrompt = expert.buildSystemPrompt();
+    const grounding = useSearch === null ? searchGrounding.isEnabled() : !!useSearch;
+
+    if (global.VorionAndroid && typeof global.VorionAndroid.callStandaloneAIExtended === 'function') {
+      try {
+        const raw = global.VorionAndroid.callStandaloneAIExtended(prompt, JSON.stringify(history || []), sysPrompt, grounding);
+        const parsed = safeJsonParse(raw, {});
+        return { ok: !!parsed.ok, reply: parsed.reply || '', result: parsed.reply || '', error: parsed.error || '', need_key: !!parsed.need_key };
+      } catch (e) {
+        return { ok: false, error: 'Android bağımsız AI hatası.' };
+      }
+    }
+
+    const apiKey = (localStorage.getItem('vorion_ios_gemini_key') || '').trim();
+    if (!apiKey) return { ok: false, need_key: true, error: 'Gemini API anahtarı kayıtlı değil.' };
+    try {
+      const contents = (history || []).slice(-10).map(h => ({ role: h.role === 'model' ? 'model' : 'user', parts: [{ text: h.text }] }));
+      contents.push({ role: 'user', parts: [{ text: prompt }] });
+      const body = {
+        system_instruction: { parts: [{ text: sysPrompt }] },
+        contents,
+      };
+      if (grounding) body.tools = [{ google_search: {} }];
+      const resp = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent(apiKey), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const data = await resp.json();
+      const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+      if (resp.ok && reply) return { ok: true, reply: reply.trim(), result: reply.trim() };
+      return { ok: false, error: data?.error?.message || ('Gemini HTTP ' + resp.status) };
+    } catch (e) {
+      return { ok: false, error: 'Ağ veya Gemini API hatası.' };
+    }
+  }
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // MODÜL 2: YouTube Video & Web/Makale URL Analiz Motoru
+  // ══════════════════════════════════════════════════════════════════════════
+  const URL_RE = /https?:\/\/[^\s<>'"()]+/gi;
+  const urlAnalyzer = {
+    ACTIONS: [
+      { id: 'summarize', label: 'Özetle' },
+      { id: 'study_notes', label: 'Ders Notu Çıkar' },
+      { id: 'timestamps', label: 'Zaman Damgalı Bölümler', youtubeOnly: true },
+      { id: 'flashcards_quiz', label: 'Bilgi Kartı / Test Oluştur' },
+      { id: 'audio_briefing', label: 'Sesli Dinle' },
+    ],
+    extractYouTubeId(url) {
+      const s = String(url || '').trim();
+      const pats = [
+        /youtube\.com\/watch\?.*?v=([A-Za-z0-9_-]{11})/i,
+        /youtu\.be\/([A-Za-z0-9_-]{11})/i,
+        /youtube\.com\/(?:shorts|live|embed)\/([A-Za-z0-9_-]{11})/i,
+      ];
+      for (const p of pats) {
+        const m = s.match(p);
+        if (m) return m[1];
+      }
+      return '';
+    },
+    detectUrls(text) {
+      const seen = new Set();
+      const out = [];
+      const matches = String(text || '').match(URL_RE) || [];
+      for (const raw of matches) {
+        const clean = raw.replace(/[.,;:!?]+$/, '');
+        if (!seen.has(clean)) {
+          seen.add(clean);
+          const vid = this.extractYouTubeId(clean);
+          out.push({ url: clean, kind: vid ? 'youtube' : 'web', video_id: vid });
+        }
+      }
+      return out;
+    },
+    async analyze(url, action = 'summarize', question = '') {
+      const clean = String(url || '').trim();
+      if (!clean) return { ok: false, error: 'Geçerli bir URL girin.' };
+      if (isOnlineWithPc() && typeof global.apiFetch === 'function') {
+        try {
+          const res = await global.apiFetch('/api/analyze_url', {
+            method: 'POST',
+            body: JSON.stringify({
+              url: clean,
+              action,
+              question,
+              search_grounding: true,
+              expert_mode: expert.getState().mode,
+              personal_rules: personalMemory.getActiveRules(),
+              ephemeral: ephemeral.isActive(),
+            }),
+          });
+          return await res.json();
+        } catch (e) {}
+      }
+      // Bağımsız/Mobil Mod: URL'yi doğrudan Gemini API + Search Grounding'e gönder
+      const vid = this.extractYouTubeId(clean);
+      const actionMap = {
+        summarize: 'Bu içeriği Türkçe olarak ana fikir ve kilit maddelerle özetle.',
+        study_notes: 'Bu içerikten düzenli Türkçe ders notları, temel kavramlar ve kritik noktalar çıkar.',
+        timestamps: 'Bu YouTube videosunun zaman damgalı (MM:SS) bölüm haritasını ve her bölümün kısa özetini çıkar.',
+        flashcards_quiz: 'Bu içerikten 5 adet Soru-Cevap Bilgi Kartı ve 3 adet 4 şıklı test sorusu üret.',
+        audio_briefing: 'Bu içeriği sesli okunmaya uygun, Markdown işaretsiz, akıcı bir Türkçe sesli özet (Audio Briefing) metnine çevir.',
+        ask: 'Bu içerik hakkında şu soruyu yanıtla: ' + (question || 'Ana fikir nedir?'),
+      };
+      const prompt = `${vid ? 'YouTube Video URL' : 'Web / Makale URL'}: ${clean}\n${actionMap[action] || actionMap.summarize}`;
+      const res = await callDirectGemini(prompt, true);
+      return { ok: res.ok, url: clean, kind: vid ? 'youtube' : 'web', action, result: res.reply || '', error: res.error || '' };
+    },
+  };
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // MODÜL 4: Sesli Özet (Audio Briefing), Markdown/Kod/LaTeX, Pomodoro & Flashcards
+  // ══════════════════════════════════════════════════════════════════════════
+  const audioBriefing = {
+    _chunks: [],
+    _idx: 0,
+    _rate: 1.0,
+    _playing: false,
+    _paused: false,
+    _title: '',
+    _onUpdate: null,
+    onUpdate(fn) { this._onUpdate = fn; },
+    _emit() {
+      if (typeof this._onUpdate === 'function') {
+        this._onUpdate(this.getState());
+      }
+    },
+    getState() {
+      return {
+        playing: this._playing,
+        paused: this._paused,
+        rate: this._rate,
+        index: this._idx,
+        total: this._chunks.length,
+        title: this._title,
+      };
+    },
+    _cleanAndSplit(text) {
+      const clean = String(text || '')
+        .replace(/```[\s\S]*?```/g, ' kod örneği ekranda. ')
+        .replace(/https?:\/\/\S+/g, '')
+        .replace(/[#*_`~>|]/g, ' ')
+        .replace(/\s+/g, ' ').trim();
+      if (!clean) return [];
+      const sents = clean.split(/(?<=[.!?])\s+/);
+      const chunks = [];
+      let buf = '';
+      for (const s of sents) {
+        if ((buf + ' ' + s).trim().length <= 220) buf = (buf + ' ' + s).trim();
+        else { if (buf) chunks.push(buf); buf = s; }
+      }
+      if (buf) chunks.push(buf);
+      return chunks;
+    },
+    play(text, title = 'Sesli Özet') {
+      this.stop();
+      this._chunks = this._cleanAndSplit(text);
+      this._idx = 0;
+      this._title = title;
+      if (!this._chunks.length) return false;
+      this._playing = true;
+      this._paused = false;
+      this._emit();
+      this._speakCurrent();
+      return true;
+    },
+    _speakCurrent() {
+      if (!this._playing || this._paused) return;
+      if (this._idx >= this._chunks.length) {
+        this._playing = false;
+        this._paused = false;
+        this._emit();
+        return;
+      }
+      const chunk = this._chunks[this._idx];
+      this._emit();
+      if (global.speechSynthesis) {
+        try {
+          global.speechSynthesis.cancel();
+          const u = new SpeechSynthesisUtterance(chunk);
+          u.lang = 'tr-TR';
+          u.rate = this._rate;
+          u.onend = () => {
+            if (this._playing && !this._paused) {
+              this._idx++;
+              this._speakCurrent();
+            }
+          };
+          u.onerror = () => {
+            if (this._playing && !this._paused) {
+              this._idx++;
+              this._speakCurrent();
+            }
+          };
+          global.speechSynthesis.speak(u);
+          return;
+        } catch (e) {}
+      }
+      if (global.VorionAndroid && typeof global.VorionAndroid.speakWithRate === 'function') {
+        global.VorionAndroid.speakWithRate(this._chunks.slice(this._idx).join(' ').slice(0, 480), this._rate);
+        this._idx = this._chunks.length;
+        this._emit();
+      }
+    },
+    pause() {
+      if (!this._playing) return;
+      this._paused = true;
+      if (global.speechSynthesis) try { global.speechSynthesis.cancel(); } catch (e) {}
+      if (global.VorionAndroid?.stopSpeaking) global.VorionAndroid.stopSpeaking();
+      this._emit();
+    },
+    resume() {
+      if (!this._playing || !this._paused) return;
+      this._paused = false;
+      this._speakCurrent();
+      this._emit();
+    },
+    stop() {
+      this._playing = false;
+      this._paused = false;
+      this._idx = 0;
+      if (global.speechSynthesis) try { global.speechSynthesis.cancel(); } catch (e) {}
+      if (global.VorionAndroid?.stopSpeaking) global.VorionAndroid.stopSpeaking();
+      this._emit();
+    },
+    setRate(rate) {
+      const r = Number(rate) || 1.0;
+      this._rate = [1, 1.5, 2].includes(r) ? r : 1.0;
+      if (this._playing && !this._paused) {
+        if (global.speechSynthesis) try { global.speechSynthesis.cancel(); } catch (e) {}
+        this._speakCurrent();
+      } else {
+        this._emit();
+      }
+      return this._rate;
+    },
+  };
+
+  // Markdown + Kod Renklendirme (Tokenizer) + LaTeX/KaTeX Render
+  const richRenderer = {
+    highlightCode(code, lang = '') {
+      let esc = escapeHtml(code);
+      const kw = /\b(def|class|return|import|from|if|elif|else|for|while|try|except|async|await|const|let|var|function|new|true|false|null|None|True|False|public|private|static|void|int|float|string|boolean)\b/g;
+      esc = esc
+        .replace(/(\/\/[^\n]*|#[^\n]*)/g, '<span style="color:#6B7280;">$1</span>')
+        .replace(/(&quot;[^&]*?&quot;|'[^']*?')/g, '<span style="color:#86EFAC;">$1</span>')
+        .replace(/\b(\d+(?:\.\d+)?)\b/g, '<span style="color:#FBBF24;">$1</span>')
+        .replace(kw, '<span style="color:#93C5FD;font-weight:600;">$1</span>');
+      const badge = lang ? `<div style="font-size:10px;color:#94A3B8;margin-bottom:4px;text-transform:uppercase;">${escapeHtml(lang)}</div>` : '';
+      return `<pre style="background:#0B101B;border:1px solid #1E293B;border-radius:8px;padding:8px 10px;overflow-x:auto;font-family:Consolas,monospace;font-size:12px;margin:6px 0;line-height:1.45;">${badge}<code>${esc}</code></pre>`;
+    },
+    renderMath(tex, displayMode = false) {
+      if (global.katex && typeof global.katex.renderToString === 'function') {
+        try {
+          return global.katex.renderToString(tex, { displayMode, throwOnError: false });
+        } catch (e) {}
+      }
+      // Çevrimdışı hafif Unicode LaTeX dönüştürücü fallback
+      const pretty = escapeHtml(tex)
+        .replace(/\\frac\{([^}]+)\}\{([^}]+)\}/g, '($1)/($2)')
+        .replace(/\\sqrt\{([^}]+)\}/g, '√($1)')
+        .replace(/\\pi/g, 'π').replace(/\\alpha/g, 'α').replace(/\\beta/g, 'β')
+        .replace(/\\theta/g, 'θ').replace(/\\Delta/g, 'Δ').replace(/\\sum/g, '∑')
+        .replace(/\\int/g, '∫').replace(/\\infty/g, '∞').replace(/\\times/g, '×')
+        .replace(/\\cdot/g, '·').replace(/\\pm/g, '±').replace(/\\le/g, '≤').replace(/\\ge/g, '≥').replace(/\\neq/g, '≠');
+      return displayMode
+        ? `<div style="text-align:center;font-family:Cambria,serif;font-size:14px;color:#FDE68A;background:#121722;padding:6px 10px;border-radius:6px;margin:6px 0;">${pretty}</div>`
+        : `<span style="font-family:Cambria,serif;color:#FDE68A;background:#151B28;padding:1px 4px;border-radius:4px;">${pretty}</span>`;
+    },
+    renderMarkdown(raw) {
+      const src = String(raw || '');
+      const blocks = [];
+      // 1) Fenced code blocks'u ayır
+      let temp = src.replace(/```([a-zA-Z0-9_+-]*)\n([\s\S]*?)```/g, (_, lang, code) => {
+        const idx = blocks.push(this.highlightCode(code.trimEnd(), lang)) - 1;
+        return `@@BLOCK_${idx}@@`;
+      });
+      // 2) Display math $$...$$
+      temp = temp.replace(/\$\$([\s\S]+?)\$\$/g, (_, tex) => {
+        const idx = blocks.push(this.renderMath(tex.trim(), true)) - 1;
+        return `@@BLOCK_${idx}@@`;
+      });
+
+      const lines = temp.split(/\r?\n/);
+      const out = [];
+      for (const ln of lines) {
+        const s = ln.trim();
+        if (!s) { out.push('<div style="height:5px;"></div>'); continue; }
+        const bm = s.match(/^@@BLOCK_(\d+)@@$/);
+        if (bm) { out.push(blocks[Number(bm[1])]); continue; }
+        if (s === '---' || s === '***') { out.push('<hr style="border:0;border-top:1px solid #242B3D;margin:8px 0;">'); continue; }
+
+        let body = escapeHtml(s)
+          .replace(/\$([^$\n]+)\$/g, (_, tex) => this.renderMath(tex.trim(), false))
+          .replace(/\*\*([^*]+)\*\*/g, '<strong style="color:#FFFFFF;">$1</strong>')
+          .replace(/`([^`]+)`/g, '<code style="background:#151C2C;color:#67E8F9;padding:1px 5px;border-radius:4px;font-size:12px;">$1</code>');
+
+        if (s.startsWith('### ')) out.push('<div style="color:#7DD3FC;font-weight:700;font-size:13px;margin:8px 0 3px;">' + body.slice(4) + '</div>');
+        else if (s.startsWith('## ')) out.push('<div style="color:#FFC857;font-weight:800;font-size:14px;margin:10px 0 4px;">' + body.slice(3) + '</div>');
+        else if (s.startsWith('# ')) out.push('<div style="color:#F5A11C;font-weight:800;font-size:15px;margin:10px 0 5px;">' + body.slice(2) + '</div>');
+        else if (s.startsWith('&gt; ') || s.startsWith('> ')) out.push('<div style="border-left:3px solid var(--amber);padding:4px 8px;background:#121622;margin:4px 0;color:#E2E8F0;">' + body.replace(/^(&gt;|>)\s*/, '') + '</div>');
+        else if (s.startsWith('- ') || s.startsWith('* ')) out.push('<div style="padding-left:10px;margin:2px 0;"><span style="color:#F5A11C;">• </span>' + body.slice(2) + '</div>');
+        else out.push('<div style="margin:2px 0;line-height:1.5;">' + body + '</div>');
+      }
+      return out.join('');
+    },
+  };
+
+  // Ders Adına Bağlı Pomodoro Zamanlayıcı (localStorage kalıcı)
+  const pomodoro = {
+    _interval: null,
+    _remainingSec: 25 * 60,
+    _workMin: 25,
+    _breakMin: 5,
+    _phase: 'work',
+    _subject: 'Genel Ders',
+    _running: false,
+    _onTick: null,
+    onTick(fn) { this._onTick = fn; },
+    getStats() {
+      return safeJsonParse(localStorage.getItem(LS_KEYS.POMODORO), { subjects: {}, totalMinutes: 0, completedSessions: 0 });
+    },
+    _recordSession(subject, minutes) {
+      const st = this.getStats();
+      const key = (subject || 'Genel Ders').trim() || 'Genel Ders';
+      if (!st.subjects[key]) st.subjects[key] = { sessions: 0, minutes: 0 };
+      st.subjects[key].sessions += 1;
+      st.subjects[key].minutes += minutes;
+      st.totalMinutes = (st.totalMinutes || 0) + minutes;
+      st.completedSessions = (st.completedSessions || 0) + 1;
+      localStorage.setItem(LS_KEYS.POMODORO, JSON.stringify(st));
+    },
+    getState() {
+      return {
+        subject: this._subject,
+        phase: this._phase,
+        remainingSec: this._remainingSec,
+        running: this._running,
+        stats: this.getStats(),
+      };
+    },
+    start(subject = 'Genel Ders', workMin = 25, breakMin = 5) {
+      this._subject = (subject || 'Genel Ders').trim() || 'Genel Ders';
+      this._workMin = Math.max(1, Number(workMin) || 25);
+      this._breakMin = Math.max(1, Number(breakMin) || 5);
+      if (!this._running) {
+        if (this._remainingSec <= 0) this._remainingSec = this._workMin * 60;
+        this._running = true;
+        this._interval = setInterval(() => {
+          this._remainingSec--;
+          if (this._remainingSec <= 0) {
+            if (this._phase === 'work') {
+              this._recordSession(this._subject, this._workMin);
+              this._phase = 'break';
+              this._remainingSec = this._breakMin * 60;
+            } else {
+              this._phase = 'work';
+              this._remainingSec = this._workMin * 60;
+            }
+          }
+          if (this._onTick) this._onTick(this.getState());
+        }, 1000);
+      }
+      if (this._onTick) this._onTick(this.getState());
+      return this.getState();
+    },
+    pause() {
+      if (this._interval) { clearInterval(this._interval); this._interval = null; }
+      this._running = false;
+      if (this._onTick) this._onTick(this.getState());
+    },
+    reset(workMin = 25) {
+      this.pause();
+      this._phase = 'work';
+      this._workMin = Math.max(1, Number(workMin) || 25);
+      this._remainingSec = this._workMin * 60;
+      if (this._onTick) this._onTick(this.getState());
+    },
+  };
+
+  // Bilgi Kartları (Flashcards) — localStorage veri yapısı + üretim
+  const flashcards = {
+    listDecks() {
+      return safeJsonParse(localStorage.getItem(LS_KEYS.FLASHCARDS), {});
+    },
+    saveDeck(subject, cards) {
+      const decks = this.listDecks();
+      const key = (subject || 'Genel').trim() || 'Genel';
+      decks[key] = {
+        subject: key,
+        updatedAt: new Date().toISOString(),
+        cards: (cards || []).map((c, idx) => ({
+          id: c.id || ('fc-' + Date.now() + '-' + idx),
+          front: String(c.front || '').trim(),
+          back: String(c.back || '').trim(),
+          hint: String(c.hint || '').trim(),
+          mastered: !!c.mastered,
+        })).filter(c => c.front && c.back),
+      };
+      localStorage.setItem(LS_KEYS.FLASHCARDS, JSON.stringify(decks));
+      return decks[key];
+    },
+    markMastered(subject, cardId, mastered = true) {
+      const decks = this.listDecks();
+      if (!decks[subject]) return null;
+      decks[subject].cards = decks[subject].cards.map(c => c.id === cardId ? Object.assign({}, c, { mastered: !!mastered }) : c);
+      localStorage.setItem(LS_KEYS.FLASHCARDS, JSON.stringify(decks));
+      return decks[subject];
+    },
+    async generateFromText(text, subject = 'Genel', count = 6) {
+      if (isOnlineWithPc() && typeof global.apiFetch === 'function') {
+        try {
+          const res = await global.apiFetch('/api/study_flashcards', {
+            method: 'POST',
+            body: JSON.stringify({ text, count }),
+          });
+          const d = await res.json();
+          if (d.ok && Array.isArray(d.cards)) {
+            return { ok: true, deck: this.saveDeck(subject, d.cards) };
+          }
+        } catch (e) {}
+      }
+      const prompt = `Aşağıdaki notlardan ${count} adet Soru-Cevap bilgi kartı üret. Sadece JSON döndür: {"cards":[{"front":"Soru","back":"Cevap","hint":"İpucu"}]}\n\n${String(text || '').slice(0, 8000)}`;
+      const res = await callDirectGemini(prompt, false);
+      if (!res.ok) return { ok: false, error: res.error || 'Kart üretilemedi.' };
+      const m = res.reply.match(/\{[\s\S]*\}/);
+      const parsed = safeJsonParse(m ? m[0] : '', null);
+      if (parsed && Array.isArray(parsed.cards)) {
+        return { ok: true, deck: this.saveDeck(subject, parsed.cards) };
+      }
+      return { ok: false, error: 'Kart formatı ayrıştırılamadı.' };
+    },
+  };
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // MODÜL 5: Hızlı 4 Haneli PIN Kilidi (SHA-256 + Salt)
+  // ══════════════════════════════════════════════════════════════════════════
+  async function sha256Hex(str) {
+    const buf = new TextEncoder().encode(str);
+    const digest = await crypto.subtle.digest('SHA-256', buf);
+    return Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  let _pinUnlockedSession = false;
+  const pinLock = {
+    getConfig() {
+      return Object.assign(
+        { enabled: false, scope: 'startup', salt: '', hash: '' },
+        safeJsonParse(localStorage.getItem(LS_KEYS.PIN), {})
+      );
+    },
+    isEnabled() {
+      const c = this.getConfig();
+      return !!(c.enabled && c.hash && c.salt);
+    },
+    isUnlocked() {
+      return !this.isEnabled() || _pinUnlockedSession;
+    },
+    lockNow() {
+      _pinUnlockedSession = false;
+    },
+    async setPin(pin, scope = 'startup') {
+      const clean = String(pin || '').trim();
+      if (!/^\d{4}$/.test(clean)) {
+        return { ok: false, error: 'PIN tam olarak 4 rakamdan oluşmalıdır (ör. 1234).' };
+      }
+      const salt = Math.random().toString(36).slice(2) + Date.now().toString(36);
+      const hash = await sha256Hex('vorion_pin_v1:' + salt + ':' + clean);
+      localStorage.setItem(LS_KEYS.PIN, JSON.stringify({ enabled: true, scope, salt, hash }));
+      _pinUnlockedSession = true;
+      return { ok: true, scope };
+    },
+    async verifyPin(pin) {
+      const c = this.getConfig();
+      if (!c.enabled || !c.hash) return true;
+      const h = await sha256Hex('vorion_pin_v1:' + c.salt + ':' + String(pin || '').trim());
+      if (h === c.hash) {
+        _pinUnlockedSession = true;
+        return true;
+      }
+      return false;
+    },
+    async disable(currentPin) {
+      if (this.isEnabled()) {
+        const ok = await this.verifyPin(currentPin);
+        if (!ok) return { ok: false, error: 'Mevcut 4 haneli PIN hatalı.' };
+      }
+      localStorage.removeItem(LS_KEYS.PIN);
+      _pinUnlockedSession = true;
+      return { ok: true };
+    },
+  };
+
+  global.VorionModules = {
+    searchGrounding,
+    advancedConfig,
+    media,
+    urlAnalyzer,
+    expert,
+    audioBriefing,
+    richRenderer,
+    pomodoro,
+    flashcards,
+    personalMemory,
+    ephemeral,
+    pinLock,
+    callDirectGemini,
+  };
+})(window);

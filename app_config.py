@@ -24,6 +24,11 @@ _SENSITIVE_KEYS = frozenset({
     "firebase_api_key",
     "firebase_password",
     "firebase_refresh_token",
+    "image_api_key",
+    "video_api_key",
+    "music_api_key",
+    "google_drive_access_token",
+    "google_drive_client_secret",
 })
 _DPAPI_PREFIX = "dpapi:v1:"
 _KEYCHAIN_PREFIX = "keychain:v1:"
@@ -146,6 +151,20 @@ DEFAULT_CONFIG = {
     "youtube_api_key": "",
     "youtube_channel_handle": "",
     "weather_location": "Izmir",
+    # Gelişmiş Ayarlar (Search Grounding, Medya Üretimi, Google Drive, Uzman Modu)
+    "google_search_grounding": False,
+    "image_api_provider": "gemini",
+    "image_api_key": "",
+    "video_api_provider": "veo",
+    "video_api_key": "",
+    "music_api_provider": "suno",
+    "music_api_key": "",
+    "google_drive_client_id": "",
+    "google_drive_client_secret": "",
+    "google_drive_access_token": "",
+    "active_expert_mode": "auto",
+    "language_coach_target": "İngilizce",
+    "language_coach_level": "B1",
 }
 
 

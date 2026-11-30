@@ -145,7 +145,27 @@ class TestMobileOfflineAndFileTransfer(unittest.TestCase):
     def test_mobile_ui_and_android_bridges_present(self):
         html = Path("mobile_ui/index.html").read_text(encoding="utf-8")
         self.assertIn("enterStandaloneMode()", html)
-        self.assertIn("triggerWakeOnLan(true)", html)
+        self.assertIn("triggerWakeOnLan()", html)
+        # v2.4.0: Login ekranında PC Uyandır butonu kaldırıldı (sadece offlineBanner ve Gelişmiş Ayarlar'da)
+        login_seg = html.split('id="loginOverlay"')[1].split('id="offlineModal"')[0]
+        self.assertNotIn("triggerWakeOnLan", login_seg)
+        # v2.4.0: 4 tema, + popover, Sade/Komuta, DnD widget, URL kartı, 3D flip kart ve PIN pad
+        for token in (
+            'data-theme="amoled"',
+            'data-theme="light"',
+            'data-theme="sepia"',
+            'id="plusPopover"',
+            'toggleViewMode()',
+            'id="cmdWidgets"',
+            'resetDashboardLayout()',
+            'renderUrlPreviewCard(',
+            'fc-card-3d',
+            'pinPadPress(',
+        ):
+            self.assertIn(token, html)
+        # Android ve Docs senkronizasyon doğrulaması
+        self.assertEqual(html, Path("android_app/app/src/main/assets/index.html").read_text(encoding="utf-8"))
+        self.assertEqual(html, Path("docs/index.html").read_text(encoding="utf-8"))
         self.assertIn("callStandaloneAi(", html)
         self.assertIn("/api/transfer_file", html)
         self.assertIn("pcTransferInput", html)
