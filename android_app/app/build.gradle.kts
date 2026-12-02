@@ -12,8 +12,8 @@ android {
         applicationId = "com.vorionrobotics.vorion"
         minSdk = 24
         targetSdk = 35
-        versionCode = 13
-        versionName = "3.3"
+        versionCode = 14
+        versionName = "3.4"
     }
 
     val ksPath = System.getenv("VORION_KEYSTORE_PATH") ?: ""

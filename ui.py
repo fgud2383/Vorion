@@ -39,45 +39,45 @@ REMINDERS_PATH = data_path("memory", "ui_reminders.json")
 SYSTEM_NAME = "V.O.R.I.O.N"
 MODEL_BADGE = "VORION NEURAL CORE"
 
-# ── Vorion Obsidian & Amber Paleti + 4 Seçilebilir Masaüstü Teması (v2.5.0) ──
+# ── Gemini & Antigravity İlhamlı Yumuşak Modern Palet + 4 Masaüstü Teması ───
 DESKTOP_THEMES = {
     "dark-gold": {
         "name": "V.O.R.I.O.N Koyu Altın",
-        "bg": "#050608", "panel": "#0A0C10", "card": "#0D1016",
-        "border": "#1D212B", "divider": "#141821", "hover": "#171B24",
-        "pri": "#F5A11C", "gold": "#FFC857", "text": "#F3F4F6",
-        "subtext": "#8B93A5", "mid": "#525866", "bar": "#07090D",
+        "bg": "#0D1117", "panel": "#151B23", "card": "#1B2230",
+        "border": "#263042", "divider": "#1F2937", "hover": "#232C3D",
+        "pri": "#F5A623", "gold": "#FFD166", "text": "#E6EDF3",
+        "subtext": "#9BA7B8", "mid": "#6E7B8F", "bar": "#11161F",
     },
     "amoled": {
         "name": "AMOLED Saf Siyah",
-        "bg": "#000000", "panel": "#050507", "card": "#0A0A0E",
-        "border": "#1C1C24", "divider": "#121218", "hover": "#14141C",
+        "bg": "#000000", "panel": "#0B0D12", "card": "#12151E",
+        "border": "#202532", "divider": "#161A24", "hover": "#1A1F2B",
         "pri": "#FFB703", "gold": "#FFD166", "text": "#FFFFFF",
-        "subtext": "#9CA3AF", "mid": "#6B7280", "bar": "#000000",
+        "subtext": "#9CA3AF", "mid": "#6B7280", "bar": "#05070B",
     },
     "light": {
         "name": "Açık / Light",
-        "bg": "#F3F4F6", "panel": "#FFFFFF", "card": "#FFFFFF",
-        "border": "#D1D5DB", "divider": "#E5E7EB", "hover": "#F3F4F6",
-        "pri": "#D97706", "gold": "#B45309", "text": "#111827",
-        "subtext": "#4B5563", "mid": "#6B7280", "bar": "#E5E7EB",
+        "bg": "#F6F8FA", "panel": "#FFFFFF", "card": "#FFFFFF",
+        "border": "#D8DEE4", "divider": "#E8EDF2", "hover": "#EEF2F6",
+        "pri": "#D97706", "gold": "#B45309", "text": "#1F2328",
+        "subtext": "#59636E", "mid": "#6E7781", "bar": "#FFFFFF",
     },
     "sepia": {
         "name": "Sıcak Sepya / Okuma Modu",
-        "bg": "#F4EDE2", "panel": "#EFE5D5", "card": "#FAF5EC",
-        "border": "#D8C8B0", "divider": "#E5D8C3", "hover": "#E9DEC9",
+        "bg": "#F5EFE6", "panel": "#EFE6D8", "card": "#FAF6EE",
+        "border": "#DFD1BC", "divider": "#E8DCC8", "hover": "#EAE0CE",
         "pri": "#B45309", "gold": "#92400E", "text": "#2D2218",
-        "subtext": "#6B5744", "mid": "#856E57", "bar": "#E9DEC9",
+        "subtext": "#6B5744", "mid": "#856E57", "bar": "#EFE6D8",
     },
 }
 
-C_BG      = "#050608"
-C_PANEL   = "#0A0C10"
-C_CARD    = "#0D1016"
-C_BORDER  = "#1D212B"
-C_DIVIDER = "#141821"
-C_HOVER   = "#171B24"
-C_PRI     = "#F5A11C"   # Vorion Amber
+C_BG      = "#0D1117"
+C_PANEL   = "#151B23"
+C_CARD    = "#1B2230"
+C_BORDER  = "#263042"
+C_DIVIDER = "#1F2937"
+C_HOVER   = "#232C3D"
+C_PRI     = "#F5A623"   # Vorion Amber
 C_GOLD    = "#FFC857"
 C_ORG     = "#FF7A00"
 C_MID     = "#525866"
@@ -966,65 +966,14 @@ class VorionUI:
         )
         self._zen_state_pill.pack(side="right", pady=(6, 0))
 
-        # Yatay Uzmanlık Çubuğu ("Her Dalda Uzman" + Dil Koçu)
-        exp_bar = tk.Frame(zen_col, bg=C_BG)
-        exp_bar.pack(fill="x", pady=(0, 10))
+        # Gemini & Antigravity İlhamlı Ultra-Sade Karşılama (Mod kalabalığı kaldırıldı)
         self._expert_chip_btns: dict[str, tk.Button] = {}
-        expert_items = [
-            ("auto", "✨ Otomatik"),
-            ("engineering", "⚙ Mühendislik"),
-            ("business", "📊 İş & Strateji"),
-            ("education", "🎓 Ders Koçu"),
-            ("lifestyle", "💡 Yaşam"),
-            ("language_coach", "🗣 Dil Koçu"),
-        ]
-        for eid, elbl in expert_items:
-            active = (eid == self._expert_mode)
-            b = tk.Button(
-                exp_bar, text=elbl, command=lambda m=eid: self._select_expert_mode(m),
-                fg="#050608" if active else C_SUBTEXT,
-                bg=C_PRI if active else C_PANEL,
-                activeforeground="#050608", activebackground=C_GOLD,
-                font=font_body_bold(8), borderwidth=0, cursor="hand2",
-                highlightthickness=1, highlightbackground=C_PRI if active else C_BORDER,
-                padx=10, pady=5,
-            )
-            b.pack(side="left", padx=(0, 6))
-            self._expert_chip_btns[eid] = b
-
         self._lang_coach_var = tk.StringVar(value=self._lang_coach_target)
         self._lang_coach_menu = tk.OptionMenu(
-            exp_bar, self._lang_coach_var,
+            zen_col, self._lang_coach_var,
             "İngilizce", "Almanca", "Fransızca", "İspanyolca", "Japonca",
             command=self._on_lang_coach_change,
         )
-        self._lang_coach_menu.config(
-            fg=C_PRI, bg=C_PANEL, activeforeground="#050608", activebackground=C_PRI,
-            font=font_body_bold(8), borderwidth=0, highlightthickness=1, highlightbackground=C_PRI,
-        )
-        self._lang_coach_menu["menu"].config(fg=C_TEXT, bg=C_PANEL, font=font_body(8))
-        if self._expert_mode == "language_coach":
-            self._lang_coach_menu.pack(side="left", padx=(2, 0))
-
-        # Hızlı Öneri Çipleri (İlk açılışta ferah kısayollar)
-        sugg_bar = tk.Frame(zen_col, bg=C_BG)
-        sugg_bar.pack(fill="x", pady=(0, 10))
-        for slbl, scmd in (
-            ("🔬 Derin Araştırma", self._prompt_deep_research),
-            ("▶ YouTube Özetle", lambda: self._prompt_url_dialog("youtube")),
-            ("🌐 Makale Analiz", lambda: self._prompt_url_dialog("web")),
-            ("📚 Bilgi Bankama Sor", self._open_rag_dialog),
-            ("🤖 PC Ajanı", self._open_pc_agent_dialog),
-        ):
-            sb = tk.Button(
-                sugg_bar, text=slbl, command=scmd,
-                fg=C_SUBTEXT, bg=C_BG, activeforeground=C_PRI, activebackground=C_PANEL,
-                font=font_body(8), borderwidth=0, cursor="hand2",
-                highlightthickness=1, highlightbackground=C_DIVIDER, padx=10, pady=4,
-            )
-            sb.pack(side="left", padx=(0, 6))
-            sb.bind("<Enter>", lambda _e, bt=sb: bt.configure(fg=C_PRI, highlightbackground=C_PRI))
-            sb.bind("<Leave>", lambda _e, bt=sb: bt.configure(fg=C_SUBTEXT, highlightbackground=C_DIVIDER))
 
         # Pill-Shaped Sohbet Giriş Çubuğu (altta sabit, taşmaz)
         zen_input_outer = tk.Frame(zen_col, bg=C_BG)
@@ -1848,18 +1797,47 @@ class VorionUI:
         self._study_q_var.set(prompt)
         self._study_run_action("ask")
 
-    # ── Interactive Clickable Quiz UI ────────────────────────────────────────
-    def _render_quiz_empty(self, msg: str = "Henüz aktif quiz yok. Yukarıdan '🎯 İnteraktif Quiz' butonuna basarak yüklediğin belgeden tıklanabilir sınav oluştur."):
+    # ── Interactive Clickable Quiz UI (Kullanıcı Soru Sayısı Seçicili) ───────
+    def _get_selected_quiz_count(self) -> int:
+        raw = self._quiz_count_var.get().strip() if hasattr(self, "_quiz_count_var") else "10"
+        try:
+            n = int(raw)
+        except ValueError:
+            n = 10
+        return max(1, min(30, n))
+
+    def _render_quiz_empty(self, msg: str = "Yüklediğin belgeden istediğin soru sayısıyla interaktif sınav oluştur."):
         for w in self._study_quiz_frame.winfo_children():
             w.destroy()
-        box = tk.Frame(self._study_quiz_frame, bg="#0B0E15")
+        if not hasattr(self, "_quiz_count_var"):
+            self._quiz_count_var = tk.StringVar(value="10")
+        box = tk.Frame(self._study_quiz_frame, bg=C_BG)
         box.place(relx=0.5, rely=0.45, anchor="center")
-        tk.Label(box, text="🎯 İnteraktif Sınav Stüdyosu", fg=C_PRI, bg="#0B0E15", font=font_display(16)).pack(pady=(0, 8))
-        tk.Label(box, text=msg, fg=C_SUBTEXT, bg="#0B0E15", font=font_body(10), wraplength=540, justify="center").pack(pady=(0, 16))
+        tk.Label(box, text="🎯 İnteraktif Sınav Stüdyosu", fg=C_PRI, bg=C_BG, font=font_display(16)).pack(pady=(0, 8))
+        tk.Label(box, text=msg, fg=C_SUBTEXT, bg=C_BG, font=font_body(10), wraplength=540, justify="center").pack(pady=(0, 14))
+
+        # Soru sayısı seçici (hızlı butonlar + özel sayı girişi)
+        cnt_row = tk.Frame(box, bg=C_BG)
+        cnt_row.pack(pady=(0, 16))
+        tk.Label(cnt_row, text="Soru sayısı:", fg=C_SUBTEXT, bg=C_BG, font=font_body_bold(9)).pack(side="left", padx=(0, 8))
+        for preset in (5, 10, 15, 20):
+            tk.Button(
+                cnt_row, text=str(preset), command=lambda p=preset: self._quiz_count_var.set(str(p)),
+                fg=C_TEXT, bg=C_CARD, activeforeground="#050608", activebackground=C_PRI,
+                font=font_body_bold(9), borderwidth=0, cursor="hand2",
+                highlightthickness=1, highlightbackground=C_BORDER, padx=10, pady=4,
+            ).pack(side="left", padx=3)
+        tk.Entry(
+            cnt_row, textvariable=self._quiz_count_var, width=4, justify="center",
+            fg=C_PRI, bg=C_PANEL, insertbackground=C_PRI, font=font_body_bold(10),
+            borderwidth=0, highlightthickness=1, highlightbackground=C_PRI,
+        ).pack(side="left", padx=(8, 4), ipady=4)
+        tk.Label(cnt_row, text="soru", fg=C_MID, bg=C_BG, font=font_body(8)).pack(side="left")
+
         tk.Button(
-            box, text="🎯 8 Soruluk İnteraktif Quiz Üret", command=lambda: self._study_run_action("interactive_quiz"),
+            box, text="🎯 İnteraktif Quiz Üret", command=lambda: self._study_run_action("interactive_quiz"),
             fg="#050608", bg=C_PRI, activeforeground="#050608", activebackground=C_GOLD,
-            font=font_body_bold(10), borderwidth=0, cursor="hand2", padx=18, pady=9,
+            font=font_body_bold(10), borderwidth=0, cursor="hand2", padx=22, pady=10,
         ).pack()
 
     def _render_quiz_question(self):
@@ -2347,11 +2325,12 @@ class VorionUI:
 
         # İnteraktif Tıklanabilir Quiz modu
         if mode == "interactive_quiz":
+            q_count = self._get_selected_quiz_count()
             self._switch_study_subtab("quiz")
-            self._render_quiz_empty("🎯 V.O.R.I.O.N kavrama soruları ve detaylı açıklamalar hazırlanıyor... (birkaç saniye)")
+            self._render_quiz_empty(f"🎯 {q_count} soruluk kavrama sınavı hazırlanıyor... (birkaç saniye)")
             def _quiz_worker():
                 try:
-                    res = study.generate_interactive_quiz(file_id=fid, text=q, count=8)
+                    res = study.generate_interactive_quiz(file_id=fid, text=q, count=q_count)
                 except Exception as exc:
                     res = {"ok": False, "error": str(exc)}
                 def _apply():

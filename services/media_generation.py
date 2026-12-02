@@ -77,18 +77,98 @@ def _translate_prompt_to_english(prompt: str, api_key: str = "") -> str:
     return raw
 
 
+def _generate_image_aihorde(en_prompt: str, aspect_ratio: str = "1:1") -> dict[str, Any]:
+    """Tamamen ücretsiz, anahtarsız AI Horde (HTTP 402 yok) dağıtık görsel üretim yedeği."""
+    import ssl
+    dims = {"16:9": (768, 512), "9:16": (512, 768), "4:3": (640, 512), "3:4": (512, 640)}.get(aspect_ratio, (512, 512))
+    ctx = ssl._create_unverified_context()
+    headers = {
+        "Content-Type": "application/json",
+        "apikey": "0000000000",
+        "Client-Agent": "VORION:3.4:vorionrobotics",
+        "User-Agent": "VORION/3.4",
+    }
+    payload = json.dumps({
+        "prompt": en_prompt[:500],
+        "params": {
+            "width": dims[0],
+            "height": dims[1],
+            "steps": 22,
+            "n": 1,
+            "sampler_name": "k_euler_a",
+        },
+        "nsfw": False,
+        "censor_nsfw": True,
+        "r2": True,
+    }).encode("utf-8")
+    try:
+        req = urllib.request.Request("https://aihorde.net/api/v2/generate/async", data=payload, headers=headers, method="POST")
+        with urllib.request.urlopen(req, context=ctx, timeout=20) as resp:
+            job = json.loads(resp.read().decode("utf-8"))
+        job_id = str(job.get("id") or "").strip()
+        if not job_id:
+            return {"ok": False, "message": "AI Horde iş ID alınamadı."}
+
+        # En fazla 45 saniye boyunca tamamlanmasını bekle
+        deadline = time.time() + 45.0
+        while time.time() < deadline:
+            time.sleep(2.5)
+            chk_req = urllib.request.Request(f"https://aihorde.net/api/v2/generate/status/{job_id}", headers=headers)
+            with urllib.request.urlopen(chk_req, context=ctx, timeout=15) as resp:
+                st = json.loads(resp.read().decode("utf-8"))
+            if st.get("done"):
+                gens = st.get("generations") or []
+                if gens and gens[0].get("img"):
+                    img_ref = str(gens[0]["img"])
+                    if img_ref.startswith("http"):
+                        dl_req = urllib.request.Request(img_ref, headers={"User-Agent": "VORION/3.4"})
+                        with urllib.request.urlopen(dl_req, context=ctx, timeout=25) as ir:
+                            raw = ir.read(12_000_000)
+                    else:
+                        raw = base64.b64decode(img_ref)
+                    if raw and len(raw) > 1024:
+                        # WebP gelirse Pillow ile temiz PNG'ye çevir (Tkinter tam uyumlu)
+                        try:
+                            import io as _io
+                            from PIL import Image
+                            im = Image.open(_io.BytesIO(raw)).convert("RGB")
+                            buf = _io.BytesIO()
+                            im.save(buf, format="PNG")
+                            raw = buf.getvalue()
+                        except Exception:
+                            pass
+                        out_file = _generated_dir("images") / f"vorion_img_{int(time.time())}.png"
+                        out_file.write_bytes(raw)
+                        return {
+                            "ok": True,
+                            "status": "ok",
+                            "provider": "aihorde-free",
+                            "model": "AI Horde (Ücretsiz)",
+                            "mime": "image/png",
+                            "data_b64": base64.b64encode(raw).decode("ascii"),
+                            "saved_path": str(out_file),
+                            "prompt": en_prompt,
+                        }
+                break
+    except Exception as exc:
+        return {"ok": False, "message": f"AI Horde hatası: {str(exc)[:120]}"}
+    return {"ok": False, "message": "AI Horde zaman aşımına uğradı."}
+
+
 def _generate_image_pollinations_fallback(prompt: str, aspect_ratio: str = "1:1") -> dict[str, Any]:
-    """API anahtarı görüntü modelini desteklemezse ücretsiz Pollinations (Flux) görüntü üreticisi yedeği."""
+    """API anahtarı görüntü modelini desteklemezse önce ücretsiz Pollinations (HTTP 200), ardından AI Horde yedeğini dener."""
     import ssl
     import urllib.parse
-    dims = {"16:9": (1024, 576), "9:16": (576, 1024), "4:3": (1024, 768), "3:4": (768, 1024)}.get(aspect_ratio, (1024, 1024))
     en_prompt = _translate_prompt_to_english(prompt)
+
+    # 1. Öncelik: Ücretsiz Pollinations (ücretli model=flux olmadan, HTTP 402 yok!)
+    dims = {"16:9": (1024, 576), "9:16": (576, 1024), "4:3": (1024, 768), "3:4": (768, 1024)}.get(aspect_ratio, (768, 768))
     enc = urllib.parse.quote(en_prompt[:400], safe="")
-    url = f"https://image.pollinations.ai/prompt/{enc}?model=flux&width={dims[0]}&height={dims[1]}&nologo=true&enhance=true&seed={int(time.time()) % 99999}"
+    url = f"https://image.pollinations.ai/prompt/{enc}?width={dims[0]}&height={dims[1]}&nologo=true&seed={int(time.time()) % 99999}"
     try:
-        req = urllib.request.Request(url, headers={"User-Agent": "VORION/2.5"})
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"})
         ctx = ssl._create_unverified_context()
-        with urllib.request.urlopen(req, context=ctx, timeout=45) as resp:
+        with urllib.request.urlopen(req, context=ctx, timeout=35) as resp:
             raw = resp.read(12_000_000)
             ct = (resp.headers.get("Content-Type") or "image/jpeg").split(";")[0].strip()
         if raw and len(raw) > 1024:
@@ -98,15 +178,21 @@ def _generate_image_pollinations_fallback(prompt: str, aspect_ratio: str = "1:1"
             return {
                 "ok": True,
                 "status": "ok",
-                "provider": "pollinations-fallback",
+                "provider": "pollinations-free",
+                "model": "V.O.R.I.O.N Vision",
                 "mime": ct if ct.startswith("image/") else "image/jpeg",
                 "data_b64": base64.b64encode(raw).decode("ascii"),
                 "saved_path": str(out_file),
                 "prompt": prompt,
             }
-    except Exception as exc:
-        return {"ok": False, "status": "fallback_error", "message": f"Yedek görüntü üretici hatası: {str(exc)[:140]}"}
-    return {"ok": False, "status": "generation_failed", "message": "Görsel üretilemedi."}
+    except Exception:
+        pass
+
+    # 2. Yedek: Ücretsiz dağıtık AI Horde
+    horde = _generate_image_aihorde(en_prompt, aspect_ratio=aspect_ratio)
+    if horde.get("ok"):
+        return horde
+    return {"ok": False, "status": "generation_failed", "message": "Görsel üretilemedi, lütfen birkaç saniye sonra tekrar deneyin."}
 
 
 def generate_image(
@@ -186,7 +272,7 @@ def generate_image(
                     continue
 
             # 1b) Güncel Gemini v1beta görüntü modelleri (404 veren eski exp modeli kaldırıldı)
-            for gm_model in ("gemini-2.5-flash-image-preview", "gemini-2.0-flash-preview-image-generation"):
+            for gm_model in ("gemini-2.5-flash-image", "gemini-2.5-flash-image-preview", "gemini-2.0-flash-preview-image-generation"):
                 try:
                     resp = client.models.generate_content(
                         model=gm_model,

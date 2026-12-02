@@ -37,28 +37,28 @@ jobs:
           }
           & $iscc installer\vorion_installer.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Get-Item installer\Output\VORION-3.3-Windows-Setup.exe | Select-Object Name, Length
+          Get-Item installer\Output\VORION-3.4-Windows-Setup.exe | Select-Object Name, Length
 
-      - name: Upload VORION-3.3-Windows-Setup.exe Artifact
+      - name: Upload VORION-3.4-Windows-Setup.exe Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: VORION-3.3-Windows-Setup
-          path: installer/Output/VORION-3.3-Windows-Setup.exe
+          name: VORION-3.4-Windows-Setup
+          path: installer/Output/VORION-3.4-Windows-Setup.exe
 
-      - name: Publish Windows Setup & update SHA256SUMS.txt on v3.3 Release
+      - name: Publish Windows Setup & update SHA256SUMS.txt on v3.4 Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if (-not (gh release view v3.3 2>$null)) {
-            gh release create v3.3 --title 'V.O.R.I.O.N v3.3 "Neon"' --notes-file .github/release_notes.md
+          if (-not (gh release view v3.4 2>$null)) {
+            gh release create v3.4 --title 'V.O.R.I.O.N v3.4 "Argon"' --notes-file .github/release_notes.md
           }
-          gh release upload v3.3 installer/Output/VORION-3.3-Windows-Setup.exe --clobber
+          gh release upload v3.4 installer/Output/VORION-3.4-Windows-Setup.exe --clobber
           New-Item -ItemType Directory -Force -Path sums_tmp | Out-Null
-          gh release download v3.3 --dir sums_tmp --pattern "VORION-3.3-*" --clobber
-          $lines = Get-ChildItem sums_tmp\VORION-3.3-* | ForEach-Object {
+          gh release download v3.4 --dir sums_tmp --pattern "VORION-3.4-*" --clobber
+          $lines = Get-ChildItem sums_tmp\VORION-3.4-* | ForEach-Object {
             $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
             "$h  $($_.Name)"
           }
           $lines | Set-Content -Path SHA256SUMS.txt -Encoding ascii
-          gh release upload v3.3 SHA256SUMS.txt --clobber
-          gh release edit v3.3 --title 'V.O.R.I.O.N v3.3 "Neon"' --notes-file .github/release_notes.md
+          gh release upload v3.4 SHA256SUMS.txt --clobber
+          gh release edit v3.4 --title 'V.O.R.I.O.N v3.4 "Argon"' --notes-file .github/release_notes.md

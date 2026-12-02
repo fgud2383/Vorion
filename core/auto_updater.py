@@ -22,7 +22,7 @@ from pathlib import Path
 
 from core.security_crypto import AuditLogger
 
-APP_VERSION = "3.3"
+APP_VERSION = "3.4"
 GITHUB_REPO = "fgud2383/Vorion"
 
 

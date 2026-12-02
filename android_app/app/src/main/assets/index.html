@@ -16,23 +16,28 @@
   <title>V.O.R.I.O.N Mobil</title>
   <style>
     :root, [data-theme="dark-gold"] {
-      --bg: #050608;
-      --panel: #0A0C10;
-      --card: #0E1219;
-      --surface: #151A24;
-      --border: #1F2533;
-      --divider: #151A24;
-      --amber: #F5A11C;
-      --gold: #FFC857;
-      --text: #F3F4F6;
-      --muted: #8E98AB;
+      --bg: #0D1117;
+      --panel: #151B23;
+      --card: #1B2230;
+      --surface: #222B3B;
+      --border: #263042;
+      --divider: #1F2937;
+      --amber: #F5A623;
+      --gold: #FFD166;
+      --text: #E6EDF3;
+      --muted: #9BA7B8;
       --green: #22C55E;
       --red: #EF4444;
       --purple: #A855F7;
-      --you-bg: #161C28;
-      --ai-bg: #15120B;
-      --ai-text: #F8E7C0;
-      --overlay-bg: rgba(5, 6, 8, 0.92);
+      --you-bg: #1E2738;
+      --ai-bg: #191E29;
+      --ai-text: #F3E5C8;
+      --overlay-bg: rgba(13, 17, 23, 0.92);
+    }
+    /* Gemini & Antigravity Yumuşak Hatlar + Mod Kalabalığı Temizliği */
+    #expertBar, .expert-bar, .zen-chips, .quick-chips { display: none !important; }
+    .card, .dash-widget, .chat-wrap, .modal-card, .mic-stage { border-radius: 22px !important; }
+    .send-row, .chat-input-wrap, .input-bar { border-radius: 28px !important; }
       --btn-fg: #050608;
       --shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
     }
@@ -2844,7 +2849,7 @@
       { id: 'light', name: 'Açık / Light', meta: '#F5F6F8' },
       { id: 'sepia', name: 'Sıcak Sepya / Okuma', meta: '#F4EDE2' },
     ];
-    const VORION_APP_VERSION = '3.3';
+    const VORION_APP_VERSION = '3.4';
     const DASH_DEFAULT_ORDER = ['actions', 'notes', 'pomodoro'];
     const DASH_ORDER_KEY = 'vorion_dashboard_order_v1';
     const DASH_NOTES_KEY = 'vorion_quick_notes_v1';

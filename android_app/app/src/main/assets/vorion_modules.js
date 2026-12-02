@@ -1084,7 +1084,7 @@
 
   // ── v2.5.0: Sessiz Otomatik Güncelleme Kontrolcüsü (12 saatte bir) ─────────
   const updateChecker = {
-    APP_VERSION: '3.3',
+    APP_VERSION: '3.4',
     _parse(v) { return String(v || '0.0.0').replace(/^v/i, '').split('.').map(x => parseInt(x, 10) || 0); },
     _isNewer(latest, cur) {
       const a = this._parse(latest), b = this._parse(cur);

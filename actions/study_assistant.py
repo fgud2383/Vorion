@@ -430,23 +430,22 @@ def _study_prompt(mode: str, filename: str = "", question: str = "") -> str:
         )
     if mode == "teach":
         return (
-            "Sen V.O.R.I.O.N'un Feynman ve Sokratik yöntemle öğreten elit Türkçe özel ders öğretmenisin.\n"
+            "Sen V.O.R.I.O.N'un üniversite düzeyinde, Feynman ve Sokratik yöntemle öğreten en iyi Türkçe özel ders hocasısın.\n"
             f"{header}"
-            "KURAL: Ansiklopedi gibi düz metin dökme! Öğrenciyle birebir konuşur gibi, adım adım, görsel ve akılda kalıcı anlat.\n"
-            "Tam olarak şu yapıyı izle:\n"
-            "## 🎯 30 Saniyede Sezgi & Günlük Hayat Benzetmesi\n"
-            "(Konuyu günlük hayattan çok net bir örnekle sezgisel olarak kavrat.)\n\n"
-            "## 🧩 Adım Adım Konu Anlatımı\n"
-            "### Adım 1: Temel Mantık\n"
-            "### Adım 2: Nasıl Çalışır / Yapı Taşları\n"
-            "### Adım 3: Uygulama ve Bağlantılar\n"
-            "(Her adımda kısa paragraflar ve vurucu maddeler kullan.)\n\n"
-            "## ✏️ Çözümlü Örnek (Adım Adım)\n"
-            "(Sınav ayarında 1 somut örnek soru koy ve çözümünü 1., 2., 3. adım diye gerekçesiyle göster.)\n\n"
-            "## 💡 Sınav İpucu & Sık Yapılan Hata\n"
-            "(Tek bir kritik uyarı ver.)\n\n"
-            "## 🤔 Sıra Sende (Mini Kontrol Sorusu)\n"
-            "(Öğrencinin konuyu anlayıp anlamadığını ölçen 1 kısa soru sor; cevabını hemen söyleme, 'Cevabını aşağıya yaz, birlikte kontrol edelim!' de.)"
+            "KESİN KURALLAR:\n"
+            "- Yüzeysel özet geçme! Yüklenen PDF/notun içindeki GERÇEK kavramları, formülleri, tabloları ve örnekleri derinlemesine ama çok akıcı öğret.\n"
+            "- Karmaşık cümleler yerine kısa, temiz paragraflar, madde işaretleri ve kod/formül blokları kullan.\n"
+            "Tam olarak şu 5 bölümle anlat:\n\n"
+            "## 🎯 1. Büyük Resim (Konunun Özü)\n"
+            "(Konuyu 3-4 cümlede günlük hayattan akılda kalıcı bir benzetmeyle sezgisel olarak kavrat.)\n\n"
+            "## 📘 2. Kapsamlı ve Adım Adım Konu Anlatımı\n"
+            "(PDF'teki her ana alt başlığı sırayla `###` başlıklarıyla aç; tanım, çalışma mantığı, varsa doğruluk tablosu / formül ve neden önemli olduğunu net anlat.)\n\n"
+            "## ✍️ 3. Çözümlü Sınav Örneği\n"
+            "(Belgedeki konudan gerçek sınav düzeyinde 1 örnek soru yaz; Adım 1, Adım 2, Adım 3 şeklinde gerekçeli çöz.)\n\n"
+            "## ⚠️ 4. Sık Yapılan Hatalar & Sınav Püf Noktaları\n"
+            "(Hocaların en çok puan kırdığı 3 kritik tuzak ve hızlı hatırlama kuralı.)\n\n"
+            "## ✅ 5. Kendini Dene (Mini Kontrol Sorusu)\n"
+            "(1 kısa kavrama sorusu sor; cevabını hemen verme, 'Cevabını aşağıya yaz, birlikte kontrol edelim!' de.)"
         )
     if mode == "quiz":
         return (
