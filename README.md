@@ -1,6 +1,8 @@
 <div align="center">
 
-# ⚡ V.O.R.I.O.N
+<img src="Icon/vorion.png" alt="V.O.R.I.O.N" width="128" />
+
+# V.O.R.I.O.N
 ### Yerel Öncelikli, Çok Platformlu Yapay Zekâ Asistanı ve Komuta Merkezi
 
 [![Windows](https://img.shields.io/badge/Windows-Setup.exe-0078D6?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/fgud2383/Vorion/releases/latest)

@@ -6359,9 +6359,9 @@ class VorionUI:
     # ── Sistem Tepsisi (Görev Çubuğu Simgesi + Arka Planda Çalışma) ──────────
     def _build_tray_icon_image(self):
         try:
-            logo_p = resource_path("assets", "vorion_logo.png")
-            if logo_p.exists():
-                return Image.open(logo_p).convert("RGBA").resize((64, 64), Image.Resampling.LANCZOS)
+            for logo_p in (resource_path("Icon", "vorion.png"), resource_path("assets", "vorion_logo.png")):
+                if logo_p.exists():
+                    return Image.open(logo_p).convert("RGBA").resize((64, 64), Image.Resampling.LANCZOS)
         except Exception:
             pass
         from PIL import ImageDraw
