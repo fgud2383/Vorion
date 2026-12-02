@@ -5689,18 +5689,81 @@ class VorionUI:
         except Exception:
             pass
 
-    # ── Otomatik Güncelleme Bannerı & Proaktif Günlük Özet ───────────────────
+    # ── Otomatik Güncelleme Bannerı & Tek Tıkla Yerinde Güncelleme ───────────
     def show_update_banner(self, info: dict):
         def _apply():
             if not info or not info.get("update_available"):
                 return
+            self._pending_update_info = dict(info)
             self._pending_update_url = info.get("download_url_windows") or info.get("url") or "https://github.com/fgud2383/Vorion/releases"
-            self._update_banner_lbl.configure(text=f"✨ Yeni V.O.R.I.O.N v{info.get('latest', '')} sürümü yayınlandı!")
+            latest = info.get("latest", "")
+            self._update_banner_lbl.configure(text=f"✨ Yeni V.O.R.I.O.N v{latest} sürümü geldi! Güncelleyeyim mi?")
             self._update_banner.pack(fill="x", side="top", before=self._hdr_frame)
+            self._prompt_auto_update_dialog(info)
         self.root.after(0, _apply)
 
+    def _prompt_auto_update_dialog(self, info: dict):
+        """Yeni sürüm bulunduğunda kullanıcıya sorar; onaylanırsa SHA-256 doğrulamalı yerinde güncelleme yapar."""
+        if getattr(self, "_update_dialog_shown", False):
+            return
+        self._update_dialog_shown = True
+        latest = info.get("latest", "")
+        win = tk.Toplevel(self.root)
+        win.title(f"✨ V.O.R.I.O.N v{latest} Güncellemesi")
+        win.configure(bg=C_BG)
+        win.geometry("460x260")
+        win.transient(self.root)
+        pad = tk.Frame(win, bg=C_BG, padx=20, pady=16)
+        pad.pack(fill="both", expand=True)
+
+        tk.Label(pad, text=f"✨ Yeni Sürüm Hazır: v{latest}", fg=C_PRI, bg=C_BG, font=font_display(13)).pack(anchor="w")
+        tk.Label(
+            pad,
+            text=(
+                "Yeni sürümü şimdi indirip eskisinin yerine kurmamı ister misin?\n\n"
+                "🔒 Güvenlik: İndirme SHA-256 ile doğrulanır.\n"
+                "💾 Veri Koruma: Tüm API anahtarların, şifrelerin, kalıcı hafızan,\n"
+                "gizli kasan ve ders notların yeni sürüme otomatik aktarılır."
+            ),
+            fg=C_TEXT, bg=C_BG, font=font_body(9), justify="left", anchor="w",
+        ).pack(fill="x", pady=(10, 12))
+        st_lbl = tk.Label(pad, text="", fg=C_GOLD, bg=C_BG, font=font_body_bold(8), anchor="w")
+        st_lbl.pack(fill="x", pady=(0, 8))
+
+        def _do_update():
+            st_lbl.configure(text="⏳ Güncelleme indiriliyor ve SHA-256 doğrulanıyor...", fg=C_GOLD)
+            def _bg():
+                from core import auto_updater
+                chk = auto_updater.check_for_updates()
+                dl_url = chk.get("download_url") or info.get("download_url_windows") or ""
+                sums_url = chk.get("sha256sums_url") or ""
+                asset_name = chk.get("asset_name") or ""
+                if dl_url and sums_url:
+                    ok, msg = auto_updater.download_and_launch_installer(
+                        dl_url, asset_name=asset_name, sha256sums_url=sums_url, silent_replace=True,
+                    )
+                    if ok:
+                        self.root.after(0, lambda: st_lbl.configure(text=f"✓ {msg}", fg=C_GREEN))
+                        self.root.after(1500, self._exit_from_tray)
+                    else:
+                        self.root.after(0, lambda: st_lbl.configure(text=f"⚠ {msg}", fg=C_RED))
+                else:
+                    webbrowser.open(self._pending_update_url or "https://github.com/fgud2383/Vorion/releases/latest")
+                    self.root.after(0, win.destroy)
+            threading.Thread(target=_bg, daemon=True).start()
+
+        btns = tk.Frame(pad, bg=C_BG)
+        btns.pack(fill="x")
+        tk.Button(btns, text="⬇ Evet, Şimdi Güncelle", command=_do_update, fg="#050608", bg=C_PRI, font=font_body_bold(9), borderwidth=0, cursor="hand2", padx=12, pady=7).pack(side="left", padx=(0, 6))
+        tk.Button(btns, text="🌐 GitHub'da Gör", command=lambda: webbrowser.open(info.get("url") or self._pending_update_url), fg=C_TEXT, bg=C_CARD, font=font_body_bold(9), borderwidth=0, cursor="hand2", padx=10, pady=7).pack(side="left", padx=(0, 6))
+        tk.Button(btns, text="Sonra", command=win.destroy, fg=C_SUBTEXT, bg=C_PANEL, font=font_body_bold(9), borderwidth=0, cursor="hand2", padx=10, pady=7).pack(side="right")
+
     def _open_update_download(self):
-        if self._pending_update_url:
+        info = getattr(self, "_pending_update_info", None)
+        if info:
+            self._update_dialog_shown = False
+            self._prompt_auto_update_dialog(info)
+        elif self._pending_update_url:
             webbrowser.open(self._pending_update_url)
 
     def show_morning_brief(self, brief: dict):

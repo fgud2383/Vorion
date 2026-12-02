@@ -22,7 +22,7 @@ from pathlib import Path
 
 from core.security_crypto import AuditLogger
 
-APP_VERSION = "3.0"
+APP_VERSION = "3.1"
 GITHUB_REPO = "fgud2383/Vorion"
 
 
@@ -165,17 +165,41 @@ def check_for_updates() -> dict:
     }
 
 
+def backup_user_data_before_update() -> Path | None:
+    """
+    Güncelleme öncesi kullanıcının API anahtarlarını, şifrelerini, gizli kasasını
+    ve hafızasını (%LOCALAPPDATA%\\VORION) otomatik yedekler.
+    Kurulum dizini yenilense de kişisel veriler %100 korunur.
+    """
+    try:
+        import shutil
+        import time
+        from paths import data_path
+        bdir = data_path("backups", f"pre_update_{int(time.time())}")
+        bdir.mkdir(parents=True, exist_ok=True)
+        for sub in ("config", "memory"):
+            src = data_path(sub)
+            if src.exists() and src.is_dir():
+                shutil.copytree(src, bdir / sub, dirs_exist_ok=True)
+        return bdir
+    except Exception:
+        return None
+
+
 def download_and_launch_installer(
     download_url: str,
     *,
     asset_name: str = "",
     sha256sums_url: str = "",
     audit_logger: AuditLogger | None = None,
+    silent_replace: bool = True,
 ) -> tuple[bool, str]:
     if not download_url or not download_url.startswith("https://"):
         return False, "Geçerli HTTPS indirme bağlantısı bulunamadı."
     if not sha256sums_url:
         return False, "Güvenlik: SHA256SUMS.txt doğrulama dosyası olmadan kurulum başlatılamaz."
+
+    backup_dir = backup_user_data_before_update()
 
     sums_raw = _fetch_bytes(sha256sums_url, timeout=15)
     if not sums_raw:
@@ -211,7 +235,15 @@ def download_and_launch_installer(
         return False, msg
 
     if sys.platform.startswith("win"):
-        os.startfile(str(dst))
+        if silent_replace:
+            # Eski sürümü sessizce yenisiyle değiştirir; %LOCALAPPDATA%\VORION verileri korunur
+            subprocess.Popen(
+                [str(dst), "/SILENT", "/CLOSEAPPLICATIONS", "/RESTARTAPPLICATIONS"],
+                shell=False,
+            )
+        else:
+            os.startfile(str(dst))
     elif sys.platform == "darwin":
-        subprocess.Popen(["open", str(dst)])
-    return True, f"Güncelleme doğrulandı ({msg}) ve başlatıldı: {dst.name}"
+        subprocess.Popen(["open", str(dst)], shell=False)
+    b_note = f" (Veriler yedeklendi: {backup_dir.name})" if backup_dir else ""
+    return True, f"Güncelleme doğrulandı ({msg}) ve kurulum başlatıldı: {dst.name}{b_note}"

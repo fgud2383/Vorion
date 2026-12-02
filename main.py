@@ -550,6 +550,38 @@ class VorionLive:
             self._mascot_say(reply, duration_ms=4500)
             self.speak_as_vorion(reply)
             return
+
+        # Hızlı Harcama & Abonelik komutları (Şifreli Kasa)
+        try:
+            from services import finance_tracker
+            fin = finance_tracker.parse_finance_command(text)
+            if fin and fin.get("ok"):
+                self.ui.write_log(f"VORION: {fin['message']}")
+                self.speak_as_vorion(fin["message"])
+                return
+            if any(k in low_tr for k in ("aylık harcama", "bu ay ne kadar harcadım", "harcama özeti")):
+                s = finance_tracker.monthly_summary()
+                reply = f"Bu ay ({s['month']}) toplam {s['total']:g} TL ({s['count']} kayıt) harcaman var."
+                self.ui.write_log(f"VORION: 💳 {reply}")
+                self.speak_as_vorion(reply)
+                return
+        except Exception:
+            pass
+
+        # Çalışma Düzeni / Pencere Yerleşimi & "Bugün ne değiştirdim?" (git diff)
+        if any(k in low_tr for k in ("çalışma düzenini kur", "calisma duzenini kur", "pencereleri düzenle")):
+            from services import workspaces
+            r = workspaces.arrange_workspace_windows("split")
+            msg = r.get("message", "Pencere düzeni uygulandı.")
+            self.ui.write_log(f"VORION: {msg}")
+            self.speak_as_vorion(msg)
+            return
+        if any(k in low_tr for k in ("bugün ne değiştirdim", "bugun ne degistirdim", "git diff özet")):
+            from services import dev_github_tracker
+            r = dev_github_tracker.summarize_local_git_diff(".")
+            msg = r.get("summary", "") + (f"\nÖnerilen commit: `{r.get('suggested_commit')}`" if r.get("suggested_commit") else "")
+            self.ui.write_log(f"VORION: 💻 {msg}")
+            return
         if not self._loop or not self.session:
             # 1. Çevrimdışı (Offline) yerel komut motoru
             offline_reply = try_offline_command(

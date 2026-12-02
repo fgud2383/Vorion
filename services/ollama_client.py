@@ -17,6 +17,40 @@ from typing import Any
 from app_config import get_app_config_value
 
 DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"
+DEFAULT_LMSTUDIO_URL = "http://127.0.0.1:1234/v1"
+
+
+def _try_lmstudio_reply(prompt: str, system: str, timeout: float = 40.0) -> dict[str, Any]:
+    """Ollama kapalıysa LM Studio OpenAI-uyumlu yerel API'sini (127.0.0.1:1234/v1) dener."""
+    base = str(get_app_config_value("lmstudio_base_url", DEFAULT_LMSTUDIO_URL) or DEFAULT_LMSTUDIO_URL).strip().rstrip("/")
+    try:
+        req_m = urllib.request.Request(f"{base}/models", headers={"User-Agent": "VORION-LocalLLM/3.1"})
+        with urllib.request.urlopen(req_m, timeout=1.5) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        models = [m.get("id", "") for m in (data.get("data") or []) if m.get("id")]
+        mdl = models[0] if models else "local-model"
+        payload = json.dumps({
+            "model": mdl,
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": str(prompt or "").strip()},
+            ],
+            "temperature": 0.4,
+        }).encode("utf-8")
+        req = urllib.request.Request(
+            f"{base}/chat/completions",
+            data=payload,
+            headers={"Content-Type": "application/json", "User-Agent": "VORION-LocalLLM/3.1"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            out = json.loads(resp.read().decode("utf-8"))
+        msg = (((out.get("choices") or [{}])[0].get("message") or {}).get("content") or "").strip()
+        if msg:
+            return {"ok": True, "model": f"LMStudio:{mdl}", "reply": msg}
+    except Exception:
+        pass
+    return {"ok": False, "error": "Yerel Ollama veya LM Studio sunucusuna ulaşılamıyor."}
 
 
 def get_ollama_base_url() -> str:
@@ -62,9 +96,12 @@ def generate_reply(
     """Ollama /api/chat üzerinden çevrimdışı yanıt üretir."""
     info = list_models(timeout=1.5)
     if not info.get("available"):
+        lms = _try_lmstudio_reply(prompt, system, timeout=timeout)
+        if lms.get("ok"):
+            return lms
         return {
             "ok": False,
-            "error": "Yerel Ollama sunucusuna (127.0.0.1:11434) ulaşılamıyor. Ollama kuruluysa başlatın.",
+            "error": "Yerel Ollama (11434) veya LM Studio (1234) sunucusuna ulaşılamıyor.",
         }
     mdl = pick_model(model)
     payload = json.dumps({

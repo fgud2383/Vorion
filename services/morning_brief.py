@@ -97,6 +97,14 @@ def build_morning_brief(today: datetime.date | None = None) -> dict[str, Any]:
     except Exception:
         due_cards = []
 
+    # Yaklaşan abonelik yenilemeleri (1 gün önce / bugün)
+    try:
+        from services import finance_tracker
+        for sub in finance_tracker.upcoming_subscriptions(cur_date)[:3]:
+            items.append(f"💳 {sub['name']} aboneliği {sub['when']} yenileniyor!")
+    except Exception:
+        pass
+
     if not items:
         items.append("✨ Bugün için kayıtlı acil görev veya sınav görünmüyor. Yeni bir çalışma hedefi belirleyebilirsin.")
 
