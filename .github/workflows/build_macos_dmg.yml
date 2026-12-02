@@ -50,33 +50,33 @@ jobs:
         run: |
           python3 -m PyInstaller --noconfirm --clean vorion_macos.spec
 
-      - name: Package VORION-3.2-macOS.dmg
+      - name: Package VORION-3.3-macOS.dmg
         run: |
           mkdir -p dmg_stage
           cp -R dist/VORION.app dmg_stage/
           ln -s /Applications dmg_stage/Applications
-          hdiutil create -volname "V.O.R.I.O.N v3.2" -srcfolder dmg_stage -ov -format UDZO VORION-3.2-macOS.dmg
-          ls -lh VORION-3.2-macOS.dmg
+          hdiutil create -volname "V.O.R.I.O.N v3.3" -srcfolder dmg_stage -ov -format UDZO VORION-3.3-macOS.dmg
+          ls -lh VORION-3.3-macOS.dmg
 
-      - name: Upload VORION-3.2-macOS.dmg Artifact
+      - name: Upload VORION-3.3-macOS.dmg Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: VORION-3.2-macOS-DMG
-          path: VORION-3.2-macOS.dmg
+          name: VORION-3.3-macOS-DMG
+          path: VORION-3.3-macOS.dmg
 
-      - name: Publish macOS DMG & update SHA256SUMS.txt on v3.2 Release
+      - name: Publish macOS DMG & update SHA256SUMS.txt on v3.3 Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if ! gh release view v3.2 >/dev/null 2>&1; then
-            gh release create v3.2 --title "V.O.R.I.O.N v3.2 — Steam Oyun Güncelleme, Şifresiz Gmail, Görsel & YouTube Düzeltmesi, Sade Mobil & Bildirimler" --notes-file .github/release_notes.md
+          if ! gh release view v3.3 >/dev/null 2>&1; then
+            gh release create v3.3 --title "V.O.R.I.O.N v3.3 — Mobil 5 Süper Özellik, PC & Telefon Arka Plan Bildirimleri & Otomatik Güncelleme" --notes-file .github/release_notes.md
           fi
-          gh release upload v3.2 VORION-3.2-macOS.dmg --clobber
+          gh release upload v3.3 VORION-3.3-macOS.dmg --clobber
           mkdir -p sums_tmp
-          gh release download v3.2 --dir sums_tmp --pattern "VORION-3.2-*" --clobber || true
-          (cd sums_tmp && shasum -a 256 VORION-3.2-* > ../SHA256SUMS.txt)
+          gh release download v3.3 --dir sums_tmp --pattern "VORION-3.3-*" --clobber || true
+          (cd sums_tmp && shasum -a 256 VORION-3.3-* > ../SHA256SUMS.txt)
           cat SHA256SUMS.txt
-          gh release upload v3.2 SHA256SUMS.txt --clobber
+          gh release upload v3.3 SHA256SUMS.txt --clobber
           if [ -f .github/release_notes.md ]; then
-            gh release edit v3.2 --title "V.O.R.I.O.N v3.2 — Steam Oyun Güncelleme, Şifresiz Gmail, Görsel & YouTube Düzeltmesi, Sade Mobil & Bildirimler" --notes-file .github/release_notes.md
+            gh release edit v3.3 --title "V.O.R.I.O.N v3.3 — Mobil 5 Süper Özellik, PC & Telefon Arka Plan Bildirimleri & Otomatik Güncelleme" --notes-file .github/release_notes.md
           fi

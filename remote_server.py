@@ -1287,6 +1287,15 @@ class VorionRemoteServer:
                     self._send_json(200, morning_brief.build_morning_brief())
                     return
 
+                if path == "/api/clipboard":
+                    try:
+                        import pyperclip
+                        txt = str(pyperclip.paste() or "")
+                        self._send_json(200, {"ok": True, "text": txt[:8000]})
+                    except Exception as exc:
+                        self._send_json(500, {"ok": False, "error": f"PC panosu okunamadı: {exc}"})
+                    return
+
                 if path == "/api/screenshot":
                     jpg = _capture_jpeg_bytes()
                     if not jpg:
@@ -1591,6 +1600,32 @@ class VorionRemoteServer:
                         webbrowser.open(url)
                         server_ref.push_log(f"SYS: 🖥 Telefondan gönderilen link tarayıcıda açıldı: {url[:80]}")
                         self._send_json(200, {"ok": True, "message": "Bağlantı bilgisayar tarayıcısında açıldı."})
+                    except Exception as exc:
+                        self._send_json(500, {"ok": False, "error": str(exc)})
+                    return
+
+                if path == "/api/clipboard":
+                    txt = str(body.get("text", "") or "")
+                    if not txt.strip():
+                        self._send_json(400, {"ok": False, "error": "Panoya yazılacak metin boş."})
+                        return
+                    try:
+                        import pyperclip
+                        pyperclip.copy(txt[:8000])
+                        self._send_json(200, {"ok": True, "message": "Metin PC panosuna kopyalandı."})
+                    except Exception as exc:
+                        self._send_json(500, {"ok": False, "error": f"PC panosuna yazılamadı: {exc}"})
+                    return
+
+                if path == "/api/voice_note_to_pc":
+                    txt = str(body.get("text", "") or "").strip()
+                    if not txt:
+                        self._send_json(400, {"ok": False, "error": "Sesli not metni boş."})
+                        return
+                    try:
+                        from services import voice_to_action
+                        res = voice_to_action.parse_and_distribute(txt, use_ai=True)
+                        self._send_json(200, res)
                     except Exception as exc:
                         self._send_json(500, {"ok": False, "error": str(exc)})
                     return

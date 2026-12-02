@@ -1,20 +1,20 @@
-## V.O.R.I.O.N v3.2 — Sürüm Notları
+## V.O.R.I.O.N v3.3 — Sürüm Notları
 
-### Öne Çıkan Yenilikler ve Düzeltmeler
-- **Steam Oyun Güncelleme:** *"Steam'den Rob Run'ı güncelle"* gibi komutlarda yerel Steam kütüphanesini (`libraryfolders.vdf` & `appmanifest_*.acf`) tarayarak oyunu bulur ve Steam İndirmeler'de güncellemeyi başlatır.
-- **Şifresiz / Keychain'siz Gmail Mesaj Gönderme:** Uygulama şifresi veya Keychain istemeden tarayıcıdaki açık Gmail hesabında hazır mesaj taslağını açar.
-- **YouTube İndirme `[WinError 448]` Düzeltmesi:** Windows bağlama noktası hatasını önleyen güvenli indirme yolu ve geçici klasör yapılandırması.
-- **Doğru Görsel Üretimi (Türkçe → İngilizce Flux/Imagen Çevirisi):** *"Uçan fil"* gibi Türkçe istemler görsel modelin tam anlayacağı net İngilizceye çevrilerek doğru görsel üretilir.
-- **Ayrıntılı Kamera Cisim Tanıma:** *"Elimdeki ne?"* / *"Kamerada ne var?"* sorularında HD kare alarak nesneyi (örn. elma, renk, yazı) net biçimde tanımlar.
-- **Soru Odaklı Canlı Ekran Rehberi:** Rastgele konuşmak yerine *"Ekranda bana sormak istediğin şey ne?"* diye sorar ve yalnızca soruna göre yanıt verir.
-- **Özgün Anlatım Butonları:** `🌱 Özüne İn`, `🔬 Derinlemesine`, `⚡ Kısaca Özet`.
-- **Yenilenen Masaüstü Araçlar & Ders Dosya Kartları:** Kategori renk şeritli modern Araçlar kataloğu ve gerçek mini görsel önizlemeli Ders & Notlar dosya kartları.
-- **Sadeleştirilmiş Mobil Arayüz & Android Arka Plan Bildirimleri:** Telefondan gereksiz masaüstü araçları (Kitaplık, Pomodoro, 3D Kartlar, Ders) gizlendi; Android arka plan servisi ve toplantı/hatırlatıcı bildirimleri eklendi.
+### 5 Yeni Mobil-Öncelikli Özellik
+- **📸 Kamera ile Anında Çeviri & Nesne Tanıma (Mobil):** Arka kamerayla çekilen ürün, menü veya nesneyi anında Türkçeye çevirip sesli açıklar.
+- **🎙️ Tek Dokunuşla Sesli Not → PC'ye Gönder (`POST /api/voice_note_to_pc`):** Telefona söylenen fikir/görevleri bilgisayardaki Takvim, Hatırlatıcılar ve Notlar'a otomatik dağıtır.
+- **📋 Telefon ↔ PC Ortak Pano (`GET/POST /api/clipboard`):** Tek dokunuşla telefondan PC panosuna yapıştırma veya PC panosunu telefona alma.
+- **📍 Konuma / Saate Bağlı Akıllı Hatırlatma:** Ev konumu kaydı (Wake-on-LAN) ve günlük saatli toplantı özeti bildirimleri.
+- **🎧 Araba / Kulaklık Modu (Eller Serbest):** Yüksek kontrastlı AMOLED ekranda tek büyük mikrofon butonuyla sesli soru-cevap.
+
+### PC & Telefon Arka Plan Bildirimleri + Otomatik Güncelleme
+- **Yerel Arka Plan Bildirimleri:** Hem Windows (sistem tepsisi bildirimi) hem Android (arka plan servisi + yüksek öncelikli bildirim kanalı) üzerinde toplantı, zamanlayıcı ve güncelleme bildirimleri.
+- **Yeni Sürüm Bildirimi & Sorusu:** Hem PC'de hem telefonda yeni sürüm yayınlandığında *"Yeni sürüm mevcut, güncellemek ister misin?"* uyarısı verir.
 
 ---
 
 ### İndirme Paketleri
-- **Windows:** `VORION-3.2-Windows-Setup.exe`
-- **Android:** `VORION-3.2-Android.apk`
-- **macOS:** `VORION-3.2-macOS.dmg`
+- **Windows:** `VORION-3.3-Windows-Setup.exe`
+- **Android:** `VORION-3.3-Android.apk`
+- **macOS:** `VORION-3.3-macOS.dmg`
 - **Doğrulama:** `SHA256SUMS.txt`

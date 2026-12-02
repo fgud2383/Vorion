@@ -5753,7 +5753,22 @@ class VorionUI:
         elif st == "error":
             self._show_toast(f"⚠ {snap.get('title', 'Görev')}: {snap.get('error', 'Hata')}")
 
+    def _send_native_notification(self, title: str, message: str):
+        """Uygulama arka planda (sistem tepsisinde) çalışırken yerel Windows bildirimi gönderir."""
+        tray = getattr(self, "_tray_icon", None)
+        if tray is not None:
+            try:
+                tray.notify(str(message or "")[:200], str(title or "V.O.R.I.O.N")[:64])
+            except Exception:
+                pass
+
     def _show_toast(self, message: str, duration_ms: int = 4500):
+        # Pencere gizliyse veya arka plandaysa yerel Windows tepsi bildirimi gönder
+        try:
+            if self.root.state() in ("withdrawn", "iconic"):
+                self._send_native_notification("V.O.R.I.O.N", message)
+        except Exception:
+            pass
         try:
             toast = tk.Toplevel(self.root)
             toast.overrideredirect(True)
@@ -5779,8 +5794,9 @@ class VorionUI:
             self._pending_update_info = dict(info)
             self._pending_update_url = info.get("download_url_windows") or info.get("url") or "https://github.com/fgud2383/Vorion/releases"
             latest = info.get("latest", "")
-            self._update_banner_lbl.configure(text=f"✨ Yeni V.O.R.I.O.N v{latest} sürümü geldi! Güncelleyeyim mi?")
+            self._update_banner_lbl.configure(text=f"✨ Yeni V.O.R.I.O.N v{latest} sürümü mevcut! Güncellemek ister misin?")
             self._update_banner.pack(fill="x", side="top", before=self._hdr_frame)
+            self._send_native_notification("V.O.R.I.O.N Güncelleme", f"Yeni v{latest} sürümü mevcut! Güncellemek ister misin?")
             self._prompt_auto_update_dialog(info)
         self.root.after(0, _apply)
 
