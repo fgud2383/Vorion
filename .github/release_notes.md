@@ -1,4 +1,4 @@
-## V.O.R.I.O.N v3.3 — Sürüm Notları
+## V.O.R.I.O.N v3.3 "Neon" — Sürüm Notları
 
 ### 5 Yeni Mobil-Öncelikli Özellik
 - **📸 Kamera ile Anında Çeviri & Nesne Tanıma (Mobil):** Arka kamerayla çekilen ürün, menü veya nesneyi anında Türkçeye çevirip sesli açıklar.

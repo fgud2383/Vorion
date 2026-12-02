@@ -69,7 +69,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           if ! gh release view v3.3 >/dev/null 2>&1; then
-            gh release create v3.3 --title "V.O.R.I.O.N v3.3 — Mobil 5 Süper Özellik, PC & Telefon Arka Plan Bildirimleri & Otomatik Güncelleme" --notes-file .github/release_notes.md
+            gh release create v3.3 --title 'V.O.R.I.O.N v3.3 "Neon"' --notes-file .github/release_notes.md
           fi
           gh release upload v3.3 VORION-3.3-macOS.dmg --clobber
           mkdir -p sums_tmp
@@ -78,5 +78,5 @@ jobs:
           cat SHA256SUMS.txt
           gh release upload v3.3 SHA256SUMS.txt --clobber
           if [ -f .github/release_notes.md ]; then
-            gh release edit v3.3 --title "V.O.R.I.O.N v3.3 — Mobil 5 Süper Özellik, PC & Telefon Arka Plan Bildirimleri & Otomatik Güncelleme" --notes-file .github/release_notes.md
+            gh release edit v3.3 --title 'V.O.R.I.O.N v3.3 "Neon"' --notes-file .github/release_notes.md
           fi

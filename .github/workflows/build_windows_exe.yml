@@ -50,7 +50,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           if (-not (gh release view v3.3 2>$null)) {
-            gh release create v3.3 --title "V.O.R.I.O.N v3.3 — Mobil 5 Süper Özellik, PC & Telefon Arka Plan Bildirimleri & Otomatik Güncelleme" --notes-file .github/release_notes.md
+            gh release create v3.3 --title 'V.O.R.I.O.N v3.3 "Neon"' --notes-file .github/release_notes.md
           }
           gh release upload v3.3 installer/Output/VORION-3.3-Windows-Setup.exe --clobber
           New-Item -ItemType Directory -Force -Path sums_tmp | Out-Null
@@ -61,4 +61,4 @@ jobs:
           }
           $lines | Set-Content -Path SHA256SUMS.txt -Encoding ascii
           gh release upload v3.3 SHA256SUMS.txt --clobber
-          gh release edit v3.3 --title "V.O.R.I.O.N v3.3 — Mobil 5 Süper Özellik, PC & Telefon Arka Plan Bildirimleri & Otomatik Güncelleme" --notes-file .github/release_notes.md
+          gh release edit v3.3 --title 'V.O.R.I.O.N v3.3 "Neon"' --notes-file .github/release_notes.md

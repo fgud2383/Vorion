@@ -1,4 +1,4 @@
-name: Restore Original Release Numbers
+name: Update Release Codenames
 
 on:
   push:
@@ -11,32 +11,12 @@ permissions:
   contents: write
 
 jobs:
-  restore:
+  codenames:
     runs-on: ubuntu-latest
     steps:
-      - name: Restore original GitHub Release tags and titles
+      - name: Apply sleek element codenames to v3.x releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          declare -a MAP=(
-            "460666588|v1.0.0|V.O.R.I.O.N v1.0.0 - Windows, macOS & Android/iOS"
-            "462181616|v2.0.0|V.O.R.I.O.N v2.0.0 — Hibrit Zero-Trust Ekosistem (Windows, macOS, Android & iOS)"
-            "462203835|v2.1.0|V.O.R.I.O.N v2.1.0 — Zero-Trust Güvenlik, AI Router & Komut Paleti"
-            "462490029|v2.2.0|V.O.R.I.O.N v2.2.0 — Ders Stüdyosu, Yerleşik Zamanlayıcı & Net Tipografi"
-            "462503290|v2.3.0|V.O.R.I.O.N v2.3.0 — PC Kapalıyken Mobil AI, Wake-on-LAN & Dosya Transferi"
-            "462530081|v2.3.1|V.O.R.I.O.N v2.3.1 — Yenilenmiş Hafıza & Kasa Arayüzü + Kalıcı Android İmzalama"
-            "463747353|v2.4.0|V.O.R.I.O.N v2.4.0 — Yenilenmiş Hafıza & Kasa Arayüzü + Kalıcı Android İmzalama"
-            "463861401|v2.5.0|V.O.R.I.O.N v2.5.0 — Claude/Gemini Sade Arayüz, Masaüstü & Mobil Büyük Güncelleme"
-            "463932197|v2.5.1|V.O.R.I.O.N v2.5.1 — Ses Tekilleştirme, YouTube İndirici & 11 Kararlılık Güncellemesi"
-          )
-          for entry in "${MAP[@]}"; do
-            IFS='|' read -r RID ORIG_TAG ORIG_NAME <<< "$entry"
-            echo "Restoring release ${RID} -> ${ORIG_TAG}"
-            gh api -X PATCH "repos/${GITHUB_REPOSITORY}/releases/${RID}" \
-              -f tag_name="${ORIG_TAG}" \
-              -f name="${ORIG_NAME}" || true
-          done
-          # Geçici v2.1..v2.9 etiketlerini temizle
-          for t in v2.1 v2.2 v2.3 v2.4 v2.5 v2.6 v2.7 v2.8 v2.9; do
-            gh api -X DELETE "repos/${GITHUB_REPOSITORY}/git/refs/tags/${t}" 2>/dev/null || true
-          done
+          gh api -X PATCH "repos/${GITHUB_REPOSITORY}/releases/466678756" -f name='V.O.R.I.O.N v3.0 "Obsidian"' || true
+          gh api -X PATCH "repos/${GITHUB_REPOSITORY}/releases/466694598" -f name='V.O.R.I.O.N v3.1 "Carbon"' || true
