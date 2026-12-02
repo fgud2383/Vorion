@@ -567,6 +567,8 @@ public class MainActivity extends AppCompatActivity {
                     ? macAddress.trim()
                     : (secureVault != null ? secureVault.getSecret("pc_mac") : "");
             return SecureVault.sendWakeOnLan(targetMac, broadcastIp);
+        }
+
         @JavascriptInterface
         public String startBackgroundService() {
             try {
