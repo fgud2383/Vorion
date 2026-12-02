@@ -551,7 +551,7 @@ class VorionLive:
             self.speak_as_vorion(reply)
             return
         if not self._loop or not self.session:
-            # Çevrimdışı (Offline) yerel komut motoru
+            # 1. Çevrimdışı (Offline) yerel komut motoru
             offline_reply = try_offline_command(
                 text,
                 run_macro_fn=run_macro,
@@ -563,7 +563,19 @@ class VorionLive:
                 self.ui.write_log(f"VORION (Çevrimdışı): {offline_reply}")
                 self._mascot_say(offline_reply, duration_ms=4500)
                 return
-            self.ui.write_log("ERR: VORION bağlantısı henüz hazır değil (çevrimdışı temel komutlar çalışır).")
+            # 2. Çevrimdışı Yerel LLM (Ollama + Mini RAG)
+            try:
+                from services import ollama_client
+                ol = ollama_client.ask_ollama_with_rag(text)
+                if ol.get("ok") and ol.get("reply"):
+                    cites = ol.get("citations") or []
+                    suffix = f"\n\n📚 Kaynaklar: {', '.join(cites)}" if cites else ""
+                    self.ui.write_log(f"VORION (Yerel Ollama · {ol.get('model', 'local')}): {ol['reply']}{suffix}")
+                    self._mascot_say(ol["reply"][:140], duration_ms=4500)
+                    return
+            except Exception:
+                pass
+            self.ui.write_log("ERR: İnternet yok ve yerel Ollama çalışmıyor (temel çevrimdışı komutlar aktiftir).")
             return
         asyncio.run_coroutine_threadsafe(
             self.session.send_client_content(
@@ -890,24 +902,21 @@ class VorionLive:
         return math.sqrt(mean_sq)
 
     async def _listen_audio(self):
+        from core.vad_engine import VoiceActivityDetector
         stream = await asyncio.to_thread(
             pya.open, format=FORMAT, channels=CHANNELS,
             rate=SEND_SAMPLE_RATE, input=True, frames_per_buffer=CHUNK_SIZE,
         )
-        rms_threshold = 280.0
-        voice_active_until = 0.0
+        vad = VoiceActivityDetector(sample_rate=SEND_SAMPLE_RATE, aggressiveness=2, min_rms=240.0, hangover_sec=0.72)
         try:
             while True:
                 data = await asyncio.to_thread(stream.read, CHUNK_SIZE, exception_on_overflow=False)
                 with self._speaking_lock:
                     speaking_now = self._is_speaking
                 if speaking_now or self.ui.muted or self._paused:
+                    vad.reset()
                     continue
-                now = time.monotonic()
-                rms = self._pcm16_rms(data)
-                if rms >= rms_threshold:
-                    voice_active_until = now + 0.75
-                if now <= voice_active_until:
+                if vad.is_speech(data):
                     await self.out_queue.put({"data": data, "mime_type": "audio/pcm"})
         finally:
             stream.close()

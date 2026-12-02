@@ -710,7 +710,13 @@ class VorionUI:
         self.root.deiconify()
         self._fullscreen = True
         self._enter_fullscreen()
-        self.root.protocol("WM_DELETE_WINDOW", self._shutdown)
+        self._tray_icon = None
+        self._quick_palette_win = None
+        self._task_queue_popup = None
+        self.root.protocol("WM_DELETE_WINDOW", self._hide_to_tray)
+        self.root.bind("<Alt-space>", lambda _e: self._open_quick_command_palette())
+        self._init_system_tray()
+        self._register_global_alt_space()
 
     # ── Helpers ──────────────────────────────────────────────────────────────
     @staticmethod
@@ -838,10 +844,19 @@ class VorionUI:
         )
         self._top_mic_btn.pack(side="right", padx=(6, 0), pady=12)
 
-        self._bg_task_lbl = tk.Label(
-            right, text="", fg=C_GOLD, bg=C_BG, font=font_body_bold(8),
+        tk.Button(
+            right, text="—  Gizle", command=self._hide_to_tray,
+            fg=C_SUBTEXT, bg=C_PANEL, activeforeground=C_PRI, activebackground=C_HOVER,
+            font=font_body_bold(8), borderwidth=0, cursor="hand2",
+            highlightthickness=1, highlightbackground=C_BORDER, padx=10, pady=5,
+        ).pack(side="right", padx=(6, 0), pady=12)
+
+        self._bg_task_lbl = tk.Button(
+            right, text="⏳ Kuyruk", command=self._open_task_queue_popover,
+            fg=C_GOLD, bg=C_BG, activeforeground=C_PRI, activebackground=C_PANEL,
+            font=font_body_bold(8), borderwidth=0, cursor="hand2", padx=6, pady=4,
         )
-        self._bg_task_lbl.pack(side="right", padx=(0, 6), pady=12)
+        self._bg_task_lbl.pack(side="right", padx=(0, 4), pady=12)
 
         # Zone 2: Center 4 Navigation Links
         center = tk.Frame(hdr, bg=C_BG)
@@ -2033,6 +2048,21 @@ class VorionUI:
         for w in (fc, l1, l2):
             w.bind("<Button-1>", lambda _e: self._flip_flashcard())
 
+        # SM-2 Aralıklı Tekrar (Spaced Repetition) Zorluk Puanlama Çubuğu
+        sr_row = tk.Frame(wrap, bg="#0B0E15")
+        sr_row.pack(pady=(0, 10))
+        tk.Label(sr_row, text="Aralıklı Tekrar (SM-2):", fg=C_SUBTEXT, bg="#0B0E15", font=font_body_bold(8)).pack(side="left", padx=(0, 8))
+        for lbl, key, col in (
+            ("🔴 Zor", "hard", C_RED),
+            ("🟡 Orta", "medium", C_GOLD),
+            ("🟢 Kolay", "easy", C_GREEN),
+        ):
+            tk.Button(
+                sr_row, text=lbl, command=lambda k=key, c=card: self._rate_flashcard_sm2(c, k),
+                fg="#050608", bg=col, activeforeground="#050608", activebackground=C_PRI,
+                font=font_body_bold(8), borderwidth=0, cursor="hand2", padx=12, pady=5,
+            ).pack(side="left", padx=4)
+
         nav = tk.Frame(wrap, bg="#0B0E15")
         nav.pack()
         tk.Button(
@@ -2061,6 +2091,19 @@ class VorionUI:
         self._cards_idx = (self._cards_idx + delta) % len(cards)
         self._cards_flipped = False
         self._render_flashcard()
+
+    def _rate_flashcard_sm2(self, card: dict, rating: str):
+        try:
+            from services import spaced_repetition
+            deck = self._cards_data.get("title", "Genel")
+            rec = spaced_repetition.record_review(
+                card.get("front", ""), card.get("back", ""), rating, deck=deck,
+            )
+            days = rec.get("interval_days", 1)
+            self._show_toast(f"🃏 Kaydedildi ({rating.upper()}) · Sonraki tekrar: {days} gün sonra")
+        except Exception as exc:
+            self._show_toast(f"⚠ SM-2 hatası: {exc}")
+        self._step_flashcard(1)
 
     def _study_prompt_new_notebook(self):
         if self._nb_new_frame.winfo_ismapped():
@@ -3922,7 +3965,7 @@ class VorionUI:
             return
         rep = cb()
         lines = [
-            "=== SİSTEM SAĞLIĞI RAPORU (v2.5.1) ===",
+            "=== SİSTEM SAĞLIĞI RAPORU (v3.0) ===",
             f"Firebase: {rep.get('firebase_status')}",
             f"HMAC-SHA256: {rep.get('hmac_status')}",
             f"AI Motoru: {rep.get('active_ai_engine')}",
@@ -5216,11 +5259,14 @@ class VorionUI:
             def _start_dl(fmt: str, qual: str):
                 for w in step_host.winfo_children():
                     w.destroy()
-                status_lbl.configure(text=f"⏳ İndiriliyor ({fmt.upper()} · {qual})...", fg=C_GOLD)
+                status_lbl.configure(text=f"⏳ İndiriliyor ({fmt.upper()} · {qual})... Sağ üstten iptal edebilirsin.", fg=C_GOLD)
                 try:
                     from services import task_queue, youtube_downloader
-                    def _job(progress_cb=None):
-                        return youtube_downloader.download_youtube(url, fmt=fmt, quality=qual, progress_cb=progress_cb)
+                    def _job(progress_cb=None, cancel_check=None):
+                        return youtube_downloader.download_youtube(
+                            url, fmt=fmt, quality=qual,
+                            progress_cb=progress_cb, cancel_check=cancel_check,
+                        )
                     task_queue.submit("youtube_download", f"YouTube {fmt.upper()} ({qual})", _job)
                     self._speak_vorion_voice(f"{fmt.upper()} formatında {qual} kalitesinde indirme başlatıldı.")
                 except Exception as exc:
@@ -5254,6 +5300,12 @@ class VorionUI:
                 step_host, text="🎵 MP3 (Ses)", command=lambda: _choose_fmt("mp3"),
                 fg="#050608", bg=C_GREEN, activeforeground="#050608", activebackground=C_GOLD,
                 font=font_body_bold(9), borderwidth=0, cursor="hand2", padx=14, pady=6,
+            ).pack(side="left", padx=(0, 8))
+            tk.Button(
+                step_host, text="↻ yt-dlp Güncelle", command=self._run_yt_dlp_update,
+                fg=C_SUBTEXT, bg=C_PANEL, activeforeground=C_PRI, activebackground=C_HOVER,
+                font=font_body_bold(8), borderwidth=0, cursor="hand2",
+                highlightthickness=1, highlightbackground=C_BORDER, padx=10, pady=6,
             ).pack(side="left")
 
             t.configure(state="normal")
@@ -5376,6 +5428,13 @@ class VorionUI:
         _item("▶  YouTube linki analiz et / indir", lambda: self._prompt_url_dialog("youtube"))
         _item("🌐  Web / Makale linki analiz et", lambda: self._prompt_url_dialog("web"))
         _item("👁  Canlı Ekran Rehberi", self._toggle_live_screen_guide, "AÇIK" if self._live_vision_active else "")
+        try:
+            from services.meeting_recorder import RECORDER as _MR
+            rec_badge = f"KAYIT {_MR.elapsed_seconds}s" if _MR.is_recording else ""
+        except Exception:
+            rec_badge = ""
+        _item("🎙  Ders / Toplantı Kaydedici", self._toggle_meeting_recorder, rec_badge)
+        _item("⚡  Hızlı Komut Paleti (Alt+Space)", self._open_quick_command_palette)
 
         tk.Frame(box, bg=C_DIVIDER, height=1).pack(fill="x", pady=6)
         _sec("Üretim & Araçlar")
@@ -5581,9 +5640,9 @@ class VorionUI:
             active = 0
         if hasattr(self, "_bg_task_lbl"):
             if active > 0:
-                self._bg_task_lbl.configure(text=f"⏳ {active} görev · %{snap.get('progress', 0)}")
+                self._bg_task_lbl.configure(text=f"⏳ {active} görev · %{snap.get('progress', 0)}", fg=C_GOLD)
             else:
-                self._bg_task_lbl.configure(text="")
+                self._bg_task_lbl.configure(text="⏳ Kuyruk", fg=C_SUBTEXT)
         st = snap.get("status")
         if st == "done":
             res = snap.get("result") or {}
@@ -5602,6 +5661,13 @@ class VorionUI:
                     self._speak_vorion_voice("YouTube indirmesi tamamlandı.")
                 else:
                     self.write_log(f"ERR: İndirme başarısız: {res.get('error', 'Bilinmeyen hata')}")
+            elif snap.get("kind") == "meeting_summary" and isinstance(res, dict) and res.get("summary"):
+                self.write_log("VORION: " + res["summary"])
+                self._speak_vorion_voice("Ders ve toplantı özeti hazır, sohbet ekranından inceleyebilirsin.")
+            elif snap.get("kind") == "yt_dlp_update" and isinstance(res, dict):
+                self.write_log("SYS: " + str(res.get("message") or res.get("error") or "yt-dlp güncellendi."))
+        elif st == "cancelled":
+            self._show_toast(f"✕ İptal edildi: {snap.get('title', 'Görev')}")
         elif st == "error":
             self._show_toast(f"⚠ {snap.get('title', 'Görev')}: {snap.get('error', 'Hata')}")
 
@@ -5692,17 +5758,17 @@ class VorionUI:
             self._show_toast("QR kodu üretilemedi.")
             return
         uri = data["uri"]
-        exp = int(data.get("expires_at") or (time.time() + 300))
+        exp = int(data.get("expires_at") or (time.time() + 60))
 
         win = tk.Toplevel(self.root)
-        win.title("📱 Telefon ile QR Kod Eşleştirme")
+        win.title("📱 Telefon ile QR Kod Eşleştirme (60 sn · Tek Kullanımlık)")
         win.configure(bg=C_BG)
-        win.geometry("400x480")
+        win.geometry("410x495")
         win.transient(self.root)
 
         tk.Label(win, text="📱 Tek Tıkla PC–Telefon Eşleştirme", fg=C_PRI, bg=C_BG, font=font_display(13)).pack(pady=(16, 4))
         tk.Label(
-            win, text="Android uygulamasında 'QR Kod ile Bağlan'a dokunup okutun.\nBağlantı, MAC adresi ve API ayarları otomatik aktarılır.",
+            win, text="Tek kullanımlık & 60 saniye geçerli güvenli QR kod.\nSüre dolduğunda fotoğrafı çekilse bile otomatik geçersiz olur.",
             fg=C_SUBTEXT, bg=C_BG, font=font_body(8), justify="center",
         ).pack(pady=(0, 12))
 
@@ -5717,16 +5783,19 @@ class VorionUI:
         except Exception as exc:
             qr_lbl.configure(text=f"QR oluşturulamadı: {exc}", bg=C_CARD, fg=C_RED)
 
-        cd_lbl = tk.Label(win, text="Kalan süre: 05:00", fg=C_GOLD, bg=C_BG, font=font_body_bold(9))
+        cd_lbl = tk.Label(win, text="Tek kullanımlık kod · Kalan süre: 01:00", fg=C_GOLD, bg=C_BG, font=font_body_bold(9))
         cd_lbl.pack(pady=(8, 6))
 
         def _tick_cd():
             if not win.winfo_exists():
                 return
             rem = max(0, int(exp - time.time()))
-            cd_lbl.configure(text=f"Tek kullanımlık kod · Kalan süre: {rem // 60:02d}:{rem % 60:02d}")
             if rem > 0:
+                cd_lbl.configure(text=f"Tek kullanımlık kod · Kalan süre: {rem // 60:02d}:{rem % 60:02d}", fg=C_GOLD if rem > 15 else C_RED)
                 win.after(1000, _tick_cd)
+            else:
+                cd_lbl.configure(text="✕ Süresi doldu — güvenlik için geçersiz kılındı.", fg=C_RED)
+                qr_lbl.configure(image="", text="QR KODUN SÜRESİ DOLDU\nYeni kod üretmek için kapatıp tekrar açın.", bg=C_CARD, fg=C_RED, font=font_body_bold(9))
         _tick_cd()
 
         def _copy_uri():
@@ -5841,36 +5910,69 @@ class VorionUI:
     # ── Gelişmiş Ayarlar · Hafıza · PIN · MCP · RAG · Günlük Özet Diyalogları ─
     def _open_advanced_settings_dialog(self):
         win = tk.Toplevel(self.root)
-        win.title("⚙ Gelişmiş Ayarlar (Medya & Google Drive)")
+        win.title("⚙ Gelişmiş Ayarlar (Medya, Google Drive OAuth2 & Yerel Ollama)")
         win.configure(bg=C_BG)
-        win.geometry("460x390")
+        win.geometry("500x570")
         win.transient(self.root)
         pad = tk.Frame(win, bg=C_BG, padx=18, pady=14)
         pad.pack(fill="both", expand=True)
 
         cfg = load_app_config()
         fields = [
-            ("Görüntü API Anahtarı (boşsa Gemini kullanılır)", "image_api_key"),
-            ("Video API Anahtarı (Veo / Runway / Luma)", "video_api_key"),
-            ("Müzik API Anahtarı (Suno / Udio)", "music_api_key"),
-            ("Google Drive OAuth Access Token", "google_drive_access_token"),
+            ("Görüntü API Anahtarı (boşsa Gemini kullanılır)", "image_api_key", True),
+            ("Video API Anahtarı (Veo / Runway / Luma)", "video_api_key", True),
+            ("Müzik API Anahtarı (Suno / Udio)", "music_api_key", True),
+            ("Google Drive OAuth Client ID", "google_drive_client_id", False),
+            ("Google Drive OAuth Client Secret (isteğe bağlı)", "google_drive_client_secret", True),
+            ("Yerel Ollama Sunucu Adresi (çevrimdışı LLM)", "ollama_base_url", False),
+            ("Yerel Ollama Model Adı (örn. qwen2.5 / llama3.2)", "ollama_model", False),
         ]
         entries: dict[str, tk.Entry] = {}
-        for lbl, key in fields:
-            tk.Label(pad, text=lbl, fg=C_SUBTEXT, bg=C_BG, font=font_body_bold(8), anchor="w").pack(fill="x", pady=(6, 2))
-            e = tk.Entry(pad, show="*", fg=C_TEXT, bg=C_CARD, insertbackground=C_PRI, font=font_body(9), borderwidth=0, highlightthickness=1, highlightbackground=C_BORDER)
-            e.pack(fill="x", ipady=5)
-            if cfg.get(key):
-                e.insert(0, str(cfg.get(key)))
+        for lbl, key, secret in fields:
+            tk.Label(pad, text=lbl, fg=C_SUBTEXT, bg=C_BG, font=font_body_bold(8), anchor="w").pack(fill="x", pady=(5, 2))
+            e = tk.Entry(
+                pad, show="*" if secret else "", fg=C_TEXT, bg=C_CARD, insertbackground=C_PRI,
+                font=font_body(9), borderwidth=0, highlightthickness=1, highlightbackground=C_BORDER,
+            )
+            e.pack(fill="x", ipady=4)
+            default_val = "http://127.0.0.1:11434" if key == "ollama_base_url" else ""
+            if cfg.get(key) or default_val:
+                e.insert(0, str(cfg.get(key) or default_val))
             entries[key] = e
+
+        oauth_status = tk.Label(
+            pad,
+            text="☁ Google Drive: Bağlı (otomatik yenileme aktif)" if cfg.get("google_drive_refresh_token") else "☁ Google Drive: Bağlı değil",
+            fg=C_GREEN if cfg.get("google_drive_refresh_token") else C_SUBTEXT,
+            bg=C_BG, font=font_body_bold(8), anchor="w",
+        )
+        oauth_status.pack(fill="x", pady=(8, 4))
+
+        def _connect_google_drive():
+            cid = entries["google_drive_client_id"].get().strip()
+            csec = entries["google_drive_client_secret"].get().strip()
+            oauth_status.configure(text="⏳ Tarayıcıda Google girişi bekleniyor...", fg=C_GOLD)
+            def _bg():
+                from services import drive_service
+                res = drive_service.start_oauth_flow(client_id=cid, client_secret=csec)
+                win.after(0, lambda: oauth_status.configure(
+                    text=str(res.get("message") or ""),
+                    fg=C_GREEN if res.get("ok") else C_RED,
+                ))
+            threading.Thread(target=_bg, daemon=True).start()
+
+        tk.Button(
+            pad, text="🔗 Google ile Bağlan (OAuth2 + Refresh Token)", command=_connect_google_drive,
+            fg="#050608", bg=C_GREEN, font=font_body_bold(9), borderwidth=0, cursor="hand2", pady=7,
+        ).pack(fill="x", pady=(2, 8))
 
         def _save():
             updates = {k: e.get().strip() for k, e in entries.items() if e.get().strip()}
             save_app_config(updates)
-            self._show_toast("✓ Gelişmiş API anahtarları şifreli kasaya kaydedildi.")
+            self._show_toast("✓ Gelişmiş ayarlar şifreli kasaya kaydedildi.")
             win.destroy()
 
-        tk.Button(pad, text="✓ Kaydet", command=_save, fg="#050608", bg=C_PRI, font=font_body_bold(9), borderwidth=0, cursor="hand2", pady=8).pack(fill="x", pady=(16, 0))
+        tk.Button(pad, text="✓ Kaydet", command=_save, fg="#050608", bg=C_PRI, font=font_body_bold(9), borderwidth=0, cursor="hand2", pady=8).pack(fill="x", pady=(6, 0))
 
     def _open_personal_memory_dialog(self):
         win = tk.Toplevel(self.root)
@@ -5971,6 +6073,7 @@ class VorionUI:
         tk.Button(btns, text="PIN Kapat", command=_disable_pin, fg=C_RED, bg=C_CARD, font=font_body_bold(9), borderwidth=0, cursor="hand2", pady=7).pack(side="left", fill="x", expand=True)
 
     def _show_pin_lock_overlay(self):
+        from core import pin_security
         ov = tk.Frame(self.root, bg=C_BG)
         ov.place(relx=0, rely=0, relwidth=1, relheight=1)
         card = tk.Frame(ov, bg=C_CARD, highlightbackground=C_PRI, highlightthickness=1, padx=28, pady=24)
@@ -5978,26 +6081,42 @@ class VorionUI:
         tk.Label(card, text="🔒 V.O.R.I.O.N PIN Kilidi", fg=C_PRI, bg=C_CARD, font=font_display(14)).pack(pady=(0, 6))
         dots_lbl = tk.Label(card, text="○  ○  ○  ○", fg=C_PRI, bg=C_CARD, font=font_display(18))
         dots_lbl.pack(pady=(6, 12))
-        err_lbl = tk.Label(card, text="", fg=C_RED, bg=C_CARD, font=font_body(8))
+        err_lbl = tk.Label(card, text="", fg=C_RED, bg=C_CARD, font=font_body(8), wraplength=260, justify="center")
         err_lbl.pack(pady=(0, 6))
         buf = [""]
+
+        def _tick_lock():
+            if not ov.winfo_exists():
+                return
+            rem = pin_security.get_lockout_remaining()
+            if rem > 0:
+                err_lbl.configure(text=f"⏳ Güvenlik kilidi aktif: {rem} sn bekleyin...", fg=C_GOLD)
+                ov.after(1000, _tick_lock)
+            elif "Güvenlik kilidi" in err_lbl.cget("text"):
+                err_lbl.configure(text="Kilitleme süresi doldu. Tekrar deneyin.", fg=C_SUBTEXT)
 
         def _update_dots():
             n = len(buf[0])
             dots_lbl.configure(text="  ".join("●" if i < n else "○" for i in range(4)))
 
         def _press(d: str):
+            if pin_security.get_lockout_remaining() > 0:
+                _tick_lock()
+                return
             if len(buf[0]) >= 4:
                 return
             buf[0] += d
             _update_dots()
             if len(buf[0]) == 4:
-                if self.verify_desktop_pin(buf[0]):
+                res = pin_security.verify_pin_with_lockout(buf[0])
+                if res.get("ok"):
                     ov.destroy()
                 else:
                     buf[0] = ""
                     _update_dots()
-                    err_lbl.configure(text="Hatalı PIN. Tekrar deneyin.")
+                    err_lbl.configure(text=str(res.get("message") or "Hatalı PIN."), fg=C_RED)
+                    if res.get("locked"):
+                        _tick_lock()
 
         pad = tk.Frame(card, bg=C_CARD)
         pad.pack()
@@ -6012,6 +6131,27 @@ class VorionUI:
                 else:
                     _press(ch)
             tk.Button(pad, text=k, command=_cmd, fg=C_TEXT, bg=C_PANEL, activeforeground="#050608", activebackground=C_PRI, font=font_display(12), width=4, pady=8, borderwidth=0, cursor="hand2").grid(row=r, column=c, padx=4, pady=4)
+
+        if sys.platform.startswith("win"):
+            def _try_hello():
+                err_lbl.configure(text="🔐 Windows Hello doğrulanıyor...", fg=C_GOLD)
+                def _bg():
+                    r = pin_security.verify_windows_hello()
+                    def _done():
+                        if not ov.winfo_exists():
+                            return
+                        if r.get("ok"):
+                            ov.destroy()
+                        else:
+                            err_lbl.configure(text=str(r.get("message") or "Windows Hello başarısız."), fg=C_RED)
+                    ov.after(0, _done)
+                threading.Thread(target=_bg, daemon=True).start()
+
+            tk.Button(
+                card, text="🔐 Windows Hello (Parmak İzi / Yüz) ile Aç", command=_try_hello,
+                fg="#050608", bg=C_PRI, font=font_body_bold(8), borderwidth=0, cursor="hand2", padx=12, pady=6,
+            ).pack(fill="x", pady=(12, 0))
+        _tick_lock()
 
     def _open_mcp_dialog(self):
         from services import mcp_client
@@ -6152,6 +6292,246 @@ class VorionUI:
             win.destroy()
 
         tk.Button(pad, text="✓ Kaydet ve Şimdi Özetle", command=_save_mb, fg="#050608", bg=C_PRI, font=font_body_bold(9), borderwidth=0, cursor="hand2", pady=8).pack(fill="x")
+
+    # ── Sistem Tepsisi (Görev Çubuğu Simgesi + Arka Planda Çalışma) ──────────
+    def _build_tray_icon_image(self):
+        try:
+            logo_p = resource_path("assets", "vorion_logo.png")
+            if logo_p.exists():
+                return Image.open(logo_p).convert("RGBA").resize((64, 64), Image.Resampling.LANCZOS)
+        except Exception:
+            pass
+        from PIL import ImageDraw
+        im = Image.new("RGBA", (64, 64), (11, 14, 21, 255))
+        draw = ImageDraw.Draw(im)
+        draw.ellipse((4, 4, 60, 60), fill=(15, 20, 30, 255), outline=(245, 158, 11, 255), width=4)
+        draw.line((18, 20, 32, 48, 46, 20), fill=(245, 158, 11, 255), width=6)
+        return im
+
+    def _init_system_tray(self):
+        try:
+            import pystray
+            icon_img = self._build_tray_icon_image()
+            menu = pystray.Menu(
+                pystray.MenuItem("V.O.R.I.O.N'u Göster", lambda _i, _it: self.root.after(0, self._restore_from_tray), default=True),
+                pystray.MenuItem("⚡ Hızlı Komut (Alt+Space)", lambda _i, _it: self.root.after(0, self._open_quick_command_palette)),
+                pystray.MenuItem("🎙 Mikrofon Aç / Kapat", lambda _i, _it: self.root.after(0, self._toggle_mute)),
+                pystray.Menu.SEPARATOR,
+                pystray.MenuItem("Tamamen Çıkış", lambda _i, _it: self.root.after(0, self._exit_from_tray)),
+            )
+            tray = pystray.Icon("VORION", icon_img, "V.O.R.I.O.N — Arka Planda Çalışıyor", menu)
+            self._tray_icon = tray
+            def _run_tray():
+                try:
+                    tray.run()
+                except Exception:
+                    self._tray_icon = None
+            threading.Thread(target=_run_tray, daemon=True).start()
+        except Exception:
+            self._tray_icon = None
+
+    def _hide_to_tray(self):
+        """Pencereyi kapatmadan görev çubuğu sistem tepsisine gizler; arka planda çalışmaya devam eder."""
+        if self._tray_icon is not None:
+            try:
+                self.root.withdraw()
+                return
+            except Exception:
+                pass
+        # pystray kullanılamıyorsa normal küçült
+        try:
+            self.root.iconify()
+        except Exception:
+            self._shutdown()
+
+    def _restore_from_tray(self):
+        try:
+            self.root.deiconify()
+            self.root.lift()
+            self.root.focus_force()
+        except Exception:
+            pass
+
+    def _exit_from_tray(self):
+        try:
+            if self._tray_icon is not None:
+                self._tray_icon.stop()
+                self._tray_icon = None
+        except Exception:
+            pass
+        self._shutdown()
+
+    # ── Global Hızlı Komut Paleti (Alt + Space) ──────────────────────────────
+    def _register_global_alt_space(self):
+        try:
+            import keyboard
+            keyboard.add_hotkey("alt+space", lambda: self.root.after(0, self._open_quick_command_palette))
+        except Exception:
+            pass
+
+    def _open_quick_command_palette(self):
+        """Hangi uygulamada olunursa olunsun ekranın ortasında açılan tek satırlık hızlı komut çubuğu."""
+        if self._quick_palette_win and self._quick_palette_win.winfo_exists():
+            try:
+                self._quick_palette_win.destroy()
+            except Exception:
+                pass
+            self._quick_palette_win = None
+            return
+
+        pal = tk.Toplevel(self.root)
+        pal.overrideredirect(True)
+        pal.attributes("-topmost", True)
+        pal.configure(bg=C_PRI)
+        self._quick_palette_win = pal
+
+        w, h = 580, 108
+        sw = self.root.winfo_screenwidth()
+        sh = self.root.winfo_screenheight()
+        pal.geometry(f"{w}x{h}+{(sw - w) // 2}+{int(sh * 0.28)}")
+
+        inner = tk.Frame(pal, bg=C_PANEL, padx=16, pady=12)
+        inner.pack(fill="both", expand=True, padx=2, pady=2)
+
+        hdr = tk.Frame(inner, bg=C_PANEL)
+        hdr.pack(fill="x", pady=(0, 6))
+        tk.Label(hdr, text="⚡ V.O.R.I.O.N Hızlı Komut Paleti", fg=C_PRI, bg=C_PANEL, font=font_body_bold(9)).pack(side="left")
+        tk.Label(hdr, text="not: ... · 5 dk zamanlayıcı · pano · steam aç · ESC kapat", fg=C_SUBTEXT, bg=C_PANEL, font=font_body(7)).pack(side="right")
+
+        cmd_var = tk.StringVar()
+        ent = tk.Entry(
+            inner, textvariable=cmd_var, fg=C_TEXT, bg=C_CARD, insertbackground=C_PRI,
+            font=font_body(12), borderwidth=0, highlightthickness=1, highlightbackground=C_PRI,
+        )
+        ent.pack(fill="x", ipady=8)
+        status_lbl = tk.Label(inner, text="", fg=C_GREEN, bg=C_PANEL, font=font_body(8), anchor="w")
+        status_lbl.pack(fill="x", pady=(4, 0))
+
+        def _close(_e=None):
+            if pal.winfo_exists():
+                pal.destroy()
+            self._quick_palette_win = None
+
+        def _run_cmd(_e=None):
+            raw = cmd_var.get().strip()
+            if not raw:
+                _close()
+                return
+            low = raw.lower()
+            if low.startswith("not:") or low.startswith("not "):
+                note_txt = raw.split(":", 1)[1].strip() if ":" in raw else raw[4:].strip()
+                if note_txt and hasattr(self, "_note_var"):
+                    self._note_var.set(note_txt)
+                    self._add_quick_note()
+                    self._show_toast(f"📝 Not eklendi: {note_txt[:40]}")
+                _close()
+                return
+            if low in ("pano", "clipboard", "/pano"):
+                try:
+                    from core.clipboard_history import ClipboardHistory
+                    ch = ClipboardHistory()
+                    latest = ch.find_latest("any", "")
+                    if latest:
+                        self.root.clipboard_clear()
+                        self.root.clipboard_append(latest)
+                        self._show_toast(f"📋 Panoya kopyalandı: {latest[:42]}")
+                    else:
+                        self._show_toast("📋 Pano geçmişi boş.")
+                except Exception:
+                    pass
+                _close()
+                return
+            _close()
+            self._handle_submitted_text(raw)
+
+        ent.bind("<Return>", _run_cmd)
+        ent.bind("<KP_Enter>", _run_cmd)
+        ent.bind("<Escape>", _close)
+        pal.bind("<Escape>", _close)
+        pal.bind("<FocusOut>", lambda _e: pal.after(150, lambda: _close() if (pal.winfo_exists() and not pal.focus_get()) else None))
+        ent.focus_force()
+
+    # ── Tıklanabilir İptal Edilebilir Arka Plan İşlem Kuyruğu Popover ────────
+    def _open_task_queue_popover(self):
+        if self._task_queue_popup and self._task_queue_popup.winfo_exists():
+            self._task_queue_popup.destroy()
+            self._task_queue_popup = None
+            return
+        from services import task_queue
+        pop = tk.Toplevel(self.root)
+        pop.overrideredirect(True)
+        pop.attributes("-topmost", True)
+        pop.configure(bg=C_PRI)
+        self._task_queue_popup = pop
+
+        box = tk.Frame(pop, bg=C_PANEL, padx=12, pady=10)
+        box.pack(padx=1, pady=1)
+
+        hdr = tk.Frame(box, bg=C_PANEL)
+        hdr.pack(fill="x", pady=(0, 6))
+        tk.Label(hdr, text="⏳ Arka Plan İşlem Kuyruğu", fg=C_PRI, bg=C_PANEL, font=font_body_bold(9)).pack(side="left")
+        tk.Button(
+            hdr, text="✕", command=lambda: pop.destroy() if pop.winfo_exists() else None,
+            fg=C_SUBTEXT, bg=C_PANEL, font=font_body_bold(9), borderwidth=0, cursor="hand2",
+        ).pack(side="right")
+
+        tasks = task_queue.list_tasks(limit=8)
+        if not tasks:
+            tk.Label(box, text="Aktif veya son görev yok.", fg=C_SUBTEXT, bg=C_PANEL, font=font_body(8), width=36, anchor="w").pack(pady=6)
+        else:
+            for t in tasks:
+                row = tk.Frame(box, bg=C_CARD, padx=8, pady=6)
+                row.pack(fill="x", pady=2)
+                st = t.get("status", "")
+                pct = t.get("progress", 0)
+                badge = "✓" if st == "done" else ("✕" if st in ("error", "cancelled") else f"%{pct}")
+                col = C_GREEN if st == "done" else (C_RED if st in ("error", "cancelled") else C_GOLD)
+                tk.Label(row, text=f"[{badge}] {t.get('title', '')[:32]}", fg=col, bg=C_CARD, font=font_body_bold(8), anchor="w", width=34).pack(side="left")
+                if st in ("queued", "running"):
+                    tk.Button(
+                        row, text="İptal", command=lambda tid=t["id"]: (task_queue.cancel(tid), pop.destroy()),
+                        fg="#FFFFFF", bg=C_RED, font=font_body_bold(7), borderwidth=0, cursor="hand2", padx=6, pady=2,
+                    ).pack(side="right", padx=(6, 0))
+
+        pop.update_idletasks()
+        pw, ph = pop.winfo_reqwidth(), pop.winfo_reqheight()
+        rx = max(16, self.root.winfo_rootx() + self.root.winfo_width() - pw - 24)
+        ry = max(56, self.root.winfo_rooty() + 56)
+        pop.geometry(f"{pw}x{ph}+{rx}+{ry}")
+        pop.bind("<Escape>", lambda _e: pop.destroy() if pop.winfo_exists() else None)
+        pop.focus_force()
+
+    # ── Ders & Toplantı Kaydedici (Canlı Kayıt + Transkript + Özet) ──────────
+    def _toggle_meeting_recorder(self):
+        from services import meeting_recorder, task_queue
+        rec = meeting_recorder.RECORDER
+        if not rec.is_recording:
+            res = rec.start("Ders_Toplanti")
+            if res.get("ok"):
+                self.write_log("SYS: 🎙 Ders / Toplantı kaydı başlatıldı. Bitirmek için '+' → Ders / Toplantı Kaydedici'ye tekrar tıkla.")
+                self._speak_vorion_voice("Ders ve toplantı kaydı başlatıldı.")
+                self._show_toast("🎙 Ders / Toplantı kaydı başladı")
+            else:
+                self.write_log(f"ERR: Kayıt başlatılamadı: {res.get('error', '')}")
+        else:
+            res = rec.stop()
+            if res.get("ok") and res.get("path"):
+                self.write_log(f"SYS: ⏹ {res.get('message', 'Kayıt durduruldu.')} Transkript ve özet hazırlanıyor...")
+                self._speak_vorion_voice("Kayıt durduruldu, şimdi özet ve sınav noktalarını hazırlıyorum.")
+                task_queue.submit(
+                    "meeting_summary",
+                    f"Ders/Toplantı Özeti ({res.get('duration_sec', 0)} sn)",
+                    meeting_recorder.analyze_recording,
+                    res["path"],
+                )
+            else:
+                self.write_log(f"ERR: Kayıt durdurulamadı: {res.get('error', '')}")
+
+    # ── Tek Tıkla yt-dlp Güncelleyici ────────────────────────────────────────
+    def _run_yt_dlp_update(self):
+        from services import task_queue, youtube_downloader
+        self.write_log("SYS: ↻ yt-dlp arka planda güncelleniyor...")
+        task_queue.submit("yt_dlp_update", "yt-dlp Güncellemesi", youtube_downloader.update_yt_dlp)
 
 
 JarvisUI = VorionUI

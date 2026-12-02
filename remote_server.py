@@ -471,7 +471,7 @@ class VorionRemoteServer:
         self.on_file_received = None    # fn(info: dict)
         self.username, self._pass_salt, self._pass_hash, self._sync_topic, self.gmail = self._load_credentials()
 
-    def create_pair_uri(self, ttl_sec: int = 300) -> dict:
+    def create_pair_uri(self, ttl_sec: int = 60) -> dict:
         """5 dakika geçerli, tek kullanımlık QR eşleştirme URI'si üretir."""
         code = secrets.token_urlsafe(24)
         exp = int(time.time()) + max(60, int(ttl_sec))

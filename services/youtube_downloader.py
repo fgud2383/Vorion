@@ -1,12 +1,15 @@
 """
-V.O.R.I.O.N — YouTube Video & Ses İndirici (yt-dlp, v2.5.1)
-MP4 (1080p / 720p / 480p / En İyi) ve MP3 (320kbps / 192kbps / 128kbps)
-formatlarında arka plan ilerleme raporlamalı indirme yapar.
+V.O.R.I.O.N — YouTube Video & Ses İndirici (yt-dlp + Otomatik Güncelleyici)
+- MP4 (1080p / 720p / 480p / En İyi) ve MP3 (320 / 192 / 128 kbps) indirme.
+- Tek tıkla veya algoritma/HTTP 403 hatasında otomatik `yt-dlp -U` / pip güncellemesi.
+- İptal edilebilir arka plan görev kuyruğu (`cancel_check`) desteği.
 """
 
 from __future__ import annotations
 
 import shutil
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any, Callable
 
@@ -15,6 +18,11 @@ from services.url_analyzer import classify_url
 VIDEO_QUALITIES = ("1080p", "720p", "480p", "best")
 AUDIO_QUALITIES = ("320", "192", "128")
 
+_ALGO_ERROR_HINTS = (
+    "403", "forbidden", "signature", "nsig", "extractor", "unable to extract",
+    "sign in to confirm", "po token", "jsinterp", "player", "http error",
+)
+
 
 def get_downloads_dir() -> Path:
     d = Path.home() / "Downloads" / "VORION_Indirilenler"
@@ -22,16 +30,72 @@ def get_downloads_dir() -> Path:
     return d
 
 
+def update_yt_dlp(progress_cb: Callable[[int, str], None] | None = None) -> dict[str, Any]:
+    """
+    yt-dlp ikilisini veya Python paketini en güncel sürüme yükseltir.
+    - Önce varsa harici `yt-dlp -U` dener.
+    - Kaynak/venv kurulumunda `python -m pip install -U yt-dlp` çalıştırır.
+    """
+    def _prog(pct: int, msg: str) -> None:
+        if callable(progress_cb):
+            try:
+                progress_cb(pct, msg)
+            except Exception:
+                pass
+
+    _prog(15, "yt-dlp güncelleniyor...")
+    creation = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+    # 1. Kurulu yt-dlp CLI ikilisi varsa -U dene
+    yt_bin = shutil.which("yt-dlp")
+    if yt_bin and not getattr(sys, "frozen", False):
+        pass  # venv içindeysek pip daha güvenilirdir
+
+    if getattr(sys, "frozen", False):
+        if yt_bin:
+            try:
+                r = subprocess.run([yt_bin, "-U"], capture_output=True, text=True, timeout=60, creationflags=creation)
+                out = (r.stdout or r.stderr or "").strip()
+                if r.returncode == 0:
+                    _prog(100, "yt-dlp güncellendi.")
+                    return {"ok": True, "message": f"yt-dlp güncellendi: {out[:160]}"}
+            except Exception as exc:
+                return {"ok": False, "error": f"yt-dlp güncellenemedi: {exc}"}
+        return {"ok": False, "error": "Paketli sürümde harici yt-dlp.exe bulunamadı; yeni V.O.R.I.O.N sürümünü yükleyin."}
+
+    try:
+        r = subprocess.run(
+            [sys.executable, "-m", "pip", "install", "--upgrade", "--quiet", "yt-dlp"],
+            capture_output=True,
+            text=True,
+            timeout=90,
+            creationflags=creation,
+        )
+        if r.returncode == 0:
+            _prog(100, "yt-dlp en son sürüme güncellendi!")
+            return {"ok": True, "message": "yt-dlp başarıyla en son sürüme güncellendi."}
+        err = (r.stderr or r.stdout or "pip hatası").strip()
+        return {"ok": False, "error": f"yt-dlp güncelleme hatası: {err[:180]}"}
+    except Exception as exc:
+        return {"ok": False, "error": f"yt-dlp güncellenemedi: {exc}"}
+
+
+def _looks_like_algo_error(err_text: str) -> bool:
+    low = str(err_text or "").lower()
+    return any(h in low for h in _ALGO_ERROR_HINTS)
+
+
 def download_youtube(
     url: str,
     fmt: str = "mp4",
     quality: str = "720p",
     progress_cb: Callable[[int, str], None] | None = None,
+    cancel_check: Callable[[], bool] | None = None,
+    auto_update_on_error: bool = True,
 ) -> dict[str, Any]:
     """
     yt-dlp kullanarak YouTube videosunu MP4 veya MP3 olarak indirir.
-    fmt: 'mp4' | 'mp3'
-    quality: video için '1080p'|'720p'|'480p'|'best', ses için '320'|'192'|'128'
+    Algoritma/HTTP 403 hatasında otomatik `yt-dlp` güncellemesi yapıp 1 kez yeniden dener.
     """
     info = classify_url(url)
     if info.get("kind") != "youtube":
@@ -54,56 +118,58 @@ def download_youtube(
     q_clean = str(quality or ("192" if fmt_clean == "mp3" else "720p")).strip().lower().replace("kbps", "")
     has_ffmpeg = bool(shutil.which("ffmpeg"))
 
-    saved_files: list[str] = []
+    def _attempt_download() -> dict[str, Any]:
+        saved_files: list[str] = []
 
-    def _hook(d: dict[str, Any]) -> None:
-        st = d.get("status")
-        if st == "downloading":
-            total = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
-            dl = d.get("downloaded_bytes") or 0
-            pct = int(min(95, (dl / total) * 90)) if total else 35
-            _prog(pct, f"İndiriliyor... %{pct}")
-        elif st == "finished":
-            fn = d.get("filename")
-            if fn:
-                saved_files.append(str(fn))
-            _prog(96, "Dosya işleniyor...")
+        def _hook(d: dict[str, Any]) -> None:
+            if callable(cancel_check) and cancel_check():
+                raise RuntimeError("Kullanıcı tarafından iptal edildi.")
+            st = d.get("status")
+            if st == "downloading":
+                total = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
+                dl = d.get("downloaded_bytes") or 0
+                pct = int(min(95, (dl / total) * 90)) if total else 35
+                _prog(pct, f"İndiriliyor... %{pct}")
+            elif st == "finished":
+                fn = d.get("filename")
+                if fn:
+                    saved_files.append(str(fn))
+                _prog(96, "Dosya işleniyor...")
 
-    ydl_opts: dict[str, Any] = {
-        "outtmpl": str(out_dir / "%(title).90s [%(id)s].%(ext)s"),
-        "noplaylist": True,
-        "quiet": True,
-        "no_warnings": True,
-        "progress_hooks": [_hook],
-        "restrictfilenames": False,
-    }
+        ydl_opts: dict[str, Any] = {
+            "outtmpl": str(out_dir / "%(title).90s [%(id)s].%(ext)s"),
+            "noplaylist": True,
+            "quiet": True,
+            "no_warnings": True,
+            "progress_hooks": [_hook],
+            "restrictfilenames": False,
+        }
 
-    if fmt_clean == "mp3":
-        bitrate = q_clean if q_clean in AUDIO_QUALITIES else "192"
-        ydl_opts["format"] = "bestaudio/best"
-        if has_ffmpeg:
-            ydl_opts["postprocessors"] = [{
-                "key": "FFmpegExtractAudio",
-                "preferredcodec": "mp3",
-                "preferredquality": bitrate,
-            }]
-    else:
-        height_map = {"1080p": 1080, "720p": 720, "480p": 480}
-        h = height_map.get(q_clean)
-        if has_ffmpeg:
-            ydl_opts["format"] = (
-                f"bestvideo[height<={h}][ext=mp4]+bestaudio[ext=m4a]/best[height<={h}][ext=mp4]/best[height<={h}]/best"
-                if h else "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best"
-            )
-            ydl_opts["merge_output_format"] = "mp4"
+        if fmt_clean == "mp3":
+            bitrate = q_clean if q_clean in AUDIO_QUALITIES else "192"
+            ydl_opts["format"] = "bestaudio/best"
+            if has_ffmpeg:
+                ydl_opts["postprocessors"] = [{
+                    "key": "FFmpegExtractAudio",
+                    "preferredcodec": "mp3",
+                    "preferredquality": bitrate,
+                }]
         else:
-            ydl_opts["format"] = (
-                f"best[height<={h}][ext=mp4]/best[height<={h}]/best[ext=mp4]/best"
-                if h else "best[ext=mp4]/best"
-            )
+            height_map = {"1080p": 1080, "720p": 720, "480p": 480}
+            h = height_map.get(q_clean)
+            if has_ffmpeg:
+                ydl_opts["format"] = (
+                    f"bestvideo[height<={h}][ext=mp4]+bestaudio[ext=m4a]/best[height<={h}][ext=mp4]/best[height<={h}]/best"
+                    if h else "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best"
+                )
+                ydl_opts["merge_output_format"] = "mp4"
+            else:
+                ydl_opts["format"] = (
+                    f"best[height<={h}][ext=mp4]/best[height<={h}]/best[ext=mp4]/best"
+                    if h else "best[ext=mp4]/best"
+                )
 
-    _prog(8, "YouTube video bilgisi alınıyor...")
-    try:
+        _prog(8, "YouTube video bilgisi alınıyor...")
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             meta = ydl.extract_info(info["url"], download=True)
             title = str((meta or {}).get("title") or info["video_id"])
@@ -127,5 +193,21 @@ def download_youtube(
             "folder": str(out_dir),
             "message": f"✅ '{title}' ({fmt_clean.upper()} / {q_clean}) indirildi → {final_path or out_dir}",
         }
+
+    try:
+        return _attempt_download()
     except Exception as exc:
-        return {"ok": False, "error": f"YouTube indirme hatası: {exc}", "folder": str(out_dir)}
+        err_str = str(exc)
+        if "iptal edildi" in err_str.lower():
+            return {"ok": False, "cancelled": True, "error": "İndirme iptal edildi.", "folder": str(out_dir)}
+        if auto_update_on_error and _looks_like_algo_error(err_str):
+            _prog(12, "YouTube algoritması değişmiş olabilir — yt-dlp otomatik güncelleniyor...")
+            upd = update_yt_dlp()
+            if upd.get("ok"):
+                try:
+                    import importlib
+                    importlib.reload(yt_dlp)
+                    return _attempt_download()
+                except Exception as exc2:
+                    return {"ok": False, "error": f"yt-dlp güncellendi ancak indirme başarısız: {exc2}", "folder": str(out_dir)}
+        return {"ok": False, "error": f"YouTube indirme hatası: {err_str}", "folder": str(out_dir)}

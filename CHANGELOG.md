@@ -1,5 +1,20 @@
 # Değişiklik Günlüğü (Changelog)
 
+## [v3.0] — 2026-12-02 (Büyük Sürüm: Sistem Tepsisi, Gerçek VAD, OCR, OAuth2, SM-2, Alt+Space & Ollama)
+- **Sistem Tepsisi & Arka Planda Çalışma (`pystray`):** Pencere gizlenince veya kapatılınca görev çubuğundaki tepsi simgesinde arka planda çalışmaya devam eder.
+- **`yt-dlp` Otomatik Güncelleyici:** Algoritma/HTTP 403 hatasında otomatik güncelleme + tek tıkla `↻ yt-dlp Güncelle`.
+- **Taranmış PDF'ler İçin OCR Desteği (`pypdfium2`):** Metin katmansız PDF'ler sayfa görüntülerine çevrilip yerel OCR veya Gemini Vision ile okunur.
+- **Gerçek VAD (`core/vad_engine.py`):** 300–3400 Hz insan konuşma spektrumu + ZCR + uyarlamalı gürültü tabanı filtresi (klavye, fan ve kapı seslerini eler).
+- **4 Haneli PIN Brute-Force Kilidi & Windows Hello (`core/pin_security.py`):** 5 yanlış denemeden sonra artan kilit (`30 sn → 2 dk → 10 dk`) ve Windows Hello doğrulaması.
+- **Google Drive Tek Tıkla OAuth2 + PKCE (`services/drive_service.py`):** Tarayıcıda Google ile Bağlan akışı ve `refresh_token` ile otomatik yenileme.
+- **60 Saniyelik Tek Kullanımlık QR Eşleştirme:** Süre 60 saniyeye indirildi; süre dolunca otomatik geçersiz olur.
+- **Ders & Toplantı Kaydedici (`services/meeting_recorder.py`):** Canlı ses kaydı → Konuşmacı Bazlı Özet, Yapılacaklar Listesi ve Sınavda Çıkabilecek Noktalar.
+- **Aralıklı Tekrar (SM-2 · `services/spaced_repetition.py`):** Bilgi kartlarında Zor/Orta/Kolay puanlama ve Proaktif Günlük Özet entegrasyonu.
+- **İptal Edilebilir İşlem Kuyruğu Paneli:** Sağ üstte canlı `%` ilerleme ve `İptal` butonlu görev kuyruğu.
+- **Global Hızlı Komut Paleti (`Alt + Space`):** Hangi uygulamada olunursa olunsun ekran ortasında açılan tek satırlık hızlı komut çubuğu.
+- **Çevrimdışı Yerel LLM (Ollama · `services/ollama_client.py`):** İnternet kesildiğinde sohbet ve yerel belge (Mini RAG) sorularını Ollama üzerinden yanıtlar.
+- **Sürüm Numaralandırma Politikası:** Geçmiş sürümler `v2.1`'den başlayarak ondalık (`v2.1`–`v2.9`) düzenlendi; büyük güncellemelerde tam sayı (`v3.0`) artar.
+
 ## [v2.5.1] — 2026-11-30 (Ses Tekilleştirme, YouTube İndirici & 11 Kararlılık Güncellemesi)
 - **Tekilleştirilmiş V.O.R.I.O.N Sesi & Türkçe Günlük Özet:** Günlük Özet ve sohbet *"Dinle"* butonları V.O.R.I.O.N'un kendi orijinal Gemini Live sesini kullanır; çevrimdışında Türkçe SAPI sesine düşer.
 - **Akıllı Gürültü Filtresi (STT):** RMS eşiği ile sessiz ortamlarda tekrar eden *"Ses çözümleme hatası"* giderildi.

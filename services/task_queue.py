@@ -60,10 +60,10 @@ def remove_listener(cb: Callable[[dict[str, Any]], None]) -> None:
             _LISTENERS.remove(cb)
 
 
-def _accepts_progress_cb(func: Callable[..., Any]) -> bool:
+def _accepts_param(func: Callable[..., Any], param_name: str) -> bool:
     try:
         sig = inspect.signature(func)
-        if "progress_cb" in sig.parameters:
+        if param_name in sig.parameters:
             return True
         for p in sig.parameters.values():
             if p.kind == inspect.Parameter.VAR_KEYWORD:
@@ -71,6 +71,34 @@ def _accepts_progress_cb(func: Callable[..., Any]) -> bool:
     except Exception:
         pass
     return False
+
+
+def _accepts_progress_cb(func: Callable[..., Any]) -> bool:
+    return _accepts_param(func, "progress_cb")
+
+
+def cancel(task_id: str) -> bool:
+    """Çalışan veya sıradaki bir görevi iptal olarak işaretler."""
+    with _LOCK:
+        t = _TASKS.get(str(task_id or ""))
+        if not t or t["status"] in ("done", "error", "cancelled"):
+            return False
+        t["cancelled"] = True
+        if t["status"] == "queued":
+            t["status"] = "cancelled"
+            t["message"] = "İptal edildi"
+            t["finished_at"] = time.time()
+        else:
+            t["message"] = "İptal ediliyor..."
+        snap = _snapshot(t)
+    _notify(snap)
+    return True
+
+
+def is_cancelled(task_id: str) -> bool:
+    with _LOCK:
+        t = _TASKS.get(str(task_id or ""))
+        return bool(t and t.get("cancelled"))
 
 
 def submit(kind: str, title: str, func: Callable[..., Any], *args: Any, **kwargs: Any) -> str:
@@ -112,7 +140,7 @@ def submit(kind: str, title: str, func: Callable[..., Any], *args: Any, **kwargs
     def _runner() -> None:
         with _LOCK:
             t = _TASKS.get(tid)
-            if not t:
+            if not t or t.get("cancelled"):
                 return
             t["status"] = "running"
             t["progress"] = 5
@@ -123,16 +151,22 @@ def submit(kind: str, title: str, func: Callable[..., Any], *args: Any, **kwargs
         call_kwargs = dict(kwargs)
         if "progress_cb" not in call_kwargs and _accepts_progress_cb(func):
             call_kwargs["progress_cb"] = _update
+        if "cancel_check" not in call_kwargs and _accepts_param(func, "cancel_check"):
+            call_kwargs["cancel_check"] = lambda: is_cancelled(tid)
 
         try:
             res = func(*args, **call_kwargs)
+            is_cancelled_res = is_cancelled(tid) or (isinstance(res, dict) and res.get("cancelled") is True)
             is_err = isinstance(res, dict) and res.get("ok") is False
             with _LOCK:
                 t = _TASKS.get(tid)
                 if t:
                     t["result"] = res
                     t["finished_at"] = time.time()
-                    if is_err:
+                    if is_cancelled_res:
+                        t["status"] = "cancelled"
+                        t["message"] = "İptal edildi"
+                    elif is_err:
                         t["status"] = "error"
                         t["error"] = str(res.get("error") or res.get("message") or "İşlem başarısız.")
                         t["message"] = t["error"]

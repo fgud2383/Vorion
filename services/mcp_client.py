@@ -142,7 +142,7 @@ class _StdioMcpSession:
                 self._send_and_recv("initialize", {
                     "protocolVersion": "2024-11-05",
                     "capabilities": {},
-                    "clientInfo": {"name": "VORION", "version": "2.5.1"},
+                    "clientInfo": {"name": "VORION", "version": "3.0"},
                 }, timeout=timeout)
                 try:
                     notif = json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}) + "\n"

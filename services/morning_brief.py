@@ -87,17 +87,29 @@ def build_morning_brief(today: datetime.date | None = None) -> dict[str, Any]:
             recent_notes.append(f"📝 {txt[:90]}")
     items.extend(recent_notes[:2])
 
+    # Aralıklı Tekrar (SM-2) zamanı gelen bilgi kartları
+    due_cards = []
+    try:
+        from services import spaced_repetition
+        due_cards = spaced_repetition.get_due_cards(limit=5)
+        if due_cards:
+            items.append(f"🃏 Tekrar zamanı gelen {len(due_cards)} bilgi kartın var (örn. {due_cards[0].get('front', '')[:48]})")
+    except Exception:
+        due_cards = []
+
     if not items:
         items.append("✨ Bugün için kayıtlı acil görev veya sınav görünmüyor. Yeni bir çalışma hedefi belirleyebilirsin.")
 
     spoken_parts = [f"{greeting}! Bugün {cur_date.strftime('%d.%m.%Y')}."]
     if exam_lines:
         spoken_parts.append("Yaklaşan sınavlar: " + " ".join(e.lstrip("🎯📅 ").strip() for e in exam_lines[:2]))
+    if due_cards:
+        spoken_parts.append(f"Aralıklı tekrar zamanı gelen {len(due_cards)} bilgi kartın hazır.")
     if active_rems:
         spoken_parts.append(f"Bekleyen {len(active_rems)} anımsatıcın var: " + ", ".join(r.lstrip("⏰ ").strip() for r in active_rems[:2]) + ".")
     if recent_notes:
         spoken_parts.append("Önemli notun: " + recent_notes[0].lstrip("📝 ").strip() + ".")
-    if not (exam_lines or active_rems or recent_notes):
+    if not (exam_lines or active_rems or recent_notes or due_cards):
         spoken_parts.append("Programın şimdilik sakin görünüyor. Hazırsan bugünkü ilk hedefle başlayalım.")
 
     brief_text = " ".join(spoken_parts)[:520]

@@ -307,6 +307,69 @@ def _extract_pdf_text(file_path: Path, max_chars: int = 45000) -> str:
         return ""
 
 
+def _render_scanned_pdf_pages(file_path: Path, max_pages: int = 10, max_width: int = 1400) -> list[bytes]:
+    """Taranmış (görsel) PDF sayfalarını pypdfium2 ile JPEG karelerine dönüştürür."""
+    images: list[bytes] = []
+    try:
+        import io as _io
+        import pypdfium2 as pdfium  # type: ignore
+        from PIL import Image
+        pdf = pdfium.PdfDocument(str(file_path))
+        total = min(len(pdf), max_pages)
+        for i in range(total):
+            page = pdf[i]
+            bmp = page.render(scale=1.6)
+            pil_img = bmp.to_pil()
+            if pil_img.width > max_width:
+                ratio = max_width / float(pil_img.width)
+                pil_img = pil_img.resize((max_width, max(1, int(pil_img.height * ratio))), Image.Resampling.BILINEAR)
+            buf = _io.BytesIO()
+            pil_img.convert("RGB").save(buf, format="JPEG", quality=78, optimize=True)
+            images.append(buf.getvalue())
+            page.close()
+        pdf.close()
+    except Exception:
+        pass
+    return images
+
+
+def _run_local_ocr_on_images(jpg_list: list[bytes]) -> str:
+    """Varsa RapidOCR veya Tesseract ile yerel OCR çalıştırır; yoksa boş döner."""
+    if not jpg_list:
+        return ""
+    # 1. RapidOCR (ONNX, hafif & hızlı)
+    try:
+        from rapidocr_onnxruntime import RapidOCR  # type: ignore
+        engine = RapidOCR()
+        parts: list[str] = []
+        for idx, jpg in enumerate(jpg_list, start=1):
+            res, _ = engine(jpg)
+            if res:
+                txt = "\n".join(str(item[1]) for item in res if len(item) > 1 and item[1])
+                if txt.strip():
+                    parts.append(f"--- Sayfa {idx} (OCR) ---\n{txt.strip()}")
+        if parts:
+            return "\n\n".join(parts)
+    except Exception:
+        pass
+    # 2. Tesseract (pytesseract)
+    try:
+        import io as _io
+        import pytesseract  # type: ignore
+        from PIL import Image
+        parts = []
+        for idx, jpg in enumerate(jpg_list, start=1):
+            im = Image.open(_io.BytesIO(jpg))
+            txt = pytesseract.image_to_string(im, lang="tur+eng").strip()
+            if txt:
+                parts.append(f"--- Sayfa {idx} (OCR) ---\n{txt}")
+        if parts:
+            return "\n\n".join(parts)
+    except Exception:
+        pass
+    return ""
+
+
 def _build_content_parts(file_rec: dict, file_path: Path) -> list:
     ext = file_rec.get("ext", "").lower()
     raw = file_path.read_bytes()
@@ -314,10 +377,25 @@ def _build_content_parts(file_rec: dict, file_path: Path) -> list:
         extracted = _extract_pdf_text(file_path, max_chars=45000)
         if len(extracted) >= 60:
             return [types.Part.from_text(text=f"[PDF Belgesi: {file_rec['name']}]\n{extracted}")]
-        # Taranmış (görsel) PDF ise doğrudan binary gönder (<= 14 MB)
+        # Taranmış (metin katmansız / fotoğraf) PDF -> sayfaları JPEG'e çevirip Yerel OCR veya Gemini Vision'a gönder
+        rendered = _render_scanned_pdf_pages(file_path, max_pages=10)
+        if rendered:
+            ocr_txt = _run_local_ocr_on_images(rendered)
+            if len(ocr_txt) >= 60:
+                return [types.Part.from_text(text=f"[Taranmış PDF - OCR: {file_rec['name']}]\n{ocr_txt[:45000]}")]
+            # Gemini Vision OCR: her sayfayı yüksek okunabilirlikli JPEG olarak gönder
+            parts: list = [
+                types.Part.from_text(
+                    text=f"[Taranmış PDF Belgesi: {file_rec['name']} ({len(rendered)} sayfa görsel OCR)]"
+                )
+            ]
+            for jpg in rendered:
+                parts.append(types.Part.from_bytes(data=jpg, mime_type="image/jpeg"))
+            return parts
+        # Yedek: doğrudan binary PDF gönder (<= 14 MB)
         if len(raw) <= 14 * 1024 * 1024:
             return [types.Part.from_bytes(data=raw, mime_type="application/pdf")]
-        return [types.Part.from_text(text=f"[PDF Belgesi: {file_rec['name']}] (Görsel ağırlıklı büyük PDF; özet metin bulunamadı.)")]
+        return [types.Part.from_text(text=f"[PDF Belgesi: {file_rec['name']}] (Görsel ağırlıklı büyük PDF; metin okunamadı.)")]
     if ext in IMAGE_EXTS:
         mime = file_rec.get("mime") or "image/png"
         return [types.Part.from_bytes(data=raw, mime_type=mime)]

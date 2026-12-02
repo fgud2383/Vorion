@@ -17,7 +17,7 @@ from typing import Any
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-PAIRING_TTL_SECONDS = 300  # 5 dakika
+PAIRING_TTL_SECONDS = 60  # 60 saniye (tek kullanımlık, kısa ömürlü güvenlik)
 
 
 def _derive_key(pin: str, salt: bytes) -> bytes:

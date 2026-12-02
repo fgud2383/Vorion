@@ -28,6 +28,7 @@ _SENSITIVE_KEYS = frozenset({
     "video_api_key",
     "music_api_key",
     "google_drive_access_token",
+    "google_drive_refresh_token",
     "google_drive_client_secret",
 })
 _DPAPI_PREFIX = "dpapi:v1:"
