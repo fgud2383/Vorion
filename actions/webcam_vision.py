@@ -49,6 +49,9 @@ def _capture_frame() -> tuple[bool, str, Path | None]:
     tmp_path = Path(tempfile.mktemp(prefix="jarvis-cam-", suffix=".png"))
 
     cap = cv2.VideoCapture(0)
+    if cap.isOpened():
+        cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
+        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
     if not cap.isOpened():
         return (
             False,
@@ -81,6 +84,45 @@ def _capture_frame() -> tuple[bool, str, Path | None]:
         return False, f"Webcam hatası: {exc}", None
     finally:
         cap.release()
+
+
+# ── Canlı JPEG karesinden doğrudan ayrıntılı cisim tanıma ────────────────────
+def analyze_jpeg_bytes(jpeg_bytes: bytes, question: str = "") -> str:
+    """
+    Açık webcam akışından alınan HD JPEG karesindeki cisimleri (örn. elma, bardak,
+    elektronik parça, metin, renk) ayrıntılı olarak tanır ve Türkçe yanıtlar.
+    """
+    if not jpeg_bytes:
+        return "Kameradan görüntü alınamadı."
+    api_key = str(get_app_config_value("gemini_api_key", "") or "").strip()
+    if not api_key:
+        return "Kamera analizi için Gemini API anahtarı gerekli."
+    q = (question or "").strip() or "Kamerada tutulan veya öne çıkan nesneyi net biçimde tanımla."
+    prompt = (
+        "Sen V.O.R.I.O.N'sun. Bu yüksek çözünürlüklü kamera görüntüsüne çok dikkatli bak. "
+        "Özellikle kullanıcının elinde tuttuğu veya kameraya gösterdiği nesneyi (ör. elma, telefon, kalem, devre kartı, kitap) "
+        "rengi, şekli ve üzerindeki yazılarla birlikte net, kısa ve kesin Türkçe cümleyle söyle. "
+        f"Kullanıcının sorusu: {q}"
+    )
+    try:
+        client = genai.Client(api_key=api_key)
+        for model in VISION_MODELS:
+            try:
+                resp = client.models.generate_content(
+                    model=model,
+                    contents=[
+                        types.Part.from_text(text=prompt),
+                        types.Part.from_bytes(data=jpeg_bytes, mime_type="image/jpeg"),
+                    ],
+                )
+                txt = (getattr(resp, "text", None) or "").strip()
+                if txt:
+                    return txt
+            except Exception:
+                continue
+    except Exception as exc:
+        return f"Kamera cisim tanıma hatası: {exc}"
+    return "Kameradaki nesne net olarak seçilemedi, biraz daha ışıklı tutabilir misin?"
 
 
 # ── Görüntü işleme ────────────────────────────────────────────────────────────

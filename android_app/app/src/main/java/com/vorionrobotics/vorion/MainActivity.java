@@ -567,6 +567,54 @@ public class MainActivity extends AppCompatActivity {
                     ? macAddress.trim()
                     : (secureVault != null ? secureVault.getSecret("pc_mac") : "");
             return SecureVault.sendWakeOnLan(targetMac, broadcastIp);
+        @JavascriptInterface
+        public String startBackgroundService() {
+            try {
+                Intent svc = new Intent(MainActivity.this, VorionForegroundService.class);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    startForegroundService(svc);
+                } else {
+                    startService(svc);
+                }
+                return "Arka plan servisi aktif.";
+            } catch (Exception e) {
+                return "Arka plan servisi hatası: " + e.getMessage();
+            }
+        }
+
+        @JavascriptInterface
+        public String scheduleReminderNotification(String title, String body, int delaySeconds) {
+            try {
+                final String t = (title == null || title.trim().isEmpty()) ? "V.O.R.I.O.N Hatırlatma" : title.trim();
+                final String b = (body == null || body.trim().isEmpty()) ? "Planladığın toplantı / hatırlatma zamanı geldi." : body.trim();
+                final long delayMs = Math.max(0L, (long) delaySeconds) * 1000L;
+                final android.app.NotificationManager nm =
+                        (android.app.NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                final String chId = "vorion_reminders";
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && nm != null) {
+                    android.app.NotificationChannel ch = new android.app.NotificationChannel(
+                            chId, "V.O.R.I.O.N Toplantı ve Hatırlatmalar",
+                            android.app.NotificationManager.IMPORTANCE_HIGH
+                    );
+                    nm.createNotificationChannel(ch);
+                }
+                new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+                    try {
+                        if (nm == null) return;
+                        android.app.Notification.Builder nb = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+                                ? new android.app.Notification.Builder(MainActivity.this, chId)
+                                : new android.app.Notification.Builder(MainActivity.this);
+                        nb.setContentTitle(t)
+                          .setContentText(b)
+                          .setSmallIcon(android.R.drawable.ic_dialog_info)
+                          .setAutoCancel(true);
+                        nm.notify((int) (System.currentTimeMillis() & 0x7fffffff), nb.build());
+                    } catch (Exception ignored) {}
+                }, delayMs);
+                return "Bildirim planlandı (" + delaySeconds + " sn sonra).";
+            } catch (Exception e) {
+                return "Bildirim planlanamadı: " + e.getMessage();
+            }
         }
     }
 

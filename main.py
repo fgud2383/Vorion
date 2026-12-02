@@ -524,6 +524,48 @@ class VorionLive:
                     fn(target_url)
                     return
 
+        # Steam'den oyun güncelleme ("Steam'den Rob Run'ı güncelle", "Rob Run güncelle")
+        steam_upd_m = _re.search(
+            r"(?:steam(?:'?den|den)?\s+)?([a-zçğıöşü0-9\s\.\-'’]{2,40}?)\s+(?:güncelle|guncelle|update)",
+            low_tr.strip(),
+        )
+        if steam_upd_m and any(k in low_tr for k in ("steam", "oyun", "rob run", "cs2", "rocket", "euro truck", "ranch", "dying light")):
+            game_q = steam_upd_m.group(1).strip()
+            game_q = _re.sub(r"^(?:steam(?:'?den|den)?\s+)", "", game_q).strip()
+            if game_q:
+                from services import steam_manager
+                r = steam_manager.update_steam_game(game_q)
+                msg = r.get("message", "Steam güncelleme komutu gönderildi.")
+                self.ui.write_log(f"VORION: {msg}")
+                self.speak_as_vorion(msg)
+                return
+
+        # Şifresiz / Keychain'siz Gmail mesaj gönderme ("gmail'den ...'a mesaj/mail at")
+        if ("gmail" in low_tr or "e-posta" in low_tr or "mail" in low_tr) and any(
+            k in low_tr for k in ("at", "gönder", "gonder", "yaz", "mesaj")
+        ):
+            from actions import gmail_send
+            to_m = _re.search(r"([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})", text)
+            to_addr = to_m.group(1) if to_m else ""
+            r = gmail_send.open_gmail_compose(to=to_addr, subject="", body="")
+            msg = r.get("message", "Gmail mesaj ekranı açıldı.")
+            self.ui.write_log(f"VORION: {msg}")
+            self.speak_as_vorion(msg)
+            return
+
+        # Ayrıntılı kamera cisim tanıma ("elimdeki ne", "bu ne", "kamerada ne görüyorsun")
+        if any(k in low_tr for k in ("elimdeki ne", "ne tutuyorum", "kameraya bak", "kamerada ne var", "kamerada ne görüyorsun", "kamerada ne goruyorsun", "gösterdiğim ne", "gosterdigim ne")):
+            from actions import webcam_vision
+            jpg = self._webcam_streamer.get_latest_frame() if self._webcam_streamer.is_active else None
+            if jpg:
+                reply = webcam_vision.analyze_jpeg_bytes(jpg, question=text)
+            else:
+                reply = webcam_vision.analyze_webcam(question=text)
+            self.ui.write_log(f"VORION: 📷 {reply}")
+            self._mascot_say(reply[:140], duration_ms=5000)
+            self.speak_as_vorion(reply)
+            return
+
         # "Steami aç / Steam'i aç / Steam ı aç" gibi doğrudan uygulama açma komutlarını anında çalıştır
         import re as _re
         app_m = _re.match(r"^([a-zçğıöşü0-9\s\.\-'’]{2,36})\s+(aç|ac|başlat|baslat)$", low_tr.strip())

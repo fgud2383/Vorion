@@ -2220,24 +2220,71 @@ class VorionUI:
         else:
             if not any(f["id"] == self._study_selected_file for f in files):
                 self._study_selected_file = files[0]["id"]
+            self._study_thumb_refs = []
             row = tk.Frame(self._study_files_strip, bg=C_PANEL)
             row.pack(fill="x", padx=8, pady=6)
             for f in files[:6]:
                 sel = (f["id"] == self._study_selected_file)
-                chip = tk.Frame(row, bg=C_HOVER if sel else C_CARD, highlightbackground=C_PRI if sel else C_BORDER, highlightthickness=1)
-                chip.pack(side="left", padx=(0, 6))
-                short = f["name"] if len(f["name"]) <= 20 else f["name"][:17] + "..."
-                tk.Button(
-                    chip, text=("🖼 " if f.get("is_image") else "📄 ") + short,
-                    command=lambda fid=f["id"]: self._study_select_file(fid),
-                    fg=C_PRI if sel else C_TEXT, bg=C_HOVER if sel else C_CARD,
-                    font=font_body_bold(8), borderwidth=0, cursor="hand2", padx=6, pady=3,
-                ).pack(side="left")
+                card_bg = "#151B28" if sel else C_CARD
+                chip = tk.Frame(
+                    row, bg=card_bg,
+                    highlightbackground=C_PRI if sel else C_BORDER,
+                    highlightthickness=2 if sel else 1,
+                )
+                chip.pack(side="left", padx=(0, 8), pady=2)
+
+                # Sol ince vurgu çubuğu
+                tk.Frame(chip, bg=C_PRI if sel else C_DIVIDER, width=3).pack(side="left", fill="y")
+
+                # Mini görsel önizleme veya renkli dosya tipi rozeti
+                ext = str(f.get("ext") or "").lower().lstrip(".")
+                thumb_added = False
+                if f.get("is_image"):
+                    try:
+                        fp = study.FILES_DIR / f.get("stored_name", "")
+                        if fp.exists():
+                            im = Image.open(fp).convert("RGB")
+                            im.thumbnail((34, 34), Image.Resampling.LANCZOS)
+                            ph = ImageTk.PhotoImage(im)
+                            self._study_thumb_refs.append(ph)
+                            tl = tk.Label(chip, image=ph, bg=card_bg, cursor="hand2")
+                            tl.pack(side="left", padx=(6, 4), pady=4)
+                            tl.bind("<Button-1>", lambda _e, fid=f["id"]: self._study_select_file(fid))
+                            thumb_added = True
+                    except Exception:
+                        pass
+                if not thumb_added:
+                    badge_col = "#EF4444" if ext == "pdf" else ("#3B82F6" if ext in ("doc", "docx") else C_GREEN)
+                    bl = tk.Label(
+                        chip, text=(ext or "DOSYA").upper()[:4], fg="#FFFFFF", bg=badge_col,
+                        font=font_body_bold(7), padx=5, pady=3, cursor="hand2",
+                    )
+                    bl.pack(side="left", padx=(6, 4), pady=5)
+                    bl.bind("<Button-1>", lambda _e, fid=f["id"]: self._study_select_file(fid))
+
+                info_col = tk.Frame(chip, bg=card_bg, cursor="hand2")
+                info_col.pack(side="left", padx=(2, 6), pady=3)
+                raw_name = str(f.get("name") or "Belge")
+                short = raw_name if len(raw_name) <= 24 else raw_name[:21] + "…"
+                sz_kb = max(1, int((f.get("size") or 0) / 1024))
+                l_name = tk.Label(
+                    info_col, text=short, fg=C_TEXT if sel else C_SUBTEXT, bg=card_bg,
+                    font=font_body_bold(8), anchor="w", cursor="hand2",
+                )
+                l_name.pack(anchor="w")
+                l_meta = tk.Label(
+                    info_col, text=f"{sz_kb} KB · {'Seçili' if sel else 'Seç'}",
+                    fg=C_PRI if sel else C_MID, bg=card_bg, font=font_body(7), anchor="w", cursor="hand2",
+                )
+                l_meta.pack(anchor="w")
+                for w_click in (info_col, l_name, l_meta):
+                    w_click.bind("<Button-1>", lambda _e, fid=f["id"]: self._study_select_file(fid))
+
                 tk.Button(
                     chip, text="✕", command=lambda fid=f["id"]: self._study_delete_file(fid),
-                    fg=C_MID, bg=C_HOVER if sel else C_CARD, activeforeground=C_RED,
-                    font=font_body_bold(7), borderwidth=0, cursor="hand2", padx=4,
-                ).pack(side="right")
+                    fg=C_MID, bg=card_bg, activeforeground=C_RED, activebackground=card_bg,
+                    font=font_body_bold(8), borderwidth=0, cursor="hand2", padx=6,
+                ).pack(side="right", fill="y")
 
     def _study_select_file(self, file_id: str):
         self._study_selected_file = file_id
@@ -2878,29 +2925,51 @@ class VorionUI:
     def _render_tools_grid(self):
         for w in self._tools_grid.winfo_children():
             w.destroy()
+        cat_accent = {
+            "Görüş & Medya": "#F59E0B",
+            "Sistem": "#38BDF8",
+            "Üretkenlik": "#22C55E",
+            "İletişim": "#A78BFA",
+        }
         items = [t for t in VORION_TOOLS if self._tool_cat == "Tümü" or t[1] == self._tool_cat]
         for col in range(3):
             self._tools_grid.columnconfigure(col, weight=1, uniform="toolcol")
         for idx, (title, cat, fn_name, desc, sample) in enumerate(items):
             r, c = divmod(idx, 3)
-            card, inner = self._make_card(self._tools_grid, padx=14, pady=12)
-            card.grid(row=r, column=c, sticky="nsew", padx=6, pady=6)
-            card.bind("<Enter>", lambda _e, cd=card: cd.configure(highlightbackground=C_PRI))
+            accent = cat_accent.get(cat, C_PRI)
+            card = tk.Frame(self._tools_grid, bg=C_CARD, highlightbackground=C_BORDER, highlightthickness=1)
+            card.grid(row=r, column=c, sticky="nsew", padx=8, pady=8)
+            # Üst kategori renk şeridi
+            tk.Frame(card, bg=accent, height=3).pack(fill="x", side="top")
+            inner = tk.Frame(card, bg=C_CARD)
+            inner.pack(fill="both", expand=True, padx=16, pady=12)
+
+            card.bind("<Enter>", lambda _e, cd=card, ac=accent: cd.configure(highlightbackground=ac))
             card.bind("<Leave>", lambda _e, cd=card: cd.configure(highlightbackground=C_BORDER))
-            tk.Label(inner, text=f"{cat}  ·  {fn_name}", fg=C_PRI, bg=C_CARD, font=font_body(8), anchor="w").pack(fill="x")
-            tk.Label(inner, text=title, fg=C_TEXT, bg=C_CARD, font=font_display(11), anchor="w").pack(fill="x", pady=(4, 2))
-            tk.Label(inner, text=desc, fg=C_SUBTEXT, bg=C_CARD, font=font_body(8), anchor="w", justify="left", wraplength=340).pack(fill="x", pady=(0, 10))
+
+            top_row = tk.Frame(inner, bg=C_CARD)
+            top_row.pack(fill="x", pady=(0, 6))
+            tk.Label(
+                top_row, text=cat.upper(), fg=accent, bg=C_PANEL,
+                font=font_body_bold(7), padx=7, pady=2,
+            ).pack(side="left")
+
+            tk.Label(inner, text=title, fg=C_TEXT, bg=C_CARD, font=font_display(12), anchor="w").pack(fill="x", pady=(2, 4))
+            tk.Label(
+                inner, text=desc, fg=C_SUBTEXT, bg=C_CARD, font=font_body(9),
+                anchor="w", justify="left", wraplength=320,
+            ).pack(fill="x", pady=(0, 12))
+
             ft = tk.Frame(inner, bg=C_CARD)
             ft.pack(fill="x", side="bottom")
-            tk.Frame(ft, bg=C_DIVIDER, height=1).pack(fill="x", pady=(0, 8))
             run_b = tk.Button(
-                ft, text="▶  Çalıştır", command=lambda s=sample: self._run_tool_from_catalog(s),
-                fg=C_TEXT, bg=C_PANEL, activeforeground="#050608", activebackground=C_PRI,
-                font=font_body_bold(8), borderwidth=0, cursor="hand2",
-                highlightthickness=1, highlightbackground=C_BORDER, padx=12, pady=4,
+                ft, text="▶  Başlat", command=lambda s=sample: self._run_tool_from_catalog(s),
+                fg=C_TEXT, bg=C_PANEL, activeforeground="#050608", activebackground=accent,
+                font=font_body_bold(9), borderwidth=0, cursor="hand2",
+                highlightthickness=1, highlightbackground=C_BORDER, padx=14, pady=5,
             )
-            run_b.pack(side="right")
-            run_b.bind("<Enter>", lambda _e, bt=run_b: bt.configure(bg=C_PRI, fg="#050608", highlightbackground=C_PRI))
+            run_b.pack(fill="x")
+            run_b.bind("<Enter>", lambda _e, bt=run_b, ac=accent: bt.configure(bg=ac, fg="#050608", highlightbackground=ac))
             run_b.bind("<Leave>", lambda _e, bt=run_b: bt.configure(bg=C_PANEL, fg=C_TEXT, highlightbackground=C_BORDER))
 
     def _run_tool_from_catalog(self, sample: str):
@@ -5022,9 +5091,9 @@ class VorionUI:
             if len(body) > 24:
                 bar = tk.Frame(t, bg=C_BG)
                 for lbl, lvl in (
-                    ("Basitleştir (10 yaş)", "simplify_10"),
-                    ("Detaylı / Teknik", "technical"),
-                    ("Yönetici Özeti", "executive"),
+                    ("🌱 Özüne İn", "simplify_10"),
+                    ("🔬 Derinlemesine", "technical"),
+                    ("⚡ Kısaca Özet", "executive"),
                 ):
                     tk.Button(
                         bar, text=lbl, command=lambda b=body, lv=lvl: self._rewrite_reply(b, lv),
@@ -5123,11 +5192,24 @@ class VorionUI:
             self._speak_vorion_voice(msg)
             return
         if tool_kind == "live_vision":
-            self._live_vision_question = "" if low in ("genel", "yok", "boş", "bos", "-") else text.strip()
-            self._live_vision_active = True
-            self.write_log("SYS: 👁 Canlı Ekran Rehberi başlatıldı (durdurmak için '+' → Canlı Ekran Rehberi).")
-            self._speak_vorion_voice("Canlı ekran rehberi başlatıldı, ekranını takip ediyorum.")
-            self._live_vision_loop()
+            q = text.strip()
+            self._live_vision_question = q
+            self._live_vision_active = False
+            self.write_log("SYS: 👁 Ekranın inceleniyor, soruna göre yanıt hazırlanıyor...")
+            def _ask_once():
+                try:
+                    from services import live_vision
+                    jpg = live_vision.capture_screen_jpeg(max_width=1024, quality=72)
+                    res = live_vision.analyze_frame(jpg, question=q)
+                    if res.get("ok") and res.get("guidance"):
+                        g = str(res["guidance"]).strip()
+                        self.write_log(f"VORION: 👁 [Canlı Rehber] {g}")
+                        self._speak_vorion_voice(g)
+                    else:
+                        self.write_log(f"ERR: Canlı Rehber yanıt üretemedi: {res.get('error', '')}")
+                except Exception as exc:
+                    self.write_log(f"ERR: Canlı Rehber hatası: {exc}")
+            threading.Thread(target=_ask_once, daemon=True).start()
             return
 
     def _handle_submitted_text(self, text: str):
@@ -5543,7 +5625,7 @@ class VorionUI:
 
     # ── Anlatım Seviyesi Yeniden Yazıcı & Sesli Özet (V.O.R.I.O.N Orijinal Sesi)
     def _rewrite_reply(self, text: str, level: str):
-        names = {"simplify_10": "Basitleştir (10 yaş)", "technical": "Detaylı / Teknik", "executive": "Yönetici Özeti"}
+        names = {"simplify_10": "🌱 Özüne İn", "technical": "🔬 Derinlemesine", "executive": "⚡ Kısaca Özet"}
         self.write_log(f"SYS: Yanıt yeniden yazılıyor ({names.get(level, level)})...")
         def _run():
             try:
@@ -5933,17 +6015,13 @@ class VorionUI:
         tk.Button(top, text="Planla", command=_do_plan, fg="#050608", bg=C_PRI, font=font_body_bold(9), borderwidth=0, cursor="hand2", padx=14, pady=6).pack(side="right")
         tk.Button(win, text="▶ Seçili Adımları Onayla ve Çalıştır", command=_do_run, fg="#050608", bg=C_GREEN, font=font_body_bold(9), borderwidth=0, cursor="hand2", pady=8).pack(fill="x", padx=18, pady=(0, 14))
 
-    # ── Canlı Ekran Rehberi (Real-Time Vision — Masaüstü, Donmasız & Pop-up'sız)
+    # ── Canlı Ekran Rehberi (Soru Odaklı — Rastgele Konuşmaz!) ───────────────
     def _toggle_live_screen_guide(self):
-        if self._live_vision_active:
-            self._live_vision_active = False
-            self._live_vision_busy = False
-            self.write_log("SYS: 👁 Canlı Ekran Rehberi durduruldu.")
-            self._speak_vorion_voice("Canlı ekran rehberi durduruldu.")
-            return
+        self._live_vision_active = False
+        self._live_vision_busy = False
         self._ask_in_chat_tool(
             "live_vision",
-            "Canlı Ekran Rehberi'ni başlatıyorum. Ekranda özellikle hangi konuda rehberlik istersin? (Genel takip için 'genel' yazabilirsin.)",
+            "👁 Canlı Ekran Rehberi hazır. Ekranda bana sormak istediğin şey ne?",
         )
 
     def _live_vision_loop(self):

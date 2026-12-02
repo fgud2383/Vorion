@@ -1,20 +1,20 @@
-## V.O.R.I.O.N v3.1 — Sürüm Notları
+## V.O.R.I.O.N v3.2 — Sürüm Notları
 
-### Öne Çıkan Yenilikler
-- **Akıllı Yerinde Otomatik Güncelleme:** Yeni sürüm çıktığında *"Güncelleyeyim mi?"* diye sorar; SHA-256 doğrulaması ve otomatik ön-yedeklemeyle eskisini yenisiyle değiştirirken **API anahtarları, şifreler, kalıcı hafıza ve gizli kasa %100 korunur**.
-- **Çalışma Alanları (Workspaces) & Pencere Yerleşimi:** *Okul*, *Proje/Atölye*, *Kişisel* profilleri + *"Çalışma düzenini kur"* ile otomatik pencere yerleşimi.
-- **LM Studio + Ollama Hibrit Yerel LLM:** İnternet kesildiğinde Ollama veya LM Studio yerel sunucularına otomatik geçiş.
-- **Tek Tıkla PDF / Word (`.docx`) / PowerPoint (`.pptx`) Dışa Aktarma:** Rapor ve ders özetlerini biçimlendirilmiş ofis belgelerine dönüştürme.
-- **Seçili Alan Ekran Çevirisi & Canlı Altyazı Servisi:** Ekrandan kesit çevirme ve formül açıklama.
-- **Sohbet İçi "İsviçre Çakısı" Dosya Dönüştürücü:** Görsellerden tek PDF, arka plan silme, video sıkıştırma ve ses gürültüsü temizleme (Path Traversal korumalı).
-- **Voice-to-Action & Görsel Ekran Görüntüsü Arşivi:** Dağınık notları Takvim/Hatırlatıcı/Notlar'a dağıtma ve ekran görüntülerini semantik arama.
-- **Geliştirici & Kişisel Asistan Araçları:** GitHub Actions/Issue takibi, *"Bugün ne değiştirdim?"* (`git diff` özeti), zamanlanmış rutinler, salt-okunur Gmail triyajı ve **PBKDF2 + Fernet AES şifreli harcama/abonelik kasası**.
-- **Görsel GitHub README & Şeffaflık Rehberi:** 8 ekran görüntüsü ve tüm opsiyonel API anahtarlarının adım adım nasıl alınacağına dair rehber.
+### Öne Çıkan Yenilikler ve Düzeltmeler
+- **Steam Oyun Güncelleme:** *"Steam'den Rob Run'ı güncelle"* gibi komutlarda yerel Steam kütüphanesini (`libraryfolders.vdf` & `appmanifest_*.acf`) tarayarak oyunu bulur ve Steam İndirmeler'de güncellemeyi başlatır.
+- **Şifresiz / Keychain'siz Gmail Mesaj Gönderme:** Uygulama şifresi veya Keychain istemeden tarayıcıdaki açık Gmail hesabında hazır mesaj taslağını açar.
+- **YouTube İndirme `[WinError 448]` Düzeltmesi:** Windows bağlama noktası hatasını önleyen güvenli indirme yolu ve geçici klasör yapılandırması.
+- **Doğru Görsel Üretimi (Türkçe → İngilizce Flux/Imagen Çevirisi):** *"Uçan fil"* gibi Türkçe istemler görsel modelin tam anlayacağı net İngilizceye çevrilerek doğru görsel üretilir.
+- **Ayrıntılı Kamera Cisim Tanıma:** *"Elimdeki ne?"* / *"Kamerada ne var?"* sorularında HD kare alarak nesneyi (örn. elma, renk, yazı) net biçimde tanımlar.
+- **Soru Odaklı Canlı Ekran Rehberi:** Rastgele konuşmak yerine *"Ekranda bana sormak istediğin şey ne?"* diye sorar ve yalnızca soruna göre yanıt verir.
+- **Özgün Anlatım Butonları:** `🌱 Özüne İn`, `🔬 Derinlemesine`, `⚡ Kısaca Özet`.
+- **Yenilenen Masaüstü Araçlar & Ders Dosya Kartları:** Kategori renk şeritli modern Araçlar kataloğu ve gerçek mini görsel önizlemeli Ders & Notlar dosya kartları.
+- **Sadeleştirilmiş Mobil Arayüz & Android Arka Plan Bildirimleri:** Telefondan gereksiz masaüstü araçları (Kitaplık, Pomodoro, 3D Kartlar, Ders) gizlendi; Android arka plan servisi ve toplantı/hatırlatıcı bildirimleri eklendi.
 
 ---
 
 ### İndirme Paketleri
-- **Windows:** `VORION-3.1-Windows-Setup.exe`
-- **Android:** `VORION-3.1-Android.apk`
-- **macOS:** `VORION-3.1-macOS.dmg`
+- **Windows:** `VORION-3.2-Windows-Setup.exe`
+- **Android:** `VORION-3.2-Android.apk`
+- **macOS:** `VORION-3.2-macOS.dmg`
 - **Doğrulama:** `SHA256SUMS.txt`

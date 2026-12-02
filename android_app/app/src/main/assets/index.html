@@ -781,14 +781,11 @@
       <button onclick="closeDrawer()" style="background:none;border:none;color:var(--muted);font-size:18px;cursor:pointer;">✕</button>
     </div>
     <button class="d-item" onclick="startNewChat()"><span>✏</span><span>Yeni Sohbet</span></button>
+    <button class="d-item" onclick="promptMobileReminderNotification();closeDrawer()"><span>🔔</span><span>Toplantı / Hatırlatıcı Bildirimi</span></button>
     <button class="d-item" onclick="toggleEphemeralUi();closeDrawer()"><span>🕶</span><span id="drawerEphLbl">Geçici (Gizli) Sohbet</span></button>
-    <button class="d-item" onclick="openStudyTab('study')"><span>🎓</span><span>Ders & Özet</span></button>
     <button class="d-item" onclick="openOfflineNotesModal()"><span>📥</span><span>Çevrimdışı Notlar</span></button>
-    <button class="d-item" onclick="openStudyTab('library')"><span>📚</span><span>Kitaplık & Dosyalar</span></button>
-    <button class="d-item" onclick="openStudyTab('images')"><span>🖼</span><span>Resimler</span></button>
-    <button class="d-item" onclick="openModuleToolsModal('pomodoro')"><span>🍅</span><span>Pomodoro & 3D Kartlar</span></button>
     <button class="d-item" onclick="openModuleToolsModal('memory')"><span>🧠</span><span>Kişisel Hafıza & PIN Kilidi</span></button>
-    <button class="d-item" onclick="openOfflineSettings()"><span>⚙</span><span>Gelişmiş Ayarlar</span></button>
+    <button class="d-item" onclick="openOfflineSettings()"><span>⚙</span><span>Ayarlar</span></button>
 
     <div class="d-sec"><span>🎨 Tema Seçici</span></div>
     <div class="theme-grid" id="drawerThemeGrid">
@@ -922,8 +919,8 @@
           <div id="dashNotesList" style="display:flex;flex-direction:column;gap:4px;font-size:12px;"></div>
         </section>
 
-        <!-- Widget 4: Pomodoro & Çalışma Araçları -->
-        <section class="dash-widget" data-widget-id="pomodoro" draggable="true">
+        <!-- Widget 4 (Mobil sadeleştirme: gizli) -->
+        <section class="dash-widget" data-widget-id="pomodoro" draggable="true" style="display:none;">
           <div class="widget-hdr">
             <span class="widget-title"><span class="drag-handle" title="Sürükle">⠿</span>🍅 Pomodoro & Çalışma</span>
             <span class="widget-move-btns">
@@ -2053,9 +2050,9 @@
             b.onclick = fn;
             return b;
           };
-          bar.appendChild(mkBtn('Basitleştir (10 yaş)', () => runRewriteOnMessage(cleanAi, 'simplify_10')));
-          bar.appendChild(mkBtn('Detaylı / Teknik', () => runRewriteOnMessage(cleanAi, 'technical')));
-          bar.appendChild(mkBtn('Yönetici Özeti', () => runRewriteOnMessage(cleanAi, 'executive')));
+          bar.appendChild(mkBtn('🌱 Özüne İn', () => runRewriteOnMessage(cleanAi, 'simplify_10')));
+          bar.appendChild(mkBtn('🔬 Derinlemesine', () => runRewriteOnMessage(cleanAi, 'technical')));
+          bar.appendChild(mkBtn('⚡ Kısaca Özet', () => runRewriteOnMessage(cleanAi, 'executive')));
           bar.appendChild(mkBtn('🎧 Dinle', () => VorionModules.audioBriefing.play(cleanAi, 'VORION Yanıtı')));
           div.appendChild(bar);
           // Uzun özet/raporları çevrimdışı önbelleğe (IndexedDB) kaydet
@@ -2842,7 +2839,7 @@
       { id: 'light', name: 'Açık / Light', meta: '#F5F6F8' },
       { id: 'sepia', name: 'Sıcak Sepya / Okuma', meta: '#F4EDE2' },
     ];
-    const VORION_APP_VERSION = '3.1';
+    const VORION_APP_VERSION = '3.2';
     const DASH_DEFAULT_ORDER = ['actions', 'notes', 'pomodoro'];
     const DASH_ORDER_KEY = 'vorion_dashboard_order_v1';
     const DASH_NOTES_KEY = 'vorion_quick_notes_v1';
@@ -3578,7 +3575,7 @@
     }
 
     async function runRewriteOnMessage(text, levelId) {
-      const names = { simplify_10: 'Basitleştir', technical: 'Detaylı', executive: 'Yönetici Özeti' };
+      const names = { simplify_10: '🌱 Özüne İn', technical: '🔬 Derinlemesine', executive: '⚡ Kısaca Özet' };
       appendMsg('SYS: Yanıt yeniden yazılıyor (' + (names[levelId] || levelId) + ')...');
       const res = await VorionModules.expert.rewrite(text, levelId);
       if (res.ok && (res.result || res.reply)) appendMsg('VORION: ' + (res.result || res.reply));
@@ -3670,6 +3667,31 @@
       if (!deck || !host) return;
       render3DFlashcardDeck(host, deck.cards || [], '🃏 ' + subject);
     }
+
+    function promptMobileReminderNotification() {
+      const title = prompt('Hatırlatılacak toplantı / etkinlik başlığı:', 'Toplantı');
+      if (!title || !title.trim()) return;
+      const minsRaw = prompt('Kaç dakika sonra bildirim gelsin?', '15');
+      const mins = Math.max(1, parseInt(minsRaw || '15', 10) || 15);
+      const delaySec = mins * 60;
+      if (window.VorionAndroid && typeof window.VorionAndroid.scheduleReminderNotification === 'function') {
+        window.VorionAndroid.startBackgroundService && window.VorionAndroid.startBackgroundService();
+        window.VorionAndroid.scheduleReminderNotification('🔔 ' + title.trim(), title.trim() + ' zamanı geldi!', delaySec);
+        addChat('sys', '🔔 Android arka plan bildirimi kuruldu: "' + title.trim() + '" (' + mins + ' dk sonra).');
+      } else if ('Notification' in window) {
+        Notification.requestPermission().then(p => {
+          if (p === 'granted') {
+            setTimeout(() => new Notification('🔔 ' + title.trim(), { body: 'Hatırlatma zamanı geldi!' }), delaySec * 1000);
+            addChat('sys', '🔔 Tarayıcı bildirimi kuruldu: "' + title.trim() + '" (' + mins + ' dk sonra).');
+          }
+        });
+      }
+    }
+    try {
+      if (window.VorionAndroid && typeof window.VorionAndroid.startBackgroundService === 'function') {
+        window.VorionAndroid.startBackgroundService();
+      }
+    } catch (_) {}
 
     function openModuleToolsModal(tab) {
       closeDrawer();

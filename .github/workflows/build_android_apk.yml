@@ -6,7 +6,7 @@ on:
     paths:
       - 'android_app/**'
       - 'mobile_ui/**'
-      - 'installer/Output/VORION-3.1-Windows-Setup.exe'
+      - 'installer/Output/VORION-3.2-Windows-Setup.exe'
       - '.github/workflows/build_android_apk.yml'
       - '.github/release_notes.md'
   workflow_dispatch:
@@ -104,33 +104,33 @@ jobs:
       - name: Rename & Verify APK Signature (apksigner)
         run: |
           APK_SRC=$(ls android_app/app/build/outputs/apk/release/*.apk | head -n 1)
-          cp "$APK_SRC" VORION-3.1-Android.apk
-          ls -lh VORION-3.1-Android.apk
+          cp "$APK_SRC" VORION-3.2-Android.apk
+          ls -lh VORION-3.2-Android.apk
           APKSIGNER=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1)
           if [ -n "$APKSIGNER" ]; then
-            "$APKSIGNER" verify --verbose --print-certs VORION-3.1-Android.apk
+            "$APKSIGNER" verify --verbose --print-certs VORION-3.2-Android.apk
           fi
 
-      - name: Upload VORION-3.1-Android.apk Artifact
+      - name: Upload VORION-3.2-Android.apk Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: VORION-3.1-Android-APK
-          path: VORION-3.1-Android.apk
+          name: VORION-3.2-Android-APK
+          path: VORION-3.2-Android.apk
 
-      - name: Publish APK, Windows Setup & SHA256SUMS.txt to v3.1 Release
+      - name: Publish APK, Windows Setup & SHA256SUMS.txt to v3.2 Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if ! gh release view v3.1 >/dev/null 2>&1; then
-            gh release create v3.1 --title "V.O.R.I.O.N v3.1 — Yerinde Otomatik Güncelleme, Çalışma Alanları, PDF/DOCX/PPTX, İsviçre Çakısı & Finans Kasası" --notes-file .github/release_notes.md
+          if ! gh release view v3.2 >/dev/null 2>&1; then
+            gh release create v3.2 --title "V.O.R.I.O.N v3.2 — Steam Oyun Güncelleme, Şifresiz Gmail, Görsel & YouTube Düzeltmesi, Sade Mobil & Bildirimler" --notes-file .github/release_notes.md
           fi
-          gh release upload v3.1 VORION-3.1-Android.apk --clobber
-          if [ -f installer/Output/VORION-3.1-Windows-Setup.exe ]; then
-            gh release upload v3.1 installer/Output/VORION-3.1-Windows-Setup.exe --clobber
+          gh release upload v3.2 VORION-3.2-Android.apk --clobber
+          if [ -f installer/Output/VORION-3.2-Windows-Setup.exe ]; then
+            gh release upload v3.2 installer/Output/VORION-3.2-Windows-Setup.exe --clobber
           fi
           mkdir -p sums_tmp
-          gh release download v3.1 --dir sums_tmp --pattern "VORION-3.1-*" --clobber || true
-          (cd sums_tmp && sha256sum VORION-3.1-* > ../SHA256SUMS.txt)
+          gh release download v3.2 --dir sums_tmp --pattern "VORION-3.2-*" --clobber || true
+          (cd sums_tmp && sha256sum VORION-3.2-* > ../SHA256SUMS.txt)
           cat SHA256SUMS.txt
-          gh release upload v3.1 SHA256SUMS.txt --clobber
-          gh release edit v3.1 --title "V.O.R.I.O.N v3.1 — Yerinde Otomatik Güncelleme, Çalışma Alanları, PDF/DOCX/PPTX, İsviçre Çakısı & Finans Kasası" --notes-file .github/release_notes.md
+          gh release upload v3.2 SHA256SUMS.txt --clobber
+          gh release edit v3.2 --title "V.O.R.I.O.N v3.2 — Steam Oyun Güncelleme, Şifresiz Gmail, Görsel & YouTube Düzeltmesi, Sade Mobil & Bildirimler" --notes-file .github/release_notes.md

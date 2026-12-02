@@ -49,13 +49,42 @@ def get_advanced_services_status() -> dict[str, Any]:
     }
 
 
+def _translate_prompt_to_english(prompt: str, api_key: str = "") -> str:
+    """Türkçe görüntü istemini Imagen/Flux modellerinin eksiksiz anlayacağı net İngilizce prompt'a çevirir."""
+    raw = (prompt or "").strip()
+    if not raw:
+        return raw
+    key = (api_key or str(get_app_config_value("gemini_api_key", "") or "")).strip()
+    if not key:
+        return raw
+    try:
+        from google import genai
+        client = genai.Client(api_key=key)
+        resp = client.models.generate_content(
+            model="models/gemini-2.5-flash-lite",
+            contents=(
+                "Translate the following image generation request into a vivid, crystal-clear, "
+                "literal English image prompt (max 35 words). Keep the exact subject intact "
+                "(e.g. 'Uçan fil' -> 'A realistic flying elephant with big ears soaring through sunlit blue sky clouds, cinematic lighting, highly detailed'). "
+                "Output ONLY the English prompt, nothing else:\n" + raw
+            ),
+        )
+        en = (getattr(resp, "text", None) or "").strip().strip('"').strip("'")
+        if en and len(en) >= 4:
+            return en
+    except Exception:
+        pass
+    return raw
+
+
 def _generate_image_pollinations_fallback(prompt: str, aspect_ratio: str = "1:1") -> dict[str, Any]:
-    """API anahtarı görüntü modelini desteklemezse ücretsiz Pollinations görüntü üreticisi yedeği."""
+    """API anahtarı görüntü modelini desteklemezse ücretsiz Pollinations (Flux) görüntü üreticisi yedeği."""
     import ssl
     import urllib.parse
     dims = {"16:9": (1024, 576), "9:16": (576, 1024), "4:3": (1024, 768), "3:4": (768, 1024)}.get(aspect_ratio, (1024, 1024))
-    enc = urllib.parse.quote(prompt[:400], safe="")
-    url = f"https://image.pollinations.ai/prompt/{enc}?width={dims[0]}&height={dims[1]}&nologo=true&seed={int(time.time()) % 99999}"
+    en_prompt = _translate_prompt_to_english(prompt)
+    enc = urllib.parse.quote(en_prompt[:400], safe="")
+    url = f"https://image.pollinations.ai/prompt/{enc}?model=flux&width={dims[0]}&height={dims[1]}&nologo=true&enhance=true&seed={int(time.time()) % 99999}"
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "VORION/2.5"})
         ctx = ssl._create_unverified_context()
@@ -103,6 +132,8 @@ def generate_image(
         clean_prompt = f"{clean_prompt}, style: {style.strip()}"
 
     prov = (provider or str(get_app_config_value("image_api_provider", "gemini") or "gemini")).strip().lower()
+    # Türkçe istemleri Imagen/Flux için net İngilizceye çevir
+    clean_prompt = _translate_prompt_to_english(clean_prompt, api_key or "")
     key = (
         api_key
         if api_key is not None

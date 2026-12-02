@@ -25,9 +25,29 @@ _ALGO_ERROR_HINTS = (
 
 
 def get_downloads_dir() -> Path:
-    d = Path.home() / "Downloads" / "VORION_Indirilenler"
-    d.mkdir(parents=True, exist_ok=True)
-    return d
+    """
+    Windows'ta OneDrive/bağlama noktası (WinError 448) hatalarını önleyerek
+    güvenli ve yazılabilir indirme klasörü döndürür.
+    """
+    import os
+    from paths import data_path
+
+    candidates = [
+        Path(os.path.expandvars(r"%USERPROFILE%\Downloads\VORION_Indirilenler")),
+        data_path("downloads"),
+    ]
+    for d in candidates:
+        try:
+            d.mkdir(parents=True, exist_ok=True)
+            probe = d / ".vorion_write_test"
+            probe.write_bytes(b"ok")
+            probe.unlink(missing_ok=True)
+            return d
+        except OSError:
+            continue
+    fallback = data_path("downloads")
+    fallback.mkdir(parents=True, exist_ok=True)
+    return fallback
 
 
 def update_yt_dlp(progress_cb: Callable[[int, str], None] | None = None) -> dict[str, Any]:
@@ -136,8 +156,12 @@ def download_youtube(
                     saved_files.append(str(fn))
                 _prog(96, "Dosya işleniyor...")
 
+        import tempfile as _tf
         ydl_opts: dict[str, Any] = {
-            "outtmpl": str(out_dir / "%(title).90s [%(id)s].%(ext)s"),
+            "outtmpl": "%(title).80s [%(id)s].%(ext)s",
+            "paths": {"home": str(out_dir), "temp": _tf.gettempdir()},
+            "cachedir": False,
+            "windowsfilenames": True,
             "noplaylist": True,
             "quiet": True,
             "no_warnings": True,
