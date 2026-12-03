@@ -43,8 +43,8 @@ class TestVorionV35Upgrades(unittest.TestCase):
 
     def test_auto_updater_version_and_current_version_export(self):
         from core import auto_updater
-        self.assertEqual(auto_updater.APP_VERSION, "3.5")
-        self.assertEqual(auto_updater.CURRENT_VERSION, "3.5")
+        self.assertEqual(auto_updater.APP_VERSION, "3.6")
+        self.assertEqual(auto_updater.CURRENT_VERSION, "3.6")
         self.assertTrue(auto_updater.IS_DEMO)
 
     def test_tailscale_helpers_and_wol_validation(self):
@@ -107,12 +107,17 @@ class TestVorionV35Upgrades(unittest.TestCase):
             'id="wolBroadcastInput"',
             'id="wolRelayInput"',
             'function addChat(',
-            "const VORION_APP_VERSION = '3.5'",
+            "const VORION_APP_VERSION = '3.6'",
+            'id="updatePromptModal"',
+            'function confirmMobileSelfUpdate(',
+            'function checkPostUpdateWhatsNew(',
+            'window.__onApkUpdateProgress',
+            '/api/ai_chat',
         ):
             self.assertIn(token, html, f"mobile_ui/index.html eksik: {token}")
 
         # vorion_modules.js eksik fonksiyonlar giderilmiş olmalı
-        for token in ("function isPcOnline()", "function getApiUrl(", "function getAuthToken()", "callStandaloneVision", "APP_VERSION: '3.5'"):
+        for token in ("function isPcOnline()", "function getApiUrl(", "function getAuthToken()", "callStandaloneVision", "APP_VERSION: '3.6'", "releases?per_page=10"):
             self.assertIn(token, js, f"vorion_modules.js eksik: {token}")
 
         # 3 kopyanın birebir eşleşmesi
@@ -155,8 +160,77 @@ class TestVorionV35Upgrades(unittest.TestCase):
 
         notes = (ROOT / ".github/release_notes.md").read_text(encoding="utf-8")
         self.assertIn("tam sürümü henüz çıkmamıştır", notes)
-        self.assertIn("v3.5", notes)
+        self.assertIn("v3.6", notes)
         self.assertIn("Demo", notes)
+
+    def test_v36_reply_pipeline_auto_update_and_post_update_diff(self):
+        # 1. main.py: trailing silence + audio_stream_end + REST watchdog + session cleanup
+        main_src = (ROOT / "main.py").read_text(encoding="utf-8")
+        for token in (
+            "__AUDIO_STREAM_END__",
+            "audio_stream_end=True",
+            "_reply_via_rest_fallback",
+            "_last_ai_turn_ts",
+            '"role": "user"',
+            "consume_post_update_diff",
+            "show_post_update_whats_new",
+        ):
+            self.assertIn(token, main_src, f"main.py v3.6 eksik: {token}")
+
+        # 2. services/update_checker.py & core/auto_updater.py: prerelease Demo listesi + diff özeti
+        uc_src = (ROOT / "services/update_checker.py").read_text(encoding="utf-8")
+        ast.parse(uc_src)
+        self.assertIn("releases?per_page=10", uc_src)
+
+        au_src = (ROOT / "core/auto_updater.py").read_text(encoding="utf-8")
+        ast.parse(au_src)
+        self.assertIn("releases?per_page=10", au_src)
+        self.assertIn("record_pending_update_summary", au_src)
+        self.assertIn("consume_post_update_diff", au_src)
+
+        # Davranışsal birim testi: record_pending_update_summary -> consume_post_update_diff
+        from unittest import mock
+        from core import auto_updater
+        fake_cfg = {}
+
+        def _fake_get(k, default=None):
+            return fake_cfg.get(k, default)
+
+        def _fake_save(updates):
+            fake_cfg.update(updates)
+
+        with mock.patch("app_config.get_app_config_value", side_effect=_fake_get), \
+             mock.patch("app_config.save_app_config", side_effect=_fake_save):
+            auto_updater.record_pending_update_summary(
+                "3.5",
+                "3.6",
+                "- Soru-cevap motoru güçlendirildi.\n- Otomatik güncelleme eklendi.\n",
+            )
+            diff = auto_updater.consume_post_update_diff()
+            self.assertIsNotNone(diff)
+            self.assertEqual(diff["from_version"], "3.5")
+            self.assertEqual(diff["to_version"], "3.6")
+            self.assertTrue(any("Soru-cevap" in b for b in diff["bullets"]))
+            self.assertIn("3.5", diff["spoken_summary"])
+            # İkinci çağrıda tekrar gösterilmemeli
+            self.assertIsNone(auto_updater.consume_post_update_diff())
+
+        # 3. ui.py: post-update modal + self-update prompt
+        ui_src = (ROOT / "ui.py").read_text(encoding="utf-8")
+        self.assertIn("def show_post_update_whats_new(", ui_src)
+        self.assertIn("record_pending_update_summary", ui_src)
+        self.assertNotIn("simpledialog", ui_src)
+
+        # 4. Android APK self-updater + FileProvider + SecureVault grounding retry
+        manifest = (ROOT / "android_app/app/src/main/AndroidManifest.xml").read_text(encoding="utf-8")
+        self.assertIn("REQUEST_INSTALL_PACKAGES", manifest)
+        self.assertIn("androidx.core.content.FileProvider", manifest)
+        self.assertTrue((ROOT / "android_app/app/src/main/res/xml/file_paths.xml").exists())
+        ma = (ROOT / "android_app/app/src/main/java/com/vorionrobotics/vorion/MainActivity.java").read_text(encoding="utf-8")
+        self.assertIn("downloadAndInstallApk", ma)
+        self.assertIn("__onApkUpdateProgress", ma)
+        sv = (ROOT / "android_app/app/src/main/java/com/vorionrobotics/vorion/SecureVault.java").read_text(encoding="utf-8")
+        self.assertIn('body.remove("tools")', sv)
 
 
 if __name__ == "__main__":

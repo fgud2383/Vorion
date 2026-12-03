@@ -2,6 +2,17 @@
 
 > ⚠️ **Not:** V.O.R.I.O.N'un tam sürümü henüz yayınlanmamıştır. Aşağıda listelenen tüm sürümler geliştirme aşamasındaki **Demo / Önizleme** sürümleridir.
 
+## [v3.6 "Xenon" (Demo)] — 2026-12-03 (Kesintisiz Soru-Cevap Motoru, GitHub Otomatik Güncelleme Bildirimi & Güncelleme Sonrası Farklılık Özeti)
+- **Kesintisiz Soru-Cevap & Sesli Yanıt Motoru (PC + Mobil):**
+  - `main.py` içinde ses bitiminde trailing sessizlik + `audio_stream_end=True` gönderimi eklendi; *"Günaydın"* ve tüm sesli soruların Gemini Live tarafından anında algılanması sağlandı.
+  - Yazılı sorularda `role: "user"` düzeltmesi, kopuk oturum sıfırlaması ve **5.5 saniyelik REST + TTS yedek bekçisi** eklendi.
+  - Mobil arayüzde PC'ye gönderilen sorular için **6 saniyelik otomatik `/api/ai_chat` / Bağımsız AI yedek hattı** eklendi; Android `SecureVault.java` ve `vorion_modules.js` tarafında HTTP 400 Search Grounding otomatik kurtarması eklendi.
+- **GitHub Yeni Sürüm Bildirimi & Otomatik Güncelleme:**
+  - Demo (pre-release) sürümleri algılayan `/releases?per_page=10` denetimi PC ve Mobilde 30 dakikada bir çalışır.
+  - Yeni sürüm geldiğinde kullanıcıya bildirim gönderip *"Yeni sürümü güncelleyelim mi?"* diye sorar; **Evet** denildiğinde Windows/macOS kurucusunu veya Android APK'yı (`FileProvider` + paket yükleyici) otomatik indirip kurar.
+- **Güncelleme Sonrası "Önceki Sürümden Farklılıklar" Özeti:**
+  - Güncelleme sonrası yeni sürüm ilk kez açıldığında hem masaüstünde hem telefonda önceki sürümden farklılıklar madde madde gösterilir ve V.O.R.I.O.N tarafından sesli anlatılır.
+
 ## [v3.5 "Krypton" (Demo)] — 2026-12-03 (Canlı Görüntülü Sohbet, Vorion Maskot Mobil, Tailscale + WOL, Akıllı Rutinler & Kritik Ses/Yanıt Düzeltmeleri)
 - **Kritik Yanıt & Ses Düzeltmeleri:** `main.py` içindeki `_re` `UnboundLocalError` çökmesi giderildi, canlı oturum yokken Gemini REST yedeği eklendi, VAD eşiği iyileştirildi; Android 11+ `<queries>` (TTS & Speech Recognition), TTS fallback ve `vorion_modules.js` (`isPcOnline`, `getApiUrl`, `getAuthToken`) / `index.html` (`addChat`, `carModeListen`) hataları düzeltildi.
 - **Canlı Kamera & Görüntülü Sohbet:** Mobil kamera bölümü canlı ön/arka kamera akışına, çok turlu sesli/yazılı görüntülü sohbete ve otomatik nesne tanıma + yabancı yazı çevirisine yükseltildi.

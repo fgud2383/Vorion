@@ -361,20 +361,37 @@
     try {
       const contents = (history || []).slice(-10).map(h => ({ role: h.role === 'model' ? 'model' : 'user', parts: [{ text: h.text }] }));
       contents.push({ role: 'user', parts: [{ text: prompt }] });
-      const body = {
-        system_instruction: { parts: [{ text: sysPrompt }] },
-        contents,
-      };
-      if (grounding) body.tools = [{ google_search: {} }];
-      const resp = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent(apiKey), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
-      const data = await resp.json();
-      const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-      if (resp.ok && reply) return { ok: true, reply: reply.trim(), result: reply.trim() };
-      return { ok: false, error: data?.error?.message || ('Gemini HTTP ' + resp.status) };
+      const models = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
+      let lastErr = 'Gemini yanıt üretemedi.';
+      for (const mdl of models) {
+        const body = {
+          system_instruction: { parts: [{ text: sysPrompt }] },
+          contents,
+        };
+        if (grounding) body.tools = [{ google_search: {} }];
+        let resp = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + mdl + ':generateContent?key=' + encodeURIComponent(apiKey), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+        if (resp.status === 400 && grounding && body.tools) {
+          delete body.tools;
+          resp = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + mdl + ':generateContent?key=' + encodeURIComponent(apiKey), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+          });
+        }
+        const data = await resp.json().catch(() => ({}));
+        const parts = data?.candidates?.[0]?.content?.parts || [];
+        const reply = parts.map(p => p.text || '').join('\n').trim();
+        if (resp.ok && reply) return { ok: true, reply, result: reply };
+        lastErr = data?.error?.message || ('Gemini HTTP ' + resp.status);
+        if (resp.status === 401 || resp.status === 403) {
+          return { ok: false, need_key: true, error: 'Gemini API anahtarı geçersiz veya yetkisiz (' + resp.status + ').' };
+        }
+      }
+      return { ok: false, error: lastErr };
     } catch (e) {
       return { ok: false, error: 'Ağ veya Gemini API hatası.' };
     }
@@ -1096,9 +1113,9 @@
     },
   };
 
-  // ── v3.5: Sessiz Otomatik Güncelleme Kontrolcüsü (12 saatte bir) ─────────
+  // ── v3.6: Otomatik Güncelleme Kontrolcüsü (Demo prerelease destekli) ───────
   const updateChecker = {
-    APP_VERSION: '3.5',
+    APP_VERSION: '3.6',
     _parse(v) { return String(v || '0.0.0').replace(/^v/i, '').split('.').map(x => parseInt(x, 10) || 0); },
     _isNewer(latest, cur) {
       const a = this._parse(latest), b = this._parse(cur);
@@ -1110,11 +1127,15 @@
     },
     async check(force = false) {
       const last = Number(localStorage.getItem('vorion_upd_checked_at') || 0);
-      if (!force && Date.now() - last < 12 * 3600 * 1000) return { ok: true, update_available: false, cached: true };
+      if (!force && Date.now() - last < 30 * 60 * 1000) return { ok: true, update_available: false, cached: true };
       try {
-        const res = await fetch('https://api.github.com/repos/fgud2383/Vorion/releases/latest', { headers: { 'Accept': 'application/vnd.github+json' } });
+        const res = await fetch('https://api.github.com/repos/fgud2383/Vorion/releases?per_page=10', { headers: { 'Accept': 'application/vnd.github+json' } });
         if (!res.ok) return { ok: false, update_available: false };
-        const data = await res.json();
+        const list = await res.json();
+        const cands = (Array.isArray(list) ? list : []).filter(r => r && !r.draft);
+        if (!cands.length) return { ok: false, update_available: false };
+        cands.sort((a, b) => this._isNewer(a.tag_name, b.tag_name) ? -1 : (this._isNewer(b.tag_name, a.tag_name) ? 1 : 0));
+        const data = cands[0];
         localStorage.setItem('vorion_upd_checked_at', String(Date.now()));
         const latest = String(data.tag_name || '').replace(/^v/i, '');
         const apk = (data.assets || []).find(a => String(a.name || '').toLowerCase().endsWith('.apk'));
@@ -1122,6 +1143,9 @@
           ok: true,
           update_available: this._isNewer(latest, this.APP_VERSION),
           latest,
+          title: String(data.name || ('V.O.R.I.O.N v' + latest)),
+          notes: String(data.body || ''),
+          apk_url: (apk && apk.browser_download_url) || '',
           url: (apk && apk.browser_download_url) || data.html_url || 'https://github.com/fgud2383/Vorion/releases',
         };
       } catch (e) {

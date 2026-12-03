@@ -22,7 +22,7 @@ from pathlib import Path
 
 from core.security_crypto import AuditLogger
 
-APP_VERSION = "3.5"
+APP_VERSION = "3.6"
 CURRENT_VERSION = APP_VERSION
 IS_DEMO = True
 GITHUB_REPO = "fgud2383/Vorion"
@@ -136,9 +136,28 @@ def verify_downloaded_installer(
     return True, f"SHA-256 doğrulandı ({actual[:12]}...)"
 
 
+def _fetch_latest_release_entry() -> dict:
+    """Demo (prerelease) dahil en yüksek sürümlü GitHub release nesnesini döndürür."""
+    raw = _fetch_bytes(f"https://api.github.com/repos/{GITHUB_REPO}/releases?per_page=10", timeout=10)
+    if not raw:
+        return {}
+    try:
+        parsed = json.loads(raw.decode("utf-8", errors="replace"))
+    except Exception:
+        return {}
+    if isinstance(parsed, dict):
+        return parsed
+    if isinstance(parsed, list):
+        cands = [r for r in parsed if isinstance(r, dict) and not r.get("draft")]
+        if cands:
+            cands.sort(key=lambda r: _parse_ver(str(r.get("tag_name") or "")), reverse=True)
+            return cands[0]
+    return {}
+
+
 def check_for_updates() -> dict:
-    """Yeni sürüm varsa bilgilerini, indirme URL'sini ve SHA256SUMS URL'sini döndürür."""
-    data = _fetch_json(f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest")
+    """Yeni sürüm varsa (Demo sürümler dahil) bilgilerini, indirme URL'sini ve SHA256SUMS URL'sini döndürür."""
+    data = _fetch_latest_release_entry()
     if not data:
         return {"available": False, "current": APP_VERSION, "latest": APP_VERSION}
     tag = str(data.get("tag_name") or APP_VERSION)
@@ -159,12 +178,103 @@ def check_for_updates() -> dict:
         "available": is_newer,
         "current": APP_VERSION,
         "latest": tag.lstrip("vV"),
+        "title": str(data.get("name") or f"V.O.R.I.O.N {tag}"),
         "release_url": str(data.get("html_url") or f"https://github.com/{GITHUB_REPO}/releases"),
         "download_url": asset_url,
         "asset_name": asset_name,
         "sha256sums_url": sums_url,
-        "notes": str(data.get("body") or "")[:400],
+        "notes": str(data.get("body") or "")[:1800],
     }
+
+
+def record_pending_update_summary(from_version: str, to_version: str, notes: str = "") -> None:
+    """Güncelleme başlatılmadan önce önceki sürüm ve yenilik notlarını kaydeder (yeniden açılışta anlatmak için)."""
+    try:
+        from app_config import save_app_config
+        save_app_config({
+            "pending_update_from": str(from_version or APP_VERSION).strip(),
+            "pending_update_to": str(to_version or "").strip().lstrip("vV"),
+            "pending_update_notes": str(notes or "").strip()[:2400],
+        })
+    except Exception:
+        pass
+
+
+def _format_release_diff_bullets(raw_notes: str) -> list[str]:
+    bullets: list[str] = []
+    for line in (raw_notes or "").splitlines():
+        s = line.strip()
+        if not s or s.startswith(">") or s.startswith("---") or s.startswith("### İndirme"):
+            continue
+        if s.startswith(("- ", "* ", "• ")):
+            clean = s[2:].replace("**", "").strip()
+            if clean and not clean.lower().startswith(("windows:", "android:", "macos:", "doğrulama:")):
+                bullets.append(clean)
+    return bullets[:10]
+
+
+def consume_post_update_diff() -> dict | None:
+    """
+    Güncelleme tamamlanıp yeni sürüm ilk kez açıldığında, önceki sürümden farklılıkları döndürür.
+    Bir kez gösterildikten sonra last_seen_app_version güncellenir.
+    """
+    try:
+        from app_config import get_app_config_value, save_app_config
+        last_seen = str(get_app_config_value("last_seen_app_version", "") or "").strip()
+        pend_from = str(get_app_config_value("pending_update_from", "") or "").strip()
+        pend_to = str(get_app_config_value("pending_update_to", "") or "").strip()
+        pend_notes = str(get_app_config_value("pending_update_notes", "") or "").strip()
+
+        just_updated = False
+        prev_ver = pend_from or last_seen
+        if pend_to and _parse_ver(APP_VERSION) >= _parse_ver(pend_to) and prev_ver and _parse_ver(APP_VERSION) > _parse_ver(prev_ver):
+            just_updated = True
+        elif last_seen and _parse_ver(APP_VERSION) > _parse_ver(last_seen):
+            just_updated = True
+
+        # İlk kurulumsa sadece mevcut sürümü kaydet
+        if not just_updated:
+            if last_seen != APP_VERSION:
+                save_app_config({"last_seen_app_version": APP_VERSION})
+            return None
+
+        notes = pend_notes
+        if not notes:
+            # Yerel release_notes.md veya GitHub release açıklamasından oku
+            try:
+                from paths import resource_path
+                rn = resource_path(".github", "release_notes.md")
+                if rn.exists():
+                    notes = rn.read_text(encoding="utf-8", errors="replace").strip()
+            except Exception:
+                pass
+        if not notes:
+            rel = _fetch_latest_release_entry()
+            notes = str(rel.get("body") or "").strip()
+
+        bullets = _format_release_diff_bullets(notes)
+        spoken_items = " ".join(bullets[:4]) if bullets else "Yeni özellikler ve kararlılık düzeltmeleri eklendi."
+        summary_text = (
+            f"V.O.R.I.O.N v{prev_ver} sürümünden v{APP_VERSION} sürümüne başarıyla güncellendi! "
+            f"Önceki sürümden farklılıklar: {spoken_items}"
+        )
+        save_app_config({
+            "last_seen_app_version": APP_VERSION,
+            "pending_update_from": "",
+            "pending_update_to": "",
+            "pending_update_notes": "",
+        })
+        return {
+            "ok": True,
+            "from_version": prev_ver,
+            "to_version": APP_VERSION,
+            "title": f"🎉 v{prev_ver} → v{APP_VERSION} Sürümüne Güncellendi!",
+            "bullets": bullets,
+            "raw_notes": notes,
+            "spoken_summary": summary_text,
+        }
+    except Exception:
+        return None
 
 
 def backup_user_data_before_update() -> Path | None:

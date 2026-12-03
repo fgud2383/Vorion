@@ -39,6 +39,7 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.app.ActivityCompat;
 import androidx.core.app.NotificationCompat;
 import androidx.core.content.ContextCompat;
+import androidx.core.content.FileProvider;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
@@ -600,6 +601,91 @@ public class MainActivity extends AppCompatActivity {
                     ? macAddress.trim()
                     : (secureVault != null ? secureVault.getSecret("pc_mac") : "");
             return SecureVault.sendWakeOnLan(targetMac, broadcastIp, tailscaleTarget);
+        }
+
+        @JavascriptInterface
+        public String downloadAndInstallApk(String apkUrl, String newVersion) {
+            if (apkUrl == null || !apkUrl.trim().startsWith("https://")) {
+                return "{\"ok\":false,\"error\":\"Geçersiz HTTPS APK bağlantısı.\"}";
+            }
+            final String urlStr = apkUrl.trim();
+            final String safeVer = (newVersion == null ? "latest" : newVersion.replaceAll("[^0-9A-Za-z._-]", ""));
+            new Thread(() -> {
+                try {
+                    emitApkProgress(5, "Yeni sürüm (v" + safeVer + ") indiriliyor...");
+                    java.io.File dir = new java.io.File(getCacheDir(), "updates");
+                    if (!dir.exists()) dir.mkdirs();
+                    java.io.File outFile = new java.io.File(dir, "VORION-" + safeVer + ".apk");
+
+                    java.net.HttpURLConnection conn = (java.net.HttpURLConnection) new java.net.URL(urlStr).openConnection();
+                    conn.setInstanceFollowRedirects(true);
+                    conn.setConnectTimeout(15000);
+                    conn.setReadTimeout(60000);
+                    conn.setRequestProperty("User-Agent", "VORION-Android-Updater/3.6");
+                    int code = conn.getResponseCode();
+                    if (code >= 300 && code < 400) {
+                        String loc = conn.getHeaderField("Location");
+                        if (loc != null && loc.startsWith("https://")) {
+                            conn.disconnect();
+                            conn = (java.net.HttpURLConnection) new java.net.URL(loc).openConnection();
+                            conn.setConnectTimeout(15000);
+                            conn.setReadTimeout(60000);
+                            code = conn.getResponseCode();
+                        }
+                    }
+                    if (code < 200 || code >= 300) {
+                        emitApkProgress(-1, "APK indirilemedi (HTTP " + code + ").");
+                        return;
+                    }
+                    long total = conn.getContentLengthLong();
+                    long read = 0;
+                    int lastPct = 5;
+                    try (java.io.InputStream is = conn.getInputStream();
+                         java.io.FileOutputStream fos = new java.io.FileOutputStream(outFile)) {
+                        byte[] buf = new byte[16384];
+                        int n;
+                        while ((n = is.read(buf)) > 0) {
+                            fos.write(buf, 0, n);
+                            read += n;
+                            if (total > 0) {
+                                int pct = (int) Math.min(98, (read * 100L) / total);
+                                if (pct >= lastPct + 8) {
+                                    lastPct = pct;
+                                    emitApkProgress(pct, "İndiriliyor... %" + pct);
+                                }
+                            }
+                        }
+                    }
+                    emitApkProgress(100, "İndirme tamamlandı, kurulum açılıyor...");
+                    Uri contentUri = FileProvider.getUriForFile(
+                            MainActivity.this,
+                            getPackageName() + ".fileprovider",
+                            outFile
+                    );
+                    Intent install = new Intent(Intent.ACTION_VIEW);
+                    install.setDataAndType(contentUri, "application/vnd.android.package-archive");
+                    install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                    runOnUiThread(() -> {
+                        try {
+                            startActivity(install);
+                        } catch (Exception e) {
+                            emitApkProgress(-1, "Kurulum ekranı açılamadı: " + e.getMessage());
+                        }
+                    });
+                } catch (Exception e) {
+                    emitApkProgress(-1, "Güncelleme hatası: " + e.getMessage());
+                }
+            }, "vorion-apk-updater").start();
+            return "{\"ok\":true,\"message\":\"İndirme başlatıldı.\"}";
+        }
+
+        private void emitApkProgress(int pct, String msg) {
+            if (webView == null) return;
+            final String qMsg = JSONObject.quote(msg == null ? "" : msg);
+            runOnUiThread(() -> webView.evaluateJavascript(
+                    "window.__onApkUpdateProgress && window.__onApkUpdateProgress(" + pct + "," + qMsg + ");",
+                    null
+            ));
         }
 
         @JavascriptInterface

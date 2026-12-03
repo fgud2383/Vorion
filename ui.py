@@ -5851,7 +5851,7 @@ class VorionUI:
         except Exception:
             pass
 
-    # ── Otomatik Güncelleme Bannerı & Tek Tıkla Yerinde Güncelleme ───────────
+    # ── Otomatik Güncelleme Bannerı, Bildirim & Güncelleme Sonrası Farklılıklar ─
     def show_update_banner(self, info: dict):
         def _apply():
             if not info or not info.get("update_available"):
@@ -5859,37 +5859,78 @@ class VorionUI:
             self._pending_update_info = dict(info)
             self._pending_update_url = info.get("download_url_windows") or info.get("url") or "https://github.com/fgud2383/Vorion/releases"
             latest = info.get("latest", "")
-            self._update_banner_lbl.configure(text=f"✨ Yeni V.O.R.I.O.N v{latest} sürümü mevcut! Güncellemek ister misin?")
+            self._update_banner_lbl.configure(text=f"✨ Yeni V.O.R.I.O.N v{latest} sürümü geldi! Yeni sürümü güncelleyelim mi?")
             self._update_banner.pack(fill="x", side="top", before=self._hdr_frame)
-            self._send_native_notification("V.O.R.I.O.N Güncelleme", f"Yeni v{latest} sürümü mevcut! Güncellemek ister misin?")
+            self._send_native_notification("✨ V.O.R.I.O.N Güncellemesi", f"Yeni sürüm v{latest} çıktı! Yeni sürümü güncelleyelim mi?")
             self._prompt_auto_update_dialog(info)
         self.root.after(0, _apply)
 
+    def show_post_update_whats_new(self, diff: dict):
+        """Güncelleme tamamlanıp yeni sürüm açıldığında önceki sürümden farklılıkları sohbete ve pencereye yazar."""
+        def _apply():
+            if not diff or not diff.get("ok"):
+                return
+            old_v = diff.get("from_version", "önceki")
+            new_v = diff.get("to_version", "")
+            bullets = diff.get("bullets") or []
+            lines_md = "\n".join(f"- {b}" for b in bullets) if bullets else "- Yeni özellikler, performans ve kararlılık iyileştirmeleri eklendi."
+            chat_msg = (
+                f"VORION: 🎉 **v{old_v} → v{new_v} Sürümüne Güncellendi!**\n\n"
+                f"**Önceki sürümden farklılıklar ve yenilikler:**\n{lines_md}"
+            )
+            self.write_log(chat_msg)
+            self._send_native_notification(f"🎉 V.O.R.I.O.N v{new_v} Hazır!", f"v{old_v} sürümünden v{new_v} sürümüne güncellendi.")
+
+            win = tk.Toplevel(self.root)
+            win.title(f"🎉 V.O.R.I.O.N v{new_v} — Önceki Sürümden Farklılıklar")
+            win.configure(bg=C_BG)
+            win.geometry("520x390")
+            win.transient(self.root)
+            pad = tk.Frame(win, bg=C_BG, padx=20, pady=16)
+            pad.pack(fill="both", expand=True)
+            tk.Label(pad, text=f"🎉 v{old_v} → v{new_v} Güncellemesi Tamamlandı!", fg=C_GREEN, bg=C_BG, font=font_display(13)).pack(anchor="w")
+            tk.Label(pad, text="Önceki sürümden farklılıklar ve yeni gelen özellikler:", fg=C_PRI, bg=C_BG, font=font_body_bold(9)).pack(anchor="w", pady=(6, 8))
+
+            box = tk.Text(pad, bg=C_CARD, fg=C_TEXT, font=font_body(9), wrap="word", borderwidth=0, highlightthickness=1, highlightbackground=C_BORDER, padx=10, pady=8)
+            box.pack(fill="both", expand=True)
+            box.insert("1.0", lines_md)
+            box.configure(state="disabled")
+
+            tk.Button(pad, text="✓ Harika, Başlayalım", command=win.destroy, fg="#050608", bg=C_PRI, font=font_body_bold(10), borderwidth=0, cursor="hand2", pady=8).pack(fill="x", pady=(10, 0))
+        self.root.after(0, _apply)
+
     def _prompt_auto_update_dialog(self, info: dict):
-        """Yeni sürüm bulunduğunda kullanıcıya sorar; onaylanırsa SHA-256 doğrulamalı yerinde güncelleme yapar."""
+        """Yeni sürüm bulunduğunda kullanıcıya 'Güncelleyelim mi?' diye sorar; Evet derse kendini günceller."""
         if getattr(self, "_update_dialog_shown", False):
             return
         self._update_dialog_shown = True
         latest = info.get("latest", "")
+        cur_v = info.get("current", "")
+        notes_preview = str(info.get("notes") or "").strip()
+        preview_lines = [ln.strip() for ln in notes_preview.splitlines() if ln.strip().startswith(("- ", "* "))][:5]
+        preview_txt = "\n".join(ln.replace("**", "") for ln in preview_lines)
+
         win = tk.Toplevel(self.root)
         win.title(f"✨ V.O.R.I.O.N v{latest} Güncellemesi")
         win.configure(bg=C_BG)
-        win.geometry("460x260")
+        win.geometry("500x340")
         win.transient(self.root)
         pad = tk.Frame(win, bg=C_BG, padx=20, pady=16)
         pad.pack(fill="both", expand=True)
 
-        tk.Label(pad, text=f"✨ Yeni Sürüm Hazır: v{latest}", fg=C_PRI, bg=C_BG, font=font_display(13)).pack(anchor="w")
+        tk.Label(pad, text=f"✨ Yeni Sürüm Geldi: v{latest}", fg=C_PRI, bg=C_BG, font=font_display(13)).pack(anchor="w")
         tk.Label(
             pad,
             text=(
-                "Yeni sürümü şimdi indirip eskisinin yerine kurmamı ister misin?\n\n"
-                "🔒 Güvenlik: İndirme SHA-256 ile doğrulanır.\n"
-                "💾 Veri Koruma: Tüm API anahtarların, şifrelerin, kalıcı hafızan,\n"
-                "gizli kasan ve ders notların yeni sürüme otomatik aktarılır."
+                f"Şu anki sürümün v{cur_v}. Yeni sürümü şimdi güncelleyelim mi?\n"
+                "Evet dersen yeni sürümü indirip kurarım, açıldığında da önceki sürümden farklılıkları anlatırım.\n"
+                "🔒 SHA-256 doğrulamalı · 💾 Tüm API anahtarların ve hafızan %100 korunur."
             ),
-            fg=C_TEXT, bg=C_BG, font=font_body(9), justify="left", anchor="w",
-        ).pack(fill="x", pady=(10, 12))
+            fg=C_TEXT, bg=C_BG, font=font_body(9), justify="left", anchor="w", wraplength=455,
+        ).pack(fill="x", pady=(8, 8))
+        if preview_txt:
+            tk.Label(pad, text=preview_txt, fg=C_SUBTEXT, bg=C_PANEL, font=font_body(8), justify="left", anchor="w", wraplength=445, padx=10, pady=6).pack(fill="x", pady=(0, 8))
+
         st_lbl = tk.Label(pad, text="", fg=C_GOLD, bg=C_BG, font=font_body_bold(8), anchor="w")
         st_lbl.pack(fill="x", pady=(0, 8))
 
@@ -5899,8 +5940,10 @@ class VorionUI:
                 from core import auto_updater
                 chk = auto_updater.check_for_updates()
                 dl_url = chk.get("download_url") or info.get("download_url_windows") or ""
-                sums_url = chk.get("sha256sums_url") or ""
-                asset_name = chk.get("asset_name") or ""
+                sums_url = chk.get("sha256sums_url") or info.get("sha256sums_url") or ""
+                asset_name = chk.get("asset_name") or info.get("asset_name_windows") or ""
+                notes_all = chk.get("notes") or info.get("notes") or ""
+                auto_updater.record_pending_update_summary(auto_updater.APP_VERSION, latest, notes_all)
                 if dl_url and sums_url:
                     ok, msg = auto_updater.download_and_launch_installer(
                         dl_url, asset_name=asset_name, sha256sums_url=sums_url, silent_replace=True,
@@ -5911,7 +5954,7 @@ class VorionUI:
                     else:
                         self.root.after(0, lambda: st_lbl.configure(text=f"⚠ {msg}", fg=C_RED))
                 else:
-                    webbrowser.open(self._pending_update_url or "https://github.com/fgud2383/Vorion/releases/latest")
+                    webbrowser.open(self._pending_update_url or "https://github.com/fgud2383/Vorion/releases")
                     self.root.after(0, win.destroy)
             threading.Thread(target=_bg, daemon=True).start()
 

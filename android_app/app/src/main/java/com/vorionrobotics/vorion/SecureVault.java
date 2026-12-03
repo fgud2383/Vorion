@@ -289,8 +289,37 @@ public final class SecureVault {
                     continue;
                 }
                 lastErr = "Gemini HTTP " + code;
-                if (code == 400 || code == 401 || code == 403) {
-                    return new JSONObject().put("ok", false).put("need_key", code == 401 || code == 403)
+                if (code == 400 && searchGrounding) {
+                    // Bazı modellerde google_search aracı desteklenmeyebilir; araçsız yeniden dene
+                    body.remove("tools");
+                    searchGrounding = false;
+                    try {
+                        URL retryUrl = new URL(endpoint);
+                        HttpsURLConnection rconn = (HttpsURLConnection) retryUrl.openConnection();
+                        rconn.setRequestMethod("POST");
+                        rconn.setConnectTimeout(12000);
+                        rconn.setReadTimeout(24000);
+                        rconn.setDoOutput(true);
+                        rconn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                        try (OutputStream os2 = rconn.getOutputStream()) {
+                            os2.write(body.toString().getBytes(StandardCharsets.UTF_8));
+                        }
+                        if (rconn.getResponseCode() >= 200 && rconn.getResponseCode() < 300) {
+                            BufferedReader br2 = new BufferedReader(new InputStreamReader(rconn.getInputStream(), StandardCharsets.UTF_8));
+                            StringBuilder sb2 = new StringBuilder();
+                            String ln2;
+                            while ((ln2 = br2.readLine()) != null) sb2.append(ln2);
+                            br2.close();
+                            String rpl2 = extractGeminiText(sb2.toString());
+                            if (!rpl2.isEmpty()) {
+                                return new JSONObject().put("ok", true).put("reply", rpl2).toString();
+                            }
+                        }
+                    } catch (Exception ignored) {}
+                    continue;
+                }
+                if (code == 401 || code == 403) {
+                    return new JSONObject().put("ok", false).put("need_key", true)
                             .put("error", "API anahtarı geçersiz veya yetkisiz (HTTP " + code + ").").toString();
                 }
             }

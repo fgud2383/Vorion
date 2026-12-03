@@ -193,6 +193,7 @@ class VorionLive:
         self._loop          = None
         self._is_speaking   = False
         self._speaking_lock = threading.Lock()
+        self._last_ai_turn_ts = 0.0
         self._music_proc    = None
         self._webcam_streamer = WebcamStreamer()
 
@@ -230,20 +231,23 @@ class VorionLive:
         self.ui.on_generate_pair_qr          = _generate_pair_qr
         self.ui.update_remote_info(self._remote_server.get_info())
 
-        # v2.5.0: Sessiz Otomatik Güncelleme Kontrolü ve Proaktif Günlük Özet (arka plan)
+        # v3.6: Güncelleme Sonrası Farklılıklar Anlatımı + Periyodik GitHub Güncelleme Bildirimi + Proaktif Günlük Özet
         def _startup_v250_checks():
+            # 1) Yeni sürümden hemen sonra açıldıysa önceki sürümden farklılıkları göster & sesli anlat!
             try:
-                from services import update_checker
-                from core.auto_updater import CURRENT_VERSION
-                info = update_checker.check_latest(CURRENT_VERSION)
-                if info.get("ok") and info.get("update_available"):
-                    fn = getattr(self.ui, "show_update_banner", None)
-                    if callable(fn):
-                        fn(info)
+                from core import auto_updater
+                diff = auto_updater.consume_post_update_diff()
+                if diff and diff.get("ok"):
+                    fn_diff = getattr(self.ui, "show_post_update_whats_new", None)
+                    if callable(fn_diff):
+                        fn_diff(diff)
+                    time.sleep(3.5)
+                    self.speak_as_vorion(diff.get("spoken_summary", ""))
             except Exception:
                 pass
+            # 2) Proaktif Günlük Özet
             try:
-                time.sleep(6.0)
+                time.sleep(4.0)
                 if get_app_config_value("morning_brief_enabled", True):
                     from services import morning_brief
                     brief = morning_brief.build_morning_brief()
@@ -253,6 +257,23 @@ class VorionLive:
                             fn(brief)
             except Exception:
                 pass
+            # 3) GitHub'dan yeni güncelleme kontrolü (başlangıçta + her 30 dakikada bir)
+            notified_ver = ""
+            while True:
+                try:
+                    from services import update_checker
+                    from core.auto_updater import CURRENT_VERSION
+                    info = update_checker.check_latest(CURRENT_VERSION)
+                    latest_v = str(info.get("latest") or "")
+                    if info.get("ok") and info.get("update_available") and latest_v != notified_ver:
+                        notified_ver = latest_v
+                        fn = getattr(self.ui, "show_update_banner", None)
+                        if callable(fn):
+                            fn(info)
+                        self._mascot_say(f"✨ Yeni sürüm v{latest_v} çıktı! Güncelleyelim mi?", duration_ms=7000)
+                except Exception:
+                    pass
+                time.sleep(1800)
         threading.Thread(target=_startup_v250_checks, daemon=True, name="vorion-startup-checks").start()
 
         # Watchdog (Ardışık 2 çökmede Güvenli Mod), Hibrit AI Router, QR Eşleştirme ve Gecikmeli Yükleme
@@ -452,7 +473,7 @@ class VorionLive:
                 try:
                     asyncio.run_coroutine_threadsafe(
                         self.session.send_client_content(
-                            turns={"parts": [{"text": cue}]},
+                            turns={"role": "user", "parts": [{"text": cue}]},
                             turn_complete=True,
                         ),
                         self._loop,
@@ -636,27 +657,8 @@ class VorionLive:
                 self.ui.write_log(f"VORION (Çevrimdışı): {offline_reply}")
                 self._mascot_say(offline_reply, duration_ms=4500)
                 return
-            # 2. Gemini REST yedeği (Canlı ses oturumu bağlanırken bile sorular yanıtlanır!)
-            try:
-                from services import gemini_extended
-                if get_api_key():
-                    g_res = gemini_extended.gemini_chat_extended(
-                        text,
-                        system_instruction=load_system_prompt(),
-                    )
-                    if g_res.get("ok") and g_res.get("reply"):
-                        reply_txt = str(g_res["reply"]).strip()
-                        self.ui.write_log(f"VORION: {reply_txt}")
-                        self._mascot_say(reply_txt[:140], duration_ms=5500)
-                        try:
-                            from actions import tts as local_tts
-                            if hasattr(local_tts, "speak_async"):
-                                local_tts.speak_async(reply_txt)
-                        except Exception:
-                            pass
-                        return
-            except Exception:
-                pass
+            if self._reply_via_rest_fallback(text):
+                return
             # 3. Çevrimdışı Yerel LLM (Ollama + Mini RAG)
             try:
                 from services import ollama_client
@@ -671,27 +673,63 @@ class VorionLive:
                 pass
             self.ui.write_log("ERR: Gemini API anahtarı eksik veya bağlantı kurulamadı (Ayarlar'dan API anahtarını kontrol et).")
             return
+
+        sent_at = time.monotonic()
         try:
-            asyncio.run_coroutine_threadsafe(
+            fut = asyncio.run_coroutine_threadsafe(
                 self.session.send_client_content(
-                    turns={"parts": [{"text": text}]},
-                    turn_complete=True
+                    turns={"role": "user", "parts": [{"text": text}]},
+                    turn_complete=True,
                 ),
-                self._loop
+                self._loop,
             )
-        except Exception as exc:
-            # Canlı oturum geçici olarak kapandıysa REST Gemini yedeğiyle hemen yanıtla
-            try:
-                from services import gemini_extended
-                g_res = gemini_extended.gemini_chat_extended(text, system_instruction=load_system_prompt())
-                if g_res.get("ok") and g_res.get("reply"):
-                    reply_txt = str(g_res["reply"]).strip()
-                    self.ui.write_log(f"VORION: {reply_txt}")
-                    self._mascot_say(reply_txt[:140], duration_ms=5500)
-                    return
-            except Exception:
-                pass
-            self.ui.write_log(f"ERR: Komut gönderilemedi ({exc}).")
+            fut.result(timeout=4.0)
+        except Exception:
+            if self._reply_via_rest_fallback(text):
+                return
+            self.ui.write_log("ERR: Gemini bağlantısı yanıt vermedi — internetini ve API anahtarını kontrol et.")
+            return
+
+        # Yanıt bekçisi: Canlı ses oturumu 5.5 saniye içinde hiç yanıt/araç üretmezse REST yedeği devreye girer
+        def _reply_watchdog():
+            time.sleep(5.5)
+            if self._paused:
+                return
+            if self._last_ai_turn_ts < sent_at:
+                self._reply_via_rest_fallback(text, speak_via_live=True)
+        threading.Thread(target=_reply_watchdog, daemon=True, name="vorion-reply-watchdog").start()
+
+    def _reply_via_rest_fallback(self, text: str, speak_via_live: bool = False) -> bool:
+        """Gemini Live sessiz kaldığında veya kapalıyken soruyu REST Gemini ile kesin yanıtlar ve seslendirir."""
+        try:
+            from services import gemini_extended
+            if not get_api_key():
+                return False
+            g_res = gemini_extended.gemini_chat_extended(
+                text,
+                system_instruction=load_system_prompt(),
+            )
+            if g_res.get("ok") and g_res.get("reply"):
+                reply_txt = str(g_res["reply"]).strip()
+                self._last_ai_turn_ts = time.monotonic()
+                self.ui.write_log(f"VORION: {reply_txt}")
+                self._mascot_say(reply_txt[:140], duration_ms=5500)
+                spoken = False
+                if speak_via_live:
+                    spoken = self.speak_as_vorion(reply_txt)
+                if not spoken:
+                    try:
+                        from actions import tts as local_tts
+                        if hasattr(local_tts, "speak_async"):
+                            local_tts.speak_async(reply_txt)
+                        elif hasattr(local_tts, "speak"):
+                            threading.Thread(target=local_tts.speak, args=(reply_txt,), daemon=True).start()
+                    except Exception:
+                        pass
+                return True
+        except Exception:
+            pass
+        return False
 
     def _stop_music(self):
         proc = self._music_proc
@@ -970,6 +1008,12 @@ class VorionLive:
     async def _send_realtime(self):
         while True:
             msg = await self.out_queue.get()
+            if msg == "__AUDIO_STREAM_END__":
+                try:
+                    await self.session.send_realtime_input(audio_stream_end=True)
+                except Exception:
+                    pass
+                continue
             await self.session.send_realtime_input(media=msg)
 
     async def _stream_webcam_frames(self):
@@ -1015,7 +1059,10 @@ class VorionLive:
             pya.open, format=FORMAT, channels=CHANNELS,
             rate=SEND_SAMPLE_RATE, input=True, frames_per_buffer=CHUNK_SIZE,
         )
-        vad = VoiceActivityDetector(sample_rate=SEND_SAMPLE_RATE, aggressiveness=1, min_rms=140.0, hangover_sec=0.80, onset_frames=1)
+        vad = VoiceActivityDetector(sample_rate=SEND_SAMPLE_RATE, aggressiveness=1, min_rms=130.0, hangover_sec=0.85, onset_frames=1)
+        was_speaking = False
+        silence_tail_chunks = 0
+        silent_pcm = b"\x00" * (CHUNK_SIZE * 2)
         try:
             while True:
                 data = await asyncio.to_thread(stream.read, CHUNK_SIZE, exception_on_overflow=False)
@@ -1023,9 +1070,20 @@ class VorionLive:
                     speaking_now = self._is_speaking
                 if speaking_now or self.ui.muted or self._paused:
                     vad.reset()
+                    was_speaking = False
+                    silence_tail_chunks = 0
                     continue
                 if vad.is_speech(data):
+                    was_speaking = True
+                    silence_tail_chunks = 16  # ~1.0 sn sessizlik kuyruğu (Gemini Live konuşma bitişini anında algılasın)
                     await self.out_queue.put({"data": data, "mime_type": "audio/pcm"})
+                elif was_speaking:
+                    if silence_tail_chunks > 0:
+                        silence_tail_chunks -= 1
+                        await self.out_queue.put({"data": silent_pcm, "mime_type": "audio/pcm"})
+                    else:
+                        was_speaking = False
+                        await self.out_queue.put("__AUDIO_STREAM_END__")
         finally:
             stream.close()
 
@@ -1036,12 +1094,14 @@ class VorionLive:
             while True:
                 async for response in self.session.receive():
                     if response.data:
+                        self._last_ai_turn_ts = time.monotonic()
                         self.audio_in_queue.put_nowait(response.data)
                         self._remote_server.push_audio_chunk(response.data)
 
                     if response.server_content:
                         sc = response.server_content
                         if sc.output_transcription and sc.output_transcription.text:
+                            self._last_ai_turn_ts = time.monotonic()
                             self.set_speaking(True)
                             txt, had_noise = self._clean_transcript_text(sc.output_transcription.text.strip())
                             if had_noise:
@@ -1056,6 +1116,7 @@ class VorionLive:
                                 self.ui.mark_user_activity(True)
 
                         if sc.turn_complete:
+                            self._last_ai_turn_ts = time.monotonic()
                             self.audio_in_queue.put_nowait(None)
                             self._remote_server.finalize_audio_turn(sample_rate=RECV_SAMPLE_RATE)
                             full_in = " ".join(in_buf).strip()
@@ -1074,6 +1135,7 @@ class VorionLive:
                             output_noise = False
 
                     if response.tool_call:
+                        self._last_ai_turn_ts = time.monotonic()
                         fn_responses = [await self._execute_tool(fc) for fc in response.tool_call.function_calls]
                         await self.session.send_tool_response(function_responses=fn_responses)
         except Exception:
@@ -1128,6 +1190,7 @@ class VorionLive:
                     tg.create_task(self._update_ui_webcam_preview())
             except Exception as e:
                 traceback.print_exc()
+                self.session = None
                 self.set_speaking(False)
                 if self._webcam_streamer.is_active:
                     self._webcam_streamer.stop()

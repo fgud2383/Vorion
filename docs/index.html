@@ -1204,6 +1204,30 @@
     </div>
   </div>
 
+  <!-- GitHub Otomatik Güncelleme & Önceki Sürümden Farklılıklar Modalı -->
+  <div class="overlay hidden" id="updatePromptModal">
+    <div class="modal-card" style="text-align:left;max-width:410px;max-height:88vh;overflow-y:auto;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <h2 id="updModalTitle" style="font-size:15px;margin:0;color:var(--amber);">✨ Yeni V.O.R.I.O.N Sürümü Geldi!</h2>
+        <button type="button" onclick="closeUpdatePromptModal()" style="background:none;border:none;color:var(--muted);font-size:18px;cursor:pointer;">✕</button>
+      </div>
+      <p id="updModalSub" style="font-size:12px;color:var(--text);margin:0 0 8px;line-height:1.45;">
+        Yeni sürümü şimdi güncelleyelim mi?
+      </p>
+      <div id="updModalNotes" style="font-size:11.5px;color:var(--muted);background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:10px;max-height:210px;overflow-y:auto;white-space:pre-wrap;line-height:1.45;margin-bottom:10px;"></div>
+      <div id="updProgressWrap" class="hidden" style="margin-bottom:10px;">
+        <div style="height:7px;background:var(--panel);border-radius:999px;overflow:hidden;border:1px solid var(--border);">
+          <div id="updProgressBar" style="height:100%;width:0%;background:var(--amber);transition:width 0.25s;"></div>
+        </div>
+        <div id="updProgressTxt" style="font-size:11px;color:var(--amber);margin-top:5px;">Hazırlanıyor...</div>
+      </div>
+      <div style="display:flex;gap:8px;">
+        <button type="button" id="updConfirmBtn" class="primary-btn" onclick="confirmMobileSelfUpdate()" style="flex:1;padding:10px;font-size:13px;">⬇ Evet, Şimdi Güncelle</button>
+        <button type="button" class="rbtn" onclick="closeUpdatePromptModal()" style="padding:10px;font-size:12px;">Sonra</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Canlı Kamera & Görüntülü Sohbet + Anlık Nesne Tanıma/Çeviri Modalı -->
   <div class="overlay hidden" id="liveVisionModal">
     <div class="modal-card" style="max-width:420px;max-height:92vh;overflow-y:auto;">
@@ -2530,10 +2554,11 @@
     }
 
     let offlineHistory = [];
+    let lastAiReplyTs = 0;
 
-    async function callStandaloneAi(promptText) {
+    async function callStandaloneAi(promptText, skipUserEcho = false) {
       setMascotState('thinking');
-      appendMsg('Siz: ' + promptText);
+      if (!skipUserEcho) appendMsg('Siz: ' + promptText);
       const box = document.getElementById('chatBox');
       const thinkingEl = document.createElement('div');
       thinkingEl.className = 'msg sys';
@@ -2674,18 +2699,42 @@
 
       try {
         setMascotState('thinking');
+        const sentAt = Date.now();
+        const prevReplyTs = lastAiReplyTs;
         const res = await apiFetch('/api/command', {
           method: 'POST',
           body: JSON.stringify({ text: clean }),
         });
         const data = await res.json();
         if (data.reply && !data.reply.includes('iletildi')) {
+          lastAiReplyTs = Date.now();
           appendMsg('VORION: ' + data.reply);
           speakTextFallback(data.reply);
         } else {
-          // PC'ye iletildi — 400ms içinde status poll ile yanıtı hemen çek
+          // PC'ye iletildi — hemen durum çek ve 6 sn içinde cevap gelmezse doğrudan AI yedek hattına düş
           setTimeout(pollStatus, 650);
           setTimeout(pollStatus, 1800);
+          setTimeout(pollStatus, 3600);
+          setTimeout(async () => {
+            if (lastAiReplyTs > prevReplyTs || lastAiReplyTs >= sentAt) return;
+            try {
+              const r2 = await apiFetch('/api/ai_chat', {
+                method: 'POST',
+                body: JSON.stringify({ prompt: clean }),
+              });
+              const d2 = await r2.json();
+              const rep = (d2 && (d2.reply || d2.result) || '').trim();
+              if (rep && lastAiReplyTs <= prevReplyTs) {
+                lastAiReplyTs = Date.now();
+                appendMsg('VORION: ' + rep);
+                speakTextFallback(rep);
+                return;
+              }
+            } catch (_) {}
+            if (lastAiReplyTs <= prevReplyTs) {
+              await callStandaloneAi(clean, true);
+            }
+          }, 6000);
         }
       } catch (e) {
         if (e.message !== 'unauthorized') {
@@ -3128,6 +3177,7 @@
               appendMsg(item.text);
               if (/^vorion:/i.test(String(item.text || ''))) {
                 latestAiReply = String(item.text).replace(/^vorion:\s*/i, '').trim();
+                lastAiReplyTs = Date.now();
               }
             }
           }
@@ -3149,7 +3199,7 @@
       { id: 'light', name: 'Açık / Light', meta: '#F5F6F8' },
       { id: 'sepia', name: 'Sıcak Sepya / Okuma', meta: '#F4EDE2' },
     ];
-    const VORION_APP_VERSION = '3.5';
+    const VORION_APP_VERSION = '3.6';
     const DASH_DEFAULT_ORDER = ['actions', 'notes', 'pomodoro'];
     const DASH_ORDER_KEY = 'vorion_dashboard_order_v1';
     const DASH_NOTES_KEY = 'vorion_quick_notes_v1';
@@ -3924,15 +3974,10 @@
         }
       });
 
-      // Sessiz Otomatik Güncelleme Kontrolü (12 saatte bir)
+      // Otomatik Güncelleme Kontrolü (Demo sürümler dahil)
       VorionModules.updateChecker.check(false).then((u) => {
         if (u && u.update_available) {
-          const b = document.getElementById('updateBanner');
-          const t = document.getElementById('updateBannerTxt');
-          const a = document.getElementById('updateBannerLink');
-          if (t) t.textContent = '✨ Yeni V.O.R.I.O.N v' + u.latest + ' sürümü hazır!';
-          if (a) a.href = u.url || 'https://github.com/fgud2383/Vorion/releases';
-          b?.classList.remove('hidden');
+          _applyAvailableMobileUpdate(u, false);
         }
       }).catch(() => {});
 
@@ -4524,32 +4569,174 @@
       }
     }
 
-    // Mobil Otomatik Yeni Sürüm Kontrolü ("Yeni sürüm mevcut, güncellemek ister misin?")
-    async function checkMobileAppUpdatePrompt() {
+    // GitHub Otomatik Güncelleme Bildirimi, Tek Tık APK Kurulumu & Önceki Sürümden Farklılıklar
+    let _pendingMobileUpdate = null;
+    let _promptedMobileVer = '';
+
+    function _extractDiffBullets(notesText, maxItems = 7) {
+      const lines = String(notesText || '').split(/\r?\n/);
+      const out = [];
+      for (let ln of lines) {
+        ln = ln.trim();
+        if (!ln || ln.startsWith('>') || ln.startsWith('![') || ln.startsWith('---')) continue;
+        if (/^#{1,4}\s/.test(ln)) continue;
+        if (/^[-*•]\s+/.test(ln) || /^\d+\.\s+/.test(ln)) {
+          const clean = ln.replace(/^[-*•\d.]+\s+/, '').replace(/\*\*/g, '').replace(/`/g, '').trim();
+          if (clean.length > 6) out.push('• ' + clean);
+        }
+        if (out.length >= maxItems) break;
+      }
+      return out;
+    }
+
+    function openUpdatePromptModal(u) {
+      const info = u || _pendingMobileUpdate;
+      if (!info) return;
+      _pendingMobileUpdate = info;
+      const modal = document.getElementById('updatePromptModal');
+      const title = document.getElementById('updModalTitle');
+      const sub = document.getElementById('updModalSub');
+      const notes = document.getElementById('updModalNotes');
+      const pWrap = document.getElementById('updProgressWrap');
+      const btn = document.getElementById('updConfirmBtn');
+      if (title) title.textContent = '✨ Yeni Sürüm v' + info.latest + ' Geldi!';
+      if (sub) sub.textContent = 'Mevcut sürüm: v' + VORION_APP_VERSION + ' → Yeni sürüm: v' + info.latest + '. Yeni sürümü şimdi güncelleyelim mi?';
+      const bullets = _extractDiffBullets(info.notes, 8);
+      if (notes) {
+        notes.textContent = bullets.length
+          ? ('Önceki sürümden farklılıklar:\n' + bullets.join('\n'))
+          : (String(info.notes || '').slice(0, 700) || 'Hata düzeltmeleri ve performans iyileştirmeleri içerir.');
+      }
+      if (pWrap) pWrap.classList.add('hidden');
+      if (btn) { btn.disabled = false; btn.textContent = '⬇ Evet, Şimdi Güncelle'; }
+      modal?.classList.remove('hidden');
+    }
+
+    function closeUpdatePromptModal() {
+      document.getElementById('updatePromptModal')?.classList.add('hidden');
+    }
+
+    window.__onApkUpdateProgress = (pct, msg) => {
+      const pWrap = document.getElementById('updProgressWrap');
+      const bar = document.getElementById('updProgressBar');
+      const txt = document.getElementById('updProgressTxt');
+      const btn = document.getElementById('updConfirmBtn');
+      if (pWrap) pWrap.classList.remove('hidden');
+      if (bar && typeof pct === 'number' && pct >= 0) bar.style.width = Math.min(100, Math.max(0, pct)) + '%';
+      if (txt) txt.textContent = String(msg || ('İndiriliyor... %' + pct));
+      if (pct < 0 && btn) { btn.disabled = false; btn.textContent = '↻ Tekrar Dene'; }
+      if (pct >= 100 && btn) { btn.disabled = false; btn.textContent = '✓ Kurulum Açıldı'; }
+    };
+
+    function confirmMobileSelfUpdate() {
+      const info = _pendingMobileUpdate;
+      if (!info) return;
       try {
-        const r = await fetch('https://api.github.com/repos/fgud2383/Vorion/releases/latest');
-        const d = await r.json();
-        const latest = String(d.tag_name || '').replace(/^v/i, '');
-        if (!latest || latest === VORION_APP_VERSION) return;
-        const pCur = VORION_APP_VERSION.split('.').map(Number);
-        const pNew = latest.split('.').map(Number);
-        let newer = false;
-        for (let i = 0; i < Math.max(pCur.length, pNew.length); i++) {
-          if ((pNew[i] || 0) > (pCur[i] || 0)) { newer = true; break; }
-          if ((pNew[i] || 0) < (pCur[i] || 0)) break;
+        localStorage.setItem('vorion_updated_from_ver', VORION_APP_VERSION);
+        localStorage.setItem('vorion_updated_target_ver', info.latest || '');
+        localStorage.setItem('vorion_updated_notes', String(info.notes || '').slice(0, 3500));
+      } catch (_) {}
+
+      const pWrap = document.getElementById('updProgressWrap');
+      const txt = document.getElementById('updProgressTxt');
+      const btn = document.getElementById('updConfirmBtn');
+      if (window.VorionAndroid && typeof window.VorionAndroid.downloadAndInstallApk === 'function' && info.apk_url) {
+        if (pWrap) pWrap.classList.remove('hidden');
+        if (txt) txt.textContent = 'v' + info.latest + ' APK indiriliyor...';
+        if (btn) { btn.disabled = true; btn.textContent = '⏳ İndiriliyor...'; }
+        const res = window.VorionAndroid.downloadAndInstallApk(info.apk_url, info.latest || '');
+        if (res && !String(res).startsWith('OK')) {
+          if (txt) txt.textContent = String(res);
+          if (btn) { btn.disabled = false; btn.textContent = '🌐 Tarayıcıda İndir'; }
+          window.open(info.apk_url || info.url, '_blank');
         }
-        if (!newer) return;
-        const apk = (d.assets || []).find(a => String(a.name || '').endsWith('.apk'));
-        const dlUrl = (apk && apk.browser_download_url) || d.html_url || 'https://github.com/fgud2383/Vorion/releases/latest';
-        if (window.VorionAndroid && window.VorionAndroid.scheduleReminderNotification) {
-          window.VorionAndroid.scheduleReminderNotification('✨ Yeni V.O.R.I.O.N v' + latest + ' Mevcut!', 'Güncellemek için uygulamaya dokun.', 1);
+      } else {
+        window.open(info.apk_url || info.url || 'https://github.com/fgud2383/Vorion/releases', '_blank');
+        showToast('⬇ Yeni sürüm indiriliyor. Kurulduktan sonra farklılıkları anlatacağım.');
+        closeUpdatePromptModal();
+      }
+    }
+
+    function _applyAvailableMobileUpdate(u, openModalNow = false) {
+      if (!u || !u.update_available || !u.latest) return;
+      _pendingMobileUpdate = u;
+      const b = document.getElementById('updateBanner');
+      const t = document.getElementById('updateBannerTxt');
+      const a = document.getElementById('updateBannerLink');
+      if (t) t.textContent = '✨ Yeni V.O.R.I.O.N v' + u.latest + ' çıktı — Güncelleyelim mi?';
+      if (a) {
+        a.textContent = 'Güncelle';
+        a.href = u.apk_url || u.url || 'https://github.com/fgud2383/Vorion/releases';
+        a.onclick = (ev) => { ev.preventDefault(); openUpdatePromptModal(u); };
+      }
+      b?.classList.remove('hidden');
+
+      if (_promptedMobileVer !== u.latest) {
+        _promptedMobileVer = u.latest;
+        if (window.VorionAndroid && typeof window.VorionAndroid.showNotification === 'function') {
+          window.VorionAndroid.showNotification('✨ Yeni V.O.R.I.O.N v' + u.latest + ' Geldi!', 'Yeni sürümü güncelleyelim mi? Dokunup hemen kurabilirsin.');
+        } else if ('Notification' in window && Notification.permission === 'granted') {
+          try { new Notification('✨ Yeni V.O.R.I.O.N v' + u.latest + ' Geldi!', { body: 'Yeni sürümü güncelleyelim mi?' }); } catch (_) {}
         }
-        if (confirm('✨ Yeni V.O.R.I.O.N v' + latest + ' sürümü mevcut! Şimdi güncellemek ister misin?')) {
-          window.open(dlUrl, '_blank');
+        if (openModalNow) openUpdatePromptModal(u);
+      }
+    }
+
+    async function checkMobileUpdateAndPrompt(force = false) {
+      try {
+        if (!window.VorionModules || !VorionModules.updateChecker) return;
+        const u = await VorionModules.updateChecker.check(force);
+        if (u && u.update_available) {
+          _applyAvailableMobileUpdate(u, true);
         }
       } catch (_) {}
     }
-    setTimeout(checkMobileAppUpdatePrompt, 4500);
+
+    async function checkPostUpdateWhatsNew() {
+      try {
+        const pendingFrom = localStorage.getItem('vorion_updated_from_ver') || '';
+        const lastSeen = localStorage.getItem('vorion_last_ver') || '';
+        const prevVer = pendingFrom || lastSeen;
+        if (!prevVer) {
+          localStorage.setItem('vorion_last_ver', VORION_APP_VERSION);
+          return;
+        }
+        if (prevVer === VORION_APP_VERSION) return;
+
+        let notes = localStorage.getItem('vorion_updated_notes') || '';
+        if (!notes) {
+          try {
+            const r = await fetch('https://api.github.com/repos/fgud2383/Vorion/releases/tags/v' + encodeURIComponent(VORION_APP_VERSION), {
+              headers: { 'Accept': 'application/vnd.github+json' },
+            });
+            if (r.ok) {
+              const d = await r.json();
+              notes = String(d.body || '');
+            }
+          } catch (_) {}
+        }
+
+        const bullets = _extractDiffBullets(notes, 7);
+        const listTxt = bullets.length
+          ? bullets.join('\n')
+          : '• Soru-cevap ve sesli yanıt kararlılığı iyileştirildi.\n• Otomatik GitHub güncelleme bildirimi ve tek tık kurulum eklendi.';
+        const fullMsg = '🎉 V.O.R.I.O.N v' + prevVer + ' → v' + VORION_APP_VERSION + ' sürümüne güncellendi!\n\nÖnceki sürümden farklılıklar:\n' + listTxt;
+        appendMsg('VORION: ' + fullMsg);
+        showToast('🎉 v' + VORION_APP_VERSION + ' güncellendi! Farklılıklar sohbette.');
+        const spokenSummary = 'V.O.R.I.O.N ' + prevVer + ' sürümünden ' + VORION_APP_VERSION + ' sürümüne güncellendi. Önceki sürümden başlıca farklılıklar: '
+          + bullets.slice(0, 3).map(b => b.replace(/^•\s*/, '')).join('. ');
+        setTimeout(() => speakTextFallback(spokenSummary), 900);
+
+        localStorage.setItem('vorion_last_ver', VORION_APP_VERSION);
+        localStorage.removeItem('vorion_updated_from_ver');
+        localStorage.removeItem('vorion_updated_target_ver');
+        localStorage.removeItem('vorion_updated_notes');
+      } catch (_) {}
+    }
+
+    setTimeout(() => checkPostUpdateWhatsNew(), 1200);
+    setTimeout(() => checkMobileUpdateAndPrompt(true), 3500);
+    setInterval(() => checkMobileUpdateAndPrompt(true), 30 * 60 * 1000);
 
     function promptMobileReminderNotification() {
       const title = prompt('Hatırlatılacak toplantı / etkinlik başlığı:', 'Toplantı');
