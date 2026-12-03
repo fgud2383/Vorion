@@ -358,6 +358,62 @@ class TestVorionV35Upgrades(unittest.TestCase):
         self.assertIn("def _apply_window_icon(", ui_src)
         self.assertIn("has_https", ui_src)
 
+    def test_v38_auto_updater_dialog_and_launch_fallback(self):
+        # 1. ui.py güncelleme penceresi: tekil pencere koruması, alt buton önceliği, thread-safe çıkış & .exe/.dmg filtresi
+        ui_src = (ROOT / "ui.py").read_text(encoding="utf-8")
+        ast.parse(ui_src)
+        for tok in (
+            "_active_update_win",
+            "_active_update_start_fn",
+            'btns.pack(side="bottom", fill="x"',
+            'is_installer = dl_url.lower().endswith((".exe", ".dmg"))',
+            'self._safe_ui(lambda: self.root.after(1500, self._exit_from_tray))',
+            'win.bind("<Destroy>", _on_win_destroy)',
+        ):
+            self.assertIn(tok, ui_src, f"ui.py güncelleme koruması eksik: {tok}")
+
+        # 2. auto_updater.py: SHA-256 doğrulama + progress_cb + WinError 740 UAC fallback
+        import hashlib
+        import io
+        from unittest import mock
+        from core import auto_updater
+
+        payload = b"MZ-fake-vorion-installer-payload"
+        digest = hashlib.sha256(payload).hexdigest()
+        sums_bytes = f"{digest}  VORION-3.8-Windows-Setup.exe\n".encode("ascii")
+
+        class _FakeResp:
+            def __init__(self, data: bytes):
+                self._bio = io.BytesIO(data)
+                self.headers = {"Content-Length": str(len(data))}
+
+            def read(self, n: int = -1):
+                return self._bio.read(n)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        progress_events = []
+        with mock.patch.object(auto_updater, "_fetch_bytes", return_value=sums_bytes), \
+             mock.patch.object(auto_updater, "backup_user_data_before_update", return_value=None), \
+             mock.patch.object(auto_updater.urllib.request, "urlopen", return_value=_FakeResp(payload)), \
+             mock.patch.object(auto_updater.subprocess, "Popen", side_effect=OSError(740, "Elevation required")), \
+             mock.patch.object(auto_updater.os, "startfile", create=True) as mock_startfile:
+            ok, msg = auto_updater.download_and_launch_installer(
+                "https://github.com/fgud2383/Vorion/releases/download/v3.8/VORION-3.8-Windows-Setup.exe",
+                asset_name="VORION-3.8-Windows-Setup.exe",
+                sha256sums_url="https://github.com/fgud2383/Vorion/releases/download/v3.8/SHA256SUMS.txt",
+                silent_replace=True,
+                progress_cb=lambda p, d, t: progress_events.append((p, d, t)),
+            )
+            self.assertTrue(ok, msg)
+            self.assertTrue(any(p == 100 for p, _, _ in progress_events))
+            if auto_updater.sys.platform.startswith("win"):
+                mock_startfile.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()

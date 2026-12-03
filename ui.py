@@ -6132,13 +6132,21 @@ class VorionUI:
         self._active_update_win = win
         win.title(f"V.O.R.I.O.N v{latest} Güncellemesi")
         win.configure(bg=C_BG)
-        win.geometry("540x480")
-        win.minsize(480, 420)
+        win.geometry("560x520")
+        win.minsize(500, 440)
         win.transient(self.root)
+
+        def _on_win_destroy(evt=None):
+            if evt is None or evt.widget is win:
+                if getattr(self, "_active_update_win", None) is win:
+                    self._active_update_win = None
+                    self._active_update_start_fn = None
+
+        win.bind("<Destroy>", _on_win_destroy)
         pad = tk.Frame(win, bg=C_BG, padx=20, pady=16)
         pad.pack(fill="both", expand=True)
 
-        # Alt buton çubuğu ÖNCE side="bottom" ile yerleştirilir — asla ekran dışına taşmaz!
+        # Alt buton çubuğu ÖNCE side="bottom" ile yerleştirilir — yüksek DPI'da bile asla taşmaz!
         btns = tk.Frame(pad, bg=C_BG)
         btns.pack(side="bottom", fill="x", pady=(10, 0))
 
@@ -6155,7 +6163,7 @@ class VorionUI:
             try:
                 if not win.winfo_exists():
                     return
-                w = max(1, prog_canvas.winfo_width() or 480)
+                w = max(1, prog_canvas.winfo_width() or 500)
                 fill_w = int(w * max(0, min(100, pct)) / 100)
                 prog_canvas.coords(prog_bar, 0, 0, fill_w, 8)
                 if total_b > 0:
@@ -6188,15 +6196,21 @@ class VorionUI:
                 "Evet / İndir dersen yeni sürümü indirip kurarım, açıldığında da önceki sürümden farklılıkları anlatırım.\n"
                 "🔒 SHA-256 doğrulamalı · 💾 Tüm API anahtarların ve hafızan %100 korunur."
             ),
-            fg=C_TEXT, bg=C_BG, font=font_body(9), justify="left", anchor="w", wraplength=490,
+            fg=C_TEXT, bg=C_BG, font=font_body(9), justify="left", anchor="w", wraplength=500,
         ).pack(fill="x", pady=(0, 10))
 
         # Sürüm notları — kaydırılabilir alan (butonları asla itmez)
+        notes_wrap = tk.Frame(pad, bg=C_PANEL, highlightthickness=1, highlightbackground=C_BORDER)
+        notes_wrap.pack(fill="both", expand=True)
+        notes_sb = tk.Scrollbar(notes_wrap, orient="vertical")
+        notes_sb.pack(side="right", fill="y")
         notes_box = tk.Text(
-            pad, fg=C_SUBTEXT, bg=C_PANEL, font=font_body(8), wrap="word",
-            borderwidth=0, highlightthickness=1, highlightbackground=C_BORDER, padx=10, pady=8, height=9,
+            notes_wrap, fg=C_SUBTEXT, bg=C_PANEL, font=font_body(8), wrap="word",
+            borderwidth=0, highlightthickness=0, padx=10, pady=8, height=6,
+            yscrollcommand=notes_sb.set,
         )
-        notes_box.pack(fill="both", expand=True)
+        notes_box.pack(side="left", fill="both", expand=True)
+        notes_sb.configure(command=notes_box.yview)
         notes_box.insert("1.0", preview_txt or "Yeni özellikler, hata düzeltmeleri ve kararlılık iyileştirmeleri içerir.")
         notes_box.configure(state="disabled")
 
@@ -6207,9 +6221,10 @@ class VorionUI:
             if dl_running["busy"]:
                 return
             dl_running["busy"] = True
-            if "btn" in dl_btn_ref:
+            if "btn" in dl_btn_ref and win.winfo_exists():
                 dl_btn_ref["btn"].configure(text="⏳ İndiriliyor...", state="disabled")
-            st_lbl.configure(text="⏳ GitHub'dan yeni sürüm bağlantısı alınıyor...", fg=C_GOLD)
+            if win.winfo_exists():
+                st_lbl.configure(text="⏳ GitHub'dan yeni sürüm bağlantısı alınıyor...", fg=C_GOLD)
 
             def _bg():
                 try:
@@ -6220,7 +6235,8 @@ class VorionUI:
                     asset_name = chk.get("asset_name") or info.get("asset_name_windows") or ""
                     notes_all = chk.get("notes") or info.get("notes") or ""
                     auto_updater.record_pending_update_summary(auto_updater.APP_VERSION, latest, notes_all)
-                    if dl_url and sums_url:
+                    is_installer = dl_url.lower().endswith((".exe", ".dmg"))
+                    if dl_url and sums_url and is_installer:
                         ok, msg = auto_updater.download_and_launch_installer(
                             dl_url,
                             asset_name=asset_name,
@@ -6229,23 +6245,34 @@ class VorionUI:
                             progress_cb=lambda p, d, t: self._safe_ui(lambda pp=p, dd=d, tt=t: _set_progress(pp, dd, tt)),
                         )
                         if ok:
-                            self._safe_ui(lambda: st_lbl.configure(text=f"✓ {msg}", fg=C_GREEN))
-                            self.root.after(1500, self._exit_from_tray)
+                            self._safe_ui(lambda: st_lbl.configure(text=f"✓ {msg}", fg=C_GREEN) if win.winfo_exists() else None)
+                            self._safe_ui(lambda: self.root.after(1500, self._exit_from_tray))
                         else:
                             dl_running["busy"] = False
                             def _fail_ui():
-                                st_lbl.configure(text=f"⚠ {msg}", fg=C_RED)
-                                if "btn" in dl_btn_ref and win.winfo_exists():
-                                    dl_btn_ref["btn"].configure(text="↻ Tekrar İndir", state="normal")
+                                if win.winfo_exists():
+                                    st_lbl.configure(text=f"⚠ {msg}", fg=C_RED)
+                                    if "btn" in dl_btn_ref:
+                                        dl_btn_ref["btn"].configure(text="↻ Tekrar İndir", state="normal")
                             self._safe_ui(_fail_ui)
                     else:
                         dl_running["busy"] = False
                         target_u = dl_url or self._pending_update_url or "https://github.com/fgud2383/Vorion/releases"
                         webbrowser.open(target_u)
-                        self._safe_ui(lambda: st_lbl.configure(text="🌐 Tarayıcıda indirme başlatıldı.", fg=C_GREEN))
+                        def _browser_ui():
+                            if win.winfo_exists():
+                                st_lbl.configure(text="🌐 Tarayıcıda indirme başlatıldı.", fg=C_GREEN)
+                                if "btn" in dl_btn_ref:
+                                    dl_btn_ref["btn"].configure(text="⬇ Evet, Şimdi İndir & Kur", state="normal")
+                        self._safe_ui(_browser_ui)
                 except Exception as exc:
                     dl_running["busy"] = False
-                    self._safe_ui(lambda: st_lbl.configure(text=f"⚠ Güncelleme hatası: {exc}", fg=C_RED))
+                    def _err_ui(err=str(exc)):
+                        if win.winfo_exists():
+                            st_lbl.configure(text=f"⚠ Güncelleme hatası: {err}", fg=C_RED)
+                            if "btn" in dl_btn_ref:
+                                dl_btn_ref["btn"].configure(text="↻ Tekrar İndir", state="normal")
+                    self._safe_ui(_err_ui)
             threading.Thread(target=_bg, daemon=True).start()
 
         self._active_update_start_fn = _do_update
@@ -6261,7 +6288,6 @@ class VorionUI:
     def _open_update_download(self):
         info = getattr(self, "_pending_update_info", None)
         if info:
-            self._update_dialog_shown = False
             self._prompt_auto_update_dialog(info, auto_start=True)
         elif self._pending_update_url:
             webbrowser.open(self._pending_update_url)
