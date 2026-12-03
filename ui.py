@@ -4524,6 +4524,7 @@ class VorionUI:
     def _open_city_picker_modal(self):
         """81 il + dünyadaki herhangi bir şehri arayıp seçmeye yarayan sade şehir seçici."""
         win = tk.Toplevel(self.root)
+        self._apply_window_icon(win)
         win.title("Hava Durumu Şehri Seç")
         win.configure(bg=C_BG)
         win.geometry("360x440")
@@ -6052,6 +6053,22 @@ class VorionUI:
             self._prompt_auto_update_dialog(info)
         self.root.after(0, _apply)
 
+    def _apply_window_icon(self, win: tk.Toplevel):
+        """Açılır pencerelerin sol üst köşesine V.O.R.I.O.N simgesini (tüy ikonu yerine) uygular."""
+        try:
+            if EMBLEM_PATH.exists():
+                win.iconbitmap(str(EMBLEM_PATH))
+        except Exception:
+            pass
+        try:
+            png_ico = BASE_DIR / "Icon" / "vorion.png"
+            if png_ico.exists():
+                ph = ImageTk.PhotoImage(Image.open(png_ico).resize((32, 32)))
+                win.iconphoto(False, ph)
+                win._vorion_icon_ref = ph  # type: ignore[attr-defined]
+        except Exception:
+            pass
+
     def show_post_update_whats_new(self, diff: dict):
         """Güncelleme tamamlanıp yeni sürüm açıldığında önceki sürümden farklılıkları sohbete ve pencereye yazar."""
         def _apply():
@@ -6069,12 +6086,16 @@ class VorionUI:
             self._send_native_notification(f"🎉 V.O.R.I.O.N v{new_v} Hazır!", f"v{old_v} sürümünden v{new_v} sürümüne güncellendi.")
 
             win = tk.Toplevel(self.root)
-            win.title(f"🎉 V.O.R.I.O.N v{new_v} — Önceki Sürümden Farklılıklar")
+            self._apply_window_icon(win)
+            win.title(f"V.O.R.I.O.N v{new_v} — Önceki Sürümden Farklılıklar")
             win.configure(bg=C_BG)
-            win.geometry("520x390")
+            win.geometry("540x430")
+            win.minsize(460, 360)
             win.transient(self.root)
             pad = tk.Frame(win, bg=C_BG, padx=20, pady=16)
             pad.pack(fill="both", expand=True)
+
+            tk.Button(pad, text="✓ Harika, Başlayalım", command=win.destroy, fg="#050608", bg=C_PRI, font=font_body_bold(10), borderwidth=0, cursor="hand2", pady=8).pack(side="bottom", fill="x", pady=(10, 0))
             tk.Label(pad, text=f"🎉 v{old_v} → v{new_v} Güncellemesi Tamamlandı!", fg=C_GREEN, bg=C_BG, font=font_display(13)).pack(anchor="w")
             tk.Label(pad, text="Önceki sürümden farklılıklar ve yeni gelen özellikler:", fg=C_PRI, bg=C_BG, font=font_body_bold(9)).pack(anchor="w", pady=(6, 8))
 
@@ -6082,80 +6103,166 @@ class VorionUI:
             box.pack(fill="both", expand=True)
             box.insert("1.0", lines_md)
             box.configure(state="disabled")
+        self._safe_ui(_apply)
 
-            tk.Button(pad, text="✓ Harika, Başlayalım", command=win.destroy, fg="#050608", bg=C_PRI, font=font_body_bold(10), borderwidth=0, cursor="hand2", pady=8).pack(fill="x", pady=(10, 0))
-        self.root.after(0, _apply)
-
-    def _prompt_auto_update_dialog(self, info: dict):
-        """Yeni sürüm bulunduğunda kullanıcıya 'Güncelleyelim mi?' diye sorar; Evet derse kendini günceller."""
-        if getattr(self, "_update_dialog_shown", False):
+    def _prompt_auto_update_dialog(self, info: dict, auto_start: bool = False):
+        """Yeni sürüm bulunduğunda V.O.R.I.O.N simgeli pencerede sorar; İndir/Evet denildiğinde canlı ilerlemeyle indirip kurar."""
+        existing = getattr(self, "_active_update_win", None)
+        if existing is not None:
+            try:
+                if existing.winfo_exists():
+                    existing.lift()
+                    existing.focus_force()
+                    if auto_start and callable(getattr(self, "_active_update_start_fn", None)):
+                        self._active_update_start_fn()
+                    return
+            except Exception:
+                pass
+        if not auto_start and getattr(self, "_update_dialog_shown", False):
             return
         self._update_dialog_shown = True
         latest = info.get("latest", "")
         cur_v = info.get("current", "")
         notes_preview = str(info.get("notes") or "").strip()
-        preview_lines = [ln.strip() for ln in notes_preview.splitlines() if ln.strip().startswith(("- ", "* "))][:5]
-        preview_txt = "\n".join(ln.replace("**", "") for ln in preview_lines)
+        preview_lines = [ln.strip() for ln in notes_preview.splitlines() if ln.strip().startswith(("- ", "* "))][:10]
+        preview_txt = "\n".join(ln.replace("**", "").replace("`", "") for ln in preview_lines)
 
         win = tk.Toplevel(self.root)
-        win.title(f"✨ V.O.R.I.O.N v{latest} Güncellemesi")
+        self._apply_window_icon(win)
+        self._active_update_win = win
+        win.title(f"V.O.R.I.O.N v{latest} Güncellemesi")
         win.configure(bg=C_BG)
-        win.geometry("500x340")
+        win.geometry("540x480")
+        win.minsize(480, 420)
         win.transient(self.root)
         pad = tk.Frame(win, bg=C_BG, padx=20, pady=16)
         pad.pack(fill="both", expand=True)
 
-        tk.Label(pad, text=f"✨ Yeni Sürüm Geldi: v{latest}", fg=C_PRI, bg=C_BG, font=font_display(13)).pack(anchor="w")
+        # Alt buton çubuğu ÖNCE side="bottom" ile yerleştirilir — asla ekran dışına taşmaz!
+        btns = tk.Frame(pad, bg=C_BG)
+        btns.pack(side="bottom", fill="x", pady=(10, 0))
+
+        # İlerleme çubuğu + durum etiketi (butonların hemen üstünde)
+        prog_frame = tk.Frame(pad, bg=C_BG)
+        prog_frame.pack(side="bottom", fill="x", pady=(8, 0))
+        st_lbl = tk.Label(prog_frame, text="", fg=C_GOLD, bg=C_BG, font=font_body_bold(8), anchor="w")
+        st_lbl.pack(fill="x", pady=(0, 4))
+        prog_canvas = tk.Canvas(prog_frame, height=8, bg=C_PANEL, highlightthickness=1, highlightbackground=C_BORDER)
+        prog_canvas.pack(fill="x")
+        prog_bar = prog_canvas.create_rectangle(0, 0, 0, 8, fill=C_PRI, width=0)
+
+        def _set_progress(pct: int, done_b: int = 0, total_b: int = 0):
+            try:
+                if not win.winfo_exists():
+                    return
+                w = max(1, prog_canvas.winfo_width() or 480)
+                fill_w = int(w * max(0, min(100, pct)) / 100)
+                prog_canvas.coords(prog_bar, 0, 0, fill_w, 8)
+                if total_b > 0:
+                    mb_done = done_b / (1024 * 1024)
+                    mb_tot = total_b / (1024 * 1024)
+                    st_lbl.configure(text=f"⬇ İndiriliyor: %{pct} ({mb_done:.1f} / {mb_tot:.1f} MB)", fg=C_GOLD)
+                else:
+                    st_lbl.configure(text=f"⬇ İndiriliyor: %{pct}", fg=C_GOLD)
+            except Exception:
+                pass
+
+        # Üst başlık: Sol üstte V.O.R.I.O.N logosu + başlık
+        hdr = tk.Frame(pad, bg=C_BG)
+        hdr.pack(fill="x", pady=(0, 8))
+        try:
+            png_ico = BASE_DIR / "Icon" / "vorion.png"
+            if png_ico.exists():
+                logo_ph = ImageTk.PhotoImage(Image.open(png_ico).resize((30, 30)))
+                logo_lbl = tk.Label(hdr, image=logo_ph, bg=C_BG)
+                logo_lbl._img_ref = logo_ph  # type: ignore[attr-defined]
+                logo_lbl.pack(side="left", padx=(0, 10))
+        except Exception:
+            pass
+        tk.Label(hdr, text=f"Yeni Sürüm Geldi: v{latest}", fg=C_PRI, bg=C_BG, font=font_display(14)).pack(side="left", anchor="w")
+
         tk.Label(
             pad,
             text=(
                 f"Şu anki sürümün v{cur_v}. Yeni sürümü şimdi güncelleyelim mi?\n"
-                "Evet dersen yeni sürümü indirip kurarım, açıldığında da önceki sürümden farklılıkları anlatırım.\n"
+                "Evet / İndir dersen yeni sürümü indirip kurarım, açıldığında da önceki sürümden farklılıkları anlatırım.\n"
                 "🔒 SHA-256 doğrulamalı · 💾 Tüm API anahtarların ve hafızan %100 korunur."
             ),
-            fg=C_TEXT, bg=C_BG, font=font_body(9), justify="left", anchor="w", wraplength=455,
-        ).pack(fill="x", pady=(8, 8))
-        if preview_txt:
-            tk.Label(pad, text=preview_txt, fg=C_SUBTEXT, bg=C_PANEL, font=font_body(8), justify="left", anchor="w", wraplength=445, padx=10, pady=6).pack(fill="x", pady=(0, 8))
+            fg=C_TEXT, bg=C_BG, font=font_body(9), justify="left", anchor="w", wraplength=490,
+        ).pack(fill="x", pady=(0, 10))
 
-        st_lbl = tk.Label(pad, text="", fg=C_GOLD, bg=C_BG, font=font_body_bold(8), anchor="w")
-        st_lbl.pack(fill="x", pady=(0, 8))
+        # Sürüm notları — kaydırılabilir alan (butonları asla itmez)
+        notes_box = tk.Text(
+            pad, fg=C_SUBTEXT, bg=C_PANEL, font=font_body(8), wrap="word",
+            borderwidth=0, highlightthickness=1, highlightbackground=C_BORDER, padx=10, pady=8, height=9,
+        )
+        notes_box.pack(fill="both", expand=True)
+        notes_box.insert("1.0", preview_txt or "Yeni özellikler, hata düzeltmeleri ve kararlılık iyileştirmeleri içerir.")
+        notes_box.configure(state="disabled")
+
+        dl_running = {"busy": False}
+        dl_btn_ref: dict[str, tk.Button] = {}
 
         def _do_update():
-            st_lbl.configure(text="⏳ Güncelleme indiriliyor ve SHA-256 doğrulanıyor...", fg=C_GOLD)
+            if dl_running["busy"]:
+                return
+            dl_running["busy"] = True
+            if "btn" in dl_btn_ref:
+                dl_btn_ref["btn"].configure(text="⏳ İndiriliyor...", state="disabled")
+            st_lbl.configure(text="⏳ GitHub'dan yeni sürüm bağlantısı alınıyor...", fg=C_GOLD)
+
             def _bg():
-                from core import auto_updater
-                chk = auto_updater.check_for_updates()
-                dl_url = chk.get("download_url") or info.get("download_url_windows") or ""
-                sums_url = chk.get("sha256sums_url") or info.get("sha256sums_url") or ""
-                asset_name = chk.get("asset_name") or info.get("asset_name_windows") or ""
-                notes_all = chk.get("notes") or info.get("notes") or ""
-                auto_updater.record_pending_update_summary(auto_updater.APP_VERSION, latest, notes_all)
-                if dl_url and sums_url:
-                    ok, msg = auto_updater.download_and_launch_installer(
-                        dl_url, asset_name=asset_name, sha256sums_url=sums_url, silent_replace=True,
-                    )
-                    if ok:
-                        self.root.after(0, lambda: st_lbl.configure(text=f"✓ {msg}", fg=C_GREEN))
-                        self.root.after(1500, self._exit_from_tray)
+                try:
+                    from core import auto_updater
+                    chk = auto_updater.check_for_updates()
+                    dl_url = chk.get("download_url") or info.get("download_url_windows") or ""
+                    sums_url = chk.get("sha256sums_url") or info.get("sha256sums_url") or ""
+                    asset_name = chk.get("asset_name") or info.get("asset_name_windows") or ""
+                    notes_all = chk.get("notes") or info.get("notes") or ""
+                    auto_updater.record_pending_update_summary(auto_updater.APP_VERSION, latest, notes_all)
+                    if dl_url and sums_url:
+                        ok, msg = auto_updater.download_and_launch_installer(
+                            dl_url,
+                            asset_name=asset_name,
+                            sha256sums_url=sums_url,
+                            silent_replace=True,
+                            progress_cb=lambda p, d, t: self._safe_ui(lambda pp=p, dd=d, tt=t: _set_progress(pp, dd, tt)),
+                        )
+                        if ok:
+                            self._safe_ui(lambda: st_lbl.configure(text=f"✓ {msg}", fg=C_GREEN))
+                            self.root.after(1500, self._exit_from_tray)
+                        else:
+                            dl_running["busy"] = False
+                            def _fail_ui():
+                                st_lbl.configure(text=f"⚠ {msg}", fg=C_RED)
+                                if "btn" in dl_btn_ref and win.winfo_exists():
+                                    dl_btn_ref["btn"].configure(text="↻ Tekrar İndir", state="normal")
+                            self._safe_ui(_fail_ui)
                     else:
-                        self.root.after(0, lambda: st_lbl.configure(text=f"⚠ {msg}", fg=C_RED))
-                else:
-                    webbrowser.open(self._pending_update_url or "https://github.com/fgud2383/Vorion/releases")
-                    self.root.after(0, win.destroy)
+                        dl_running["busy"] = False
+                        target_u = dl_url or self._pending_update_url or "https://github.com/fgud2383/Vorion/releases"
+                        webbrowser.open(target_u)
+                        self._safe_ui(lambda: st_lbl.configure(text="🌐 Tarayıcıda indirme başlatıldı.", fg=C_GREEN))
+                except Exception as exc:
+                    dl_running["busy"] = False
+                    self._safe_ui(lambda: st_lbl.configure(text=f"⚠ Güncelleme hatası: {exc}", fg=C_RED))
             threading.Thread(target=_bg, daemon=True).start()
 
-        btns = tk.Frame(pad, bg=C_BG)
-        btns.pack(fill="x")
-        tk.Button(btns, text="⬇ Evet, Şimdi Güncelle", command=_do_update, fg="#050608", bg=C_PRI, font=font_body_bold(9), borderwidth=0, cursor="hand2", padx=12, pady=7).pack(side="left", padx=(0, 6))
-        tk.Button(btns, text="🌐 GitHub'da Gör", command=lambda: webbrowser.open(info.get("url") or self._pending_update_url), fg=C_TEXT, bg=C_CARD, font=font_body_bold(9), borderwidth=0, cursor="hand2", padx=10, pady=7).pack(side="left", padx=(0, 6))
-        tk.Button(btns, text="Sonra", command=win.destroy, fg=C_SUBTEXT, bg=C_PANEL, font=font_body_bold(9), borderwidth=0, cursor="hand2", padx=10, pady=7).pack(side="right")
+        self._active_update_start_fn = _do_update
+        dl_btn = tk.Button(btns, text="⬇ Evet, Şimdi İndir & Kur", command=_do_update, fg="#050608", bg=C_PRI, font=font_body_bold(9), borderwidth=0, cursor="hand2", padx=14, pady=8)
+        dl_btn.pack(side="left", padx=(0, 6))
+        dl_btn_ref["btn"] = dl_btn
+        tk.Button(btns, text="🌐 GitHub'da Gör", command=lambda: webbrowser.open(info.get("url") or self._pending_update_url), fg=C_TEXT, bg=C_CARD, font=font_body_bold(9), borderwidth=0, cursor="hand2", padx=10, pady=8).pack(side="left", padx=(0, 6))
+        tk.Button(btns, text="Sonra", command=win.destroy, fg=C_SUBTEXT, bg=C_PANEL, font=font_body_bold(9), borderwidth=0, cursor="hand2", padx=10, pady=8).pack(side="right")
+
+        if auto_start:
+            win.after(180, _do_update)
 
     def _open_update_download(self):
         info = getattr(self, "_pending_update_info", None)
         if info:
             self._update_dialog_shown = False
-            self._prompt_auto_update_dialog(info)
+            self._prompt_auto_update_dialog(info, auto_start=True)
         elif self._pending_update_url:
             webbrowser.open(self._pending_update_url)
 
@@ -6222,6 +6329,7 @@ class VorionUI:
         ) or str(data.get("server") or "")
 
         win = tk.Toplevel(self.root)
+        self._apply_window_icon(win)
         win.title("📱 Telefon ile QR Kod Eşleştirme (Tek Kullanımlık)")
         win.configure(bg=C_BG)
         win.geometry("430x535")
@@ -6401,6 +6509,7 @@ class VorionUI:
 
     def _open_tailscale_guide_modal(self):
         win = tk.Toplevel(self.root)
+        self._apply_window_icon(win)
         win.title("🌐 Tailscale & Her Yerden PC Kontrolü Kurulum Rehberi")
         win.configure(bg=C_BG)
         win.geometry("560x540")
@@ -6457,6 +6566,7 @@ class VorionUI:
     def _open_all_apis_guide_modal(self):
         """Gelişmiş Ayarlar'daki tüm API anahtarlarının (Görüntü, Video, Müzik, Google Drive+Takvim, Ollama) adım adım alma rehberi."""
         win = tk.Toplevel(self.root)
+        self._apply_window_icon(win)
         win.title("📖 Tüm API Anahtarları Nasıl ve Nereden Alınır?")
         win.configure(bg=C_BG)
         win.geometry("620x590")
@@ -6526,6 +6636,7 @@ class VorionUI:
         from services import calendar_service as cal
 
         win = tk.Toplevel(self.root)
+        self._apply_window_icon(win)
         win.title("🎓 Üniversite Ders Programı, Sınav Haftaları & Google Takvim")
         win.configure(bg=C_BG)
         win.geometry("600x640")
@@ -6637,6 +6748,7 @@ class VorionUI:
 
     def _open_advanced_settings_dialog(self):
         win = tk.Toplevel(self.root)
+        self._apply_window_icon(win)
         win.title("⚙ Gelişmiş Ayarlar (Medya, Google Drive + Takvim OAuth2 & Yerel Ollama)")
         win.configure(bg=C_BG)
         win.geometry("540x630")

@@ -305,6 +305,7 @@ def download_and_launch_installer(
     sha256sums_url: str = "",
     audit_logger: AuditLogger | None = None,
     silent_replace: bool = True,
+    progress_cb=None,
 ) -> tuple[bool, str]:
     if not download_url or not download_url.startswith("https://"):
         return False, "Geçerli HTTPS indirme bağlantısı bulunamadı."
@@ -326,12 +327,29 @@ def download_and_launch_installer(
     for ctx in (ssl.create_default_context(), ssl._create_unverified_context()):
         try:
             req = urllib.request.Request(download_url, headers={"User-Agent": f"VORION/{APP_VERSION}"})
-            with urllib.request.urlopen(req, timeout=120, context=ctx) as resp, open(dst, "wb") as out:
+            with urllib.request.urlopen(req, timeout=180, context=ctx) as resp, open(dst, "wb") as out:
+                total = int(resp.headers.get("Content-Length") or 0)
+                done = 0
+                last_pct = -1
+                if callable(progress_cb):
+                    try:
+                        progress_cb(0, 0, total)
+                    except Exception:
+                        pass
                 while True:
                     chunk = resp.read(65536)
                     if not chunk:
                         break
                     out.write(chunk)
+                    done += len(chunk)
+                    if callable(progress_cb):
+                        pct = int((done * 100) / total) if total > 0 else 50
+                        if pct != last_pct:
+                            last_pct = pct
+                            try:
+                                progress_cb(pct, done, total)
+                            except Exception:
+                                pass
             downloaded = True
             break
         except ssl.SSLError:
@@ -341,6 +359,12 @@ def download_and_launch_installer(
 
     if not downloaded or not dst.exists():
         return False, "Güncelleme indirilemedi."
+
+    if callable(progress_cb):
+        try:
+            progress_cb(100, dst.stat().st_size, dst.stat().st_size)
+        except Exception:
+            pass
 
     ok, msg = verify_downloaded_installer(dst, fname, sums_text, audit_logger=audit_logger)
     if not ok:
