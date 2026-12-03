@@ -362,20 +362,25 @@
       const contents = (history || []).slice(-10).map(h => ({ role: h.role === 'model' ? 'model' : 'user', parts: [{ text: h.text }] }));
       contents.push({ role: 'user', parts: [{ text: prompt }] });
       const models = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
+      const isFastTurn = modelRouter.chooseModel(prompt).tier === 'fast';
       let lastErr = 'Gemini yanıt üretemedi.';
       for (const mdl of models) {
         const body = {
           system_instruction: { parts: [{ text: sysPrompt }] },
           contents,
         };
+        if (isFastTurn && mdl.startsWith('gemini-2.5')) {
+          body.generationConfig = { thinkingConfig: { thinkingBudget: 0 }, maxOutputTokens: 768 };
+        }
         if (grounding) body.tools = [{ google_search: {} }];
         let resp = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + mdl + ':generateContent?key=' + encodeURIComponent(apiKey), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(body),
         });
-        if (resp.status === 400 && grounding && body.tools) {
+        if (resp.status === 400 && (body.tools || body.generationConfig)) {
           delete body.tools;
+          delete body.generationConfig;
           resp = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + mdl + ':generateContent?key=' + encodeURIComponent(apiKey), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -834,14 +839,35 @@
       _pinUnlockedSession = true;
       return { ok: true, scope };
     },
+    getLockoutRemainingSec() {
+      const c = this.getConfig();
+      const until = Number(c.lockedUntil || 0);
+      return Math.max(0, Math.ceil((until - Date.now()) / 1000));
+    },
     async verifyPin(pin) {
       const c = this.getConfig();
       if (!c.enabled || !c.hash) return true;
+      if (this.getLockoutRemainingSec() > 0) return false;
       const h = await sha256Hex('vorion_pin_v1:' + c.salt + ':' + String(pin || '').trim());
       if (h === c.hash) {
+        c.failedCount = 0;
+        c.lockStage = 0;
+        c.lockedUntil = 0;
+        localStorage.setItem(LS_KEYS.PIN, JSON.stringify(c));
         _pinUnlockedSession = true;
         return true;
       }
+      const fails = (Number(c.failedCount || 0) + 1);
+      c.failedCount = fails;
+      if (fails >= 5) {
+        const stage = Number(c.lockStage || 0);
+        const cooldowns = [30, 120, 600];
+        const sec = cooldowns[Math.min(stage, cooldowns.length - 1)];
+        c.lockedUntil = Date.now() + sec * 1000;
+        c.lockStage = stage + 1;
+        c.failedCount = 0;
+      }
+      localStorage.setItem(LS_KEYS.PIN, JSON.stringify(c));
       return false;
     },
     async disable(currentPin) {
@@ -1115,7 +1141,7 @@
 
   // ── v3.6: Otomatik Güncelleme Kontrolcüsü (Demo prerelease destekli) ───────
   const updateChecker = {
-    APP_VERSION: '3.7',
+    APP_VERSION: '3.8',
     _parse(v) { return String(v || '0.0.0').replace(/^v/i, '').split('.').map(x => parseInt(x, 10) || 0); },
     _isNewer(latest, cur) {
       const a = this._parse(latest), b = this._parse(cur);

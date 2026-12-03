@@ -708,9 +708,9 @@ class VorionLive:
             self.ui.write_log("ERR: Gemini bağlantısı yanıt vermedi — internetini ve API anahtarını kontrol et.")
             return
 
-        # Yanıt bekçisi: Canlı ses oturumu 5.5 saniye içinde hiç yanıt/araç üretmezse REST yedeği devreye girer
+        # Yanıt bekçisi: Canlı ses oturumu 3.0 saniye içinde yanıt üretmezse hızlı REST yedeği anında devreye girer
         def _reply_watchdog():
-            time.sleep(5.5)
+            time.sleep(3.0)
             if self._paused:
                 return
             if self._last_ai_turn_ts < sent_at:
@@ -1113,7 +1113,7 @@ class VorionLive:
 
     async def _listen_audio(self):
         from core.vad_engine import VoiceActivityDetector
-        vad = VoiceActivityDetector(sample_rate=SEND_SAMPLE_RATE, aggressiveness=1, min_rms=130.0, hangover_sec=0.85, onset_frames=1)
+        vad = VoiceActivityDetector(sample_rate=SEND_SAMPLE_RATE, aggressiveness=1, min_rms=130.0, hangover_sec=0.38, onset_frames=1)
         silent_pcm = b"\x00" * (CHUNK_SIZE * 2)
         while True:
             if pya is None:
@@ -1143,7 +1143,7 @@ class VorionLive:
                         continue
                     if vad.is_speech(data):
                         was_speaking = True
-                        silence_tail_chunks = 16  # ~1.0 sn sessizlik kuyruğu (Gemini Live konuşma bitişini anında algılasın)
+                        silence_tail_chunks = 6  # ~0.38 sn hızlı sessizlik kuyruğu (düşük gecikmeli anlık yanıt!)
                         await self.out_queue.put({"data": data, "mime_type": "audio/pcm"})
                     elif was_speaking:
                         if silence_tail_chunks > 0:

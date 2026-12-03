@@ -819,8 +819,9 @@
     .toast-bar {
       position: fixed; bottom: 78px; left: 50%; transform: translateX(-50%);
       background: var(--card); color: var(--text); border: 1px solid var(--amber);
-      border-radius: 999px; padding: 9px 16px; font-size: 12px; font-weight: 700;
-      box-shadow: 0 10px 30px rgba(0,0,0,0.45); z-index: 60; max-width: 90vw;
+      border-radius: 16px; padding: 10px 16px; font-size: 12px; font-weight: 700;
+      line-height: 1.4; text-align: center;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.55); z-index: 60; max-width: 90vw;
       animation: popUp 0.18s ease;
     }
     .toast-bar.hidden { display: none !important; }
@@ -1432,6 +1433,7 @@
         <button type="button" class="pin-key" onclick="pinPadPress('0')">0</button>
         <button type="button" class="pin-key" onclick="pinPadBack()" style="font-size:15px;">⌫</button>
       </div>
+      <button type="button" id="bioUnlockBtn" class="rbtn active" onclick="triggerBiometricUnlock()" style="width:100%;margin-top:10px;padding:9px;font-size:12px;">👆 Parmak İzi / Cihaz Kilidi ile Aç</button>
       <div class="err-txt" id="pinUnlockErr"></div>
     </div>
   </div>
@@ -1496,7 +1498,40 @@
   <script>
     const isNativeApp = location.hostname === 'appassets.androidplatform.net' || location.protocol === 'file:';
     let serverBase = isNativeApp ? (localStorage.getItem('vorion_server') || '').replace(/\/+$/, '') : '';
-    let token = localStorage.getItem('vorion_token') || '';
+    let token = '';
+    try {
+      if (window.VorionAndroid && typeof window.VorionAndroid.getAuthTokenVault === 'function') {
+        token = (window.VorionAndroid.getAuthTokenVault() || '').trim();
+      }
+      if (!token) {
+        const legacyTok = (localStorage.getItem('vorion_token') || '').trim();
+        if (legacyTok) {
+          token = legacyTok;
+          if (window.VorionAndroid && typeof window.VorionAndroid.saveAuthTokenVault === 'function') {
+            window.VorionAndroid.saveAuthTokenVault(legacyTok);
+            localStorage.removeItem('vorion_token');
+          }
+        }
+      }
+    } catch (_) {
+      token = localStorage.getItem('vorion_token') || '';
+    }
+    function saveSessionToken(newTok) {
+      token = String(newTok || '').trim();
+      if (window.VorionAndroid && typeof window.VorionAndroid.saveAuthTokenVault === 'function') {
+        window.VorionAndroid.saveAuthTokenVault(token);
+        localStorage.removeItem('vorion_token');
+      } else {
+        localStorage.setItem('vorion_token', token);
+      }
+    }
+    function clearSessionToken() {
+      token = '';
+      if (window.VorionAndroid && typeof window.VorionAndroid.clearAuthTokenVault === 'function') {
+        window.VorionAndroid.clearAuthTokenVault();
+      }
+      localStorage.removeItem('vorion_token');
+    }
     let lastLogId = 0;
     let lastAudioId = -1;
     let phoneAudioEnabled = true;
@@ -1590,11 +1625,44 @@
       return 'vorion-sync-' + hex.slice(0, 28);
     }
 
+    function _makeNativeResponse(rawStr) {
+      const parsed = JSON.parse(rawStr || '{}');
+      const status = Number(parsed.status || 0);
+      if (status === 0) throw new Error(parsed.error || 'Bağlantı hatası');
+      const bodyStr = String(parsed.body || '');
+      return {
+        ok: !!parsed.ok,
+        status,
+        text: async () => bodyStr,
+        json: async () => JSON.parse(bodyStr || '{}'),
+      };
+    }
+
     async function fetchWithTimeout(url, opts = {}, timeoutMs = 4500) {
+      const hasNative = !!(window.VorionAndroid && typeof window.VorionAndroid.nativePcFetch === 'function');
+      const isHttpLocal = /^http:\/\/(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|127\.0\.0\.1|localhost)/i.test(String(url || ''));
+      const method = String((opts && opts.method) || 'GET').toUpperCase();
+      const bodyStr = (opts && typeof opts.body === 'string') ? opts.body : '';
+      const hdrs = (opts && opts.headers) || {};
+      const authHdr = String(hdrs['Authorization'] || hdrs['authorization'] || '');
+      const bearer = authHdr.toLowerCase().startsWith('bearer ') ? authHdr.slice(7).trim() : '';
+
+      // Android WebView'de https://appassets -> http://LAN/Hotspot/Tailscale Mixed-Content engelini native köprüyle aş!
+      if (hasNative && isHttpLocal && !(opts && opts.body instanceof FormData)) {
+        const raw = window.VorionAndroid.nativePcFetch(String(url), method, bodyStr, bearer);
+        return _makeNativeResponse(raw);
+      }
+
       const ctrl = new AbortController();
       const tid = setTimeout(() => ctrl.abort(), timeoutMs);
       try {
         return await fetch(url, Object.assign({}, opts, { signal: ctrl.signal }));
+      } catch (err) {
+        if (hasNative && /^https?:\/\//i.test(String(url || '')) && !(opts && opts.body instanceof FormData)) {
+          const raw = window.VorionAndroid.nativePcFetch(String(url), method, bodyStr, bearer);
+          return _makeNativeResponse(raw);
+        }
+        throw err;
       } finally {
         clearTimeout(tid);
       }
@@ -1876,8 +1944,7 @@
 
     function doLogout() {
       const oldTok = token;
-      token = '';
-      localStorage.removeItem('vorion_token');
+      clearSessionToken();
       localStorage.removeItem('vorion_offline_mode');
       if (oldTok && serverBase) {
         fetch(apiUrl('/api/logout'), {
@@ -1911,10 +1978,9 @@
     async function apiFetch(url, opts = {}) {
       const headers = Object.assign({ 'Content-Type': 'application/json' }, opts.headers || {});
       if (token) headers['Authorization'] = 'Bearer ' + token;
-      const res = await fetch(apiUrl(url), Object.assign({}, opts, { headers }));
+      const res = await fetchWithTimeout(apiUrl(url), Object.assign({}, opts, { headers }), 14000);
       if (res.status === 401) {
-        token = '';
-        localStorage.removeItem('vorion_token');
+        clearSessionToken();
         showLogin('Oturum doğrulaması gerekli.');
         throw new Error('unauthorized');
       }
@@ -1975,8 +2041,7 @@
           errEl.textContent = data.error || 'Kullanıcı adı veya şifre hatalı.';
           return;
         }
-        token = data.token;
-        localStorage.setItem('vorion_token', token);
+        saveSessionToken(data.token);
         localStorage.setItem('vorion_user', data.username || username);
         localStorage.removeItem('vorion_offline_mode');
         saveSyncedBootstrap(data);
@@ -2830,6 +2895,28 @@
         setMascotState('thinking');
         const sentAt = Date.now();
         const prevReplyTs = lastAiReplyTs;
+        // PC sistem komutu DEĞİLSE doğrudan hızlı /api/ai_chat hattından <1 sn içinde cevap al (polling beklemesi yok!)
+        const isPcControlCmd = /(aç|ac|kapat|kilitle|uyut|ekran|dosya|klasör|masaüstü|indirilenler|spotify|youtube|whatsapp|steam|zamanlayıcı|kronometre|pomodoro|takvim|ders|sınav|hatırlat|anımsat|ses|müzik|şarkı|hava durumu|sistem|cpu|ram|pil|kamera)/i.test(lowCmd);
+        if (!isPcControlCmd) {
+          appendMsg('Siz: ' + clean);
+          try {
+            const fastRes = await apiFetch('/api/ai_chat', {
+              method: 'POST',
+              body: JSON.stringify({ prompt: clean }),
+            });
+            const fastData = await fastRes.json();
+            const fastRep = (fastData && (fastData.reply || fastData.result) || '').trim();
+            if (fastRep) {
+              lastAiReplyTs = Date.now();
+              appendMsg('VORION: ' + fastRep);
+              speakTextFallback(fastRep);
+              return;
+            }
+          } catch (_) {}
+          await callStandaloneAi(clean, true);
+          return;
+        }
+
         const res = await apiFetch('/api/command', {
           method: 'POST',
           body: JSON.stringify({ text: clean }),
@@ -2840,10 +2927,10 @@
           appendMsg('VORION: ' + data.reply);
           speakTextFallback(data.reply);
         } else {
-          // PC'ye iletildi — hemen durum çek ve 6 sn içinde cevap gelmezse doğrudan AI yedek hattına düş
-          setTimeout(pollStatus, 650);
-          setTimeout(pollStatus, 1800);
-          setTimeout(pollStatus, 3600);
+          // PC'ye iletildi — agresif durum çekimi (250/700/1400ms) ve 3.2 sn hızlı yedek
+          setTimeout(pollStatus, 250);
+          setTimeout(pollStatus, 700);
+          setTimeout(pollStatus, 1400);
           setTimeout(async () => {
             if (lastAiReplyTs > prevReplyTs || lastAiReplyTs >= sentAt) return;
             try {
@@ -2863,7 +2950,7 @@
             if (lastAiReplyTs <= prevReplyTs) {
               await callStandaloneAi(clean, true);
             }
-          }, 6000);
+          }, 3200);
         }
       } catch (e) {
         if (e.message !== 'unauthorized') {
@@ -3349,7 +3436,7 @@
       { id: 'light', name: 'Açık / Light', meta: '#F5F6F8' },
       { id: 'sepia', name: 'Sıcak Sepya / Okuma', meta: '#F4EDE2' },
     ];
-    const VORION_APP_VERSION = '3.7';
+    const VORION_APP_VERSION = '3.8';
     const DASH_DEFAULT_ORDER = ['actions', 'notes', 'pomodoro'];
     const DASH_ORDER_KEY = 'vorion_dashboard_order_v1';
     const DASH_NOTES_KEY = 'vorion_quick_notes_v1';
@@ -3794,8 +3881,7 @@
           serverBase = cand;
           localStorage.setItem('vorion_server', serverBase);
           localStorage.setItem('vorion_server_candidates', JSON.stringify(candidates));
-          token = data.token;
-          localStorage.setItem('vorion_token', token);
+          saveSessionToken(data.token);
           localStorage.setItem('vorion_user', data.username || 'vorion');
           localStorage.removeItem('vorion_offline_mode');
           saveSyncedBootstrap(data);
@@ -4340,8 +4426,61 @@
       document.getElementById('pinLockOverlay')?.classList.remove('hidden');
     }
 
+    function triggerBiometricUnlock() {
+      if (window.VorionAndroid && typeof window.VorionAndroid.authenticateDevice === 'function') {
+        const started = window.VorionAndroid.authenticateDevice('V.O.R.I.O.N Güvenlik', 'Parmak izi, yüz veya ekran kilidinle doğrula.');
+        if (!started) {
+          const err = document.getElementById('pinUnlockErr');
+          if (err) err.textContent = 'Cihazda ekran kilidi tanımlı değil — 4 haneli PIN girin.';
+        }
+      } else {
+        const err = document.getElementById('pinUnlockErr');
+        if (err) err.textContent = 'Biyometrik kilit Android uygulamasında desteklenir.';
+      }
+    }
+
+    window.__onDeviceAuthResult = (ok) => {
+      if (ok) {
+        if (window.VorionModules?.pinLock) {
+          VorionModules.pinLock._unlockedByBio = true;
+        }
+        document.getElementById('pinLockOverlay')?.classList.add('hidden');
+        if (typeof _pinUnlockCb === 'function') { const fn = _pinUnlockCb; _pinUnlockCb = null; fn(); }
+        showToast('✓ Biyometrik doğrulama başarılı.');
+      } else {
+        const err = document.getElementById('pinUnlockErr');
+        if (err) err.textContent = 'Doğrulama iptal edildi — PIN girebilirsin.';
+      }
+    };
+
+    window.__onAppResumed = (awaySec) => {
+      if (awaySec >= 120 && window.VorionModules?.pinLock?.isEnabled()) {
+        VorionModules.pinLock.lockNow();
+        openPinUnlockModal('Güvenlik için oturum kilitlendi. PIN veya parmak izi ile açın.');
+      }
+    };
+
+    function toggleScreenSecureMode() {
+      if (!window.VorionAndroid || typeof window.VorionAndroid.setScreenSecure !== 'function') {
+        showToast('Ekran görüntüsü koruması Android uygulamasında aktif olur.');
+        return;
+      }
+      const next = !window.VorionAndroid.isScreenSecure();
+      window.VorionAndroid.setScreenSecure(next);
+      showToast(next ? '🛡 Ekran görüntüsü ve kayıt koruması (FLAG_SECURE) AÇILDI.' : 'Ekran görüntüsü koruması kapatıldı.');
+      openModuleToolsModal('memory');
+    }
+
     async function submitPinUnlock() {
       const inp = document.getElementById('pinUnlockInput');
+      const err = document.getElementById('pinUnlockErr');
+      const rem = VorionModules.pinLock.getLockoutRemainingSec ? VorionModules.pinLock.getLockoutRemainingSec() : 0;
+      if (rem > 0) {
+        if (inp) inp.value = '';
+        _renderPinDots();
+        if (err) err.textContent = '🔒 Çok fazla hatalı deneme! ' + rem + ' saniye sonra tekrar deneyin.';
+        return;
+      }
       const pin = (inp?.value || '').trim();
       const ok = await VorionModules.pinLock.verifyPin(pin);
       if (ok) {
@@ -4350,8 +4489,12 @@
       } else {
         if (inp) inp.value = '';
         _renderPinDots();
-        const err = document.getElementById('pinUnlockErr');
-        if (err) err.textContent = 'Hatalı PIN. Tekrar deneyin.';
+        const remAfter = VorionModules.pinLock.getLockoutRemainingSec ? VorionModules.pinLock.getLockoutRemainingSec() : 0;
+        if (err) {
+          err.textContent = remAfter > 0
+            ? ('🔒 5 hatalı deneme — ' + remAfter + ' sn kilitlendi.')
+            : 'Hatalı PIN. Tekrar deneyin.';
+        }
       }
     }
 
@@ -5000,6 +5143,11 @@
           + '<div style="display:flex;gap:6px;">'
           + '<button class="primary-btn" style="flex:1;padding:7px;font-size:12px;" onclick="uiSavePinLock()">PIN Kaydet</button>'
           + '<button class="rbtn" style="flex:1;padding:7px;color:var(--red);" onclick="uiDisablePinLock()">PIN Kapat</button></div>'
+          + '<div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:6px;">'
+          + '<div style="font-weight:700;font-size:12px;">🛡 Gelişmiş Mobil Güvenlik</div>'
+          + '<div style="font-size:11px;color:var(--muted);">• Oturum anahtarları donanım AndroidKeyStore (AES-256-GCM) kasasında saklanır.<br/>• 5 hatalı PIN denemesinde otomatik kilit (30sn → 2dk → 10dk) ve 2 dk hareketsizlikte yeniden kilitleme aktiftir.</div>'
+          + '<button type="button" class="rbtn ' + (window.VorionAndroid?.isScreenSecure?.() ? 'active' : '') + '" style="padding:8px;font-size:11px;" onclick="toggleScreenSecureMode()">'
+          + (window.VorionAndroid?.isScreenSecure?.() ? '🛡 Ekran Görüntüsü Koruması: AÇIK' : '🛡 Ekran Görüntüsü Korumasını Aç (FLAG_SECURE)') + '</button></div>'
           + '<div id="pinCfgMsg" style="font-size:11px;color:var(--green);margin-top:6px;"></div>';
       }
       document.getElementById('moduleToolsModal')?.classList.remove('hidden');
@@ -5104,7 +5252,7 @@
     }
     initVorionModulesUi();
     startSmartRoutinesWatcher();
-    setInterval(pollStatus, 2500);
+    setInterval(() => { if (!document.hidden) pollStatus(); }, 1800);
 
     // iOS / Android PWA Service Worker (Çevrimdışı Önbellek + Web Push)
     if ('serviceWorker' in navigator && location.protocol === 'https:') {

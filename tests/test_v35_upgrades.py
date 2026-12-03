@@ -43,8 +43,8 @@ class TestVorionV35Upgrades(unittest.TestCase):
 
     def test_auto_updater_version_and_current_version_export(self):
         from core import auto_updater
-        self.assertEqual(auto_updater.APP_VERSION, "3.7")
-        self.assertEqual(auto_updater.CURRENT_VERSION, "3.7")
+        self.assertEqual(auto_updater.APP_VERSION, "3.8")
+        self.assertEqual(auto_updater.CURRENT_VERSION, "3.8")
         self.assertTrue(auto_updater.IS_DEMO)
 
     def test_tailscale_helpers_and_wol_validation(self):
@@ -107,7 +107,7 @@ class TestVorionV35Upgrades(unittest.TestCase):
             'id="wolBroadcastInput"',
             'id="wolRelayInput"',
             'function addChat(',
-            "const VORION_APP_VERSION = '3.7'",
+            "const VORION_APP_VERSION = '3.8'",
             'id="updatePromptModal"',
             'function confirmMobileSelfUpdate(',
             'function checkPostUpdateWhatsNew(',
@@ -115,11 +115,15 @@ class TestVorionV35Upgrades(unittest.TestCase):
             '/api/ai_chat',
             'async function discoverServerUrls(',
             'width: 81px;',
+            'nativePcFetch',
+            'saveSessionToken',
+            'triggerBiometricUnlock',
+            'toggleScreenSecureMode',
         ):
             self.assertIn(token, html, f"mobile_ui/index.html eksik: {token}")
 
         # vorion_modules.js eksik fonksiyonlar giderilmiş olmalı
-        for token in ("function isPcOnline()", "function getApiUrl(", "function getAuthToken()", "callStandaloneVision", "APP_VERSION: '3.7'", "releases?per_page=10"):
+        for token in ("function isPcOnline()", "function getApiUrl(", "function getAuthToken()", "callStandaloneVision", "APP_VERSION: '3.8'", "releases?per_page=10", "getLockoutRemainingSec", "thinkingBudget"):
             self.assertIn(token, js, f"vorion_modules.js eksik: {token}")
 
         # 3 kopyanın birebir eşleşmesi
@@ -162,7 +166,7 @@ class TestVorionV35Upgrades(unittest.TestCase):
 
         notes = (ROOT / ".github/release_notes.md").read_text(encoding="utf-8")
         self.assertIn("tam sürümü henüz çıkmamıştır", notes)
-        self.assertIn("v3.7", notes)
+        self.assertIn("v3.8", notes)
         self.assertIn("Demo", notes)
 
     def test_v36_reply_pipeline_auto_update_and_post_update_diff(self):
@@ -204,16 +208,16 @@ class TestVorionV35Upgrades(unittest.TestCase):
         with mock.patch("app_config.get_app_config_value", side_effect=_fake_get), \
              mock.patch("app_config.save_app_config", side_effect=_fake_save):
             auto_updater.record_pending_update_summary(
-                "3.6",
                 "3.7",
+                "3.8",
                 "- Soru-cevap motoru güçlendirildi.\n- Otomatik güncelleme eklendi.\n",
             )
             diff = auto_updater.consume_post_update_diff()
             self.assertIsNotNone(diff)
-            self.assertEqual(diff["from_version"], "3.6")
-            self.assertEqual(diff["to_version"], "3.7")
+            self.assertEqual(diff["from_version"], "3.7")
+            self.assertEqual(diff["to_version"], "3.8")
             self.assertTrue(any("Soru-cevap" in b for b in diff["bullets"]))
-            self.assertIn("3.6", diff["spoken_summary"])
+            self.assertIn("3.7", diff["spoken_summary"])
             # İkinci çağrıda tekrar gösterilmemeli
             self.assertIsNone(auto_updater.consume_post_update_diff())
 
@@ -313,6 +317,46 @@ class TestVorionV35Upgrades(unittest.TestCase):
         ds_src = (ROOT / "services/drive_service.py").read_text(encoding="utf-8")
         ast.parse(ds_src)
         self.assertIn("https://www.googleapis.com/auth/calendar", ds_src)
+
+    def test_v38_connection_hardening_mobile_security_and_speed(self):
+        # 1. Android MainActivity: nativePcFetch, allowlist, KeyguardManager biometric, FLAG_SECURE, Vault token, origin lock
+        ma = (ROOT / "android_app/app/src/main/java/com/vorionrobotics/vorion/MainActivity.java").read_text(encoding="utf-8")
+        for tok in (
+            "nativePcFetch",
+            "isAllowedPcEndpoint",
+            "saveAuthTokenVault",
+            "getAuthTokenVault",
+            "authenticateDevice",
+            "setScreenSecure",
+            "FLAG_SECURE",
+            "shouldOverrideUrlLoading",
+            "__onAppResumed",
+            "__onDeviceAuthResult",
+        ):
+            self.assertIn(tok, ma, f"MainActivity.java v3.8 eksik: {tok}")
+
+        # 2. Android SecureVault: thinkingBudget=0 + keep-alive hızlandırma
+        sv = (ROOT / "android_app/app/src/main/java/com/vorionrobotics/vorion/SecureVault.java").read_text(encoding="utf-8")
+        self.assertIn("thinkingBudget", sv)
+        self.assertIn("keep-alive", sv)
+
+        # 3. PC hızlandırma: gemini_extended zero-think + client cache, main.py hızlı VAD + 3s watchdog
+        ge = (ROOT / "services/gemini_extended.py").read_text(encoding="utf-8")
+        ast.parse(ge)
+        self.assertIn("thinking_budget=0", ge)
+        self.assertIn("_get_cached_client", ge)
+        main_src = (ROOT / "main.py").read_text(encoding="utf-8")
+        self.assertIn("hangover_sec=0.38", main_src)
+        self.assertIn("silence_tail_chunks = 6", main_src)
+        self.assertIn("time.sleep(3.0)", main_src)
+
+        # 4. Cloudflare HTTP2 + CSP + QR canlı HTTPS yenileme
+        rs = (ROOT / "remote_server.py").read_text(encoding="utf-8")
+        self.assertIn('"http2"', rs)
+        self.assertIn("Content-Security-Policy", rs)
+        ui_src = (ROOT / "ui.py").read_text(encoding="utf-8")
+        self.assertIn("def _apply_window_icon(", ui_src)
+        self.assertIn("has_https", ui_src)
 
 
 if __name__ == "__main__":

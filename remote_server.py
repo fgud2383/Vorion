@@ -1252,6 +1252,7 @@ class VorionRemoteServer:
                 self.send_header("X-Content-Type-Options", "nosniff")
                 self.send_header("X-Frame-Options", "DENY")
                 self.send_header("Referrer-Policy", "no-referrer")
+                self.send_header("Content-Security-Policy", "default-src 'self' 'unsafe-inline' data: blob: https: http:; frame-ancestors 'none'")
                 self.send_header("Permissions-Policy", "geolocation=(self), camera=(self), microphone=(self), payment=(), usb=()")
 
             def _client_ip(self) -> str:
@@ -1894,6 +1895,7 @@ class VorionRemoteServer:
                         system_instruction=sys_prompt,
                         search_grounding=body.get("search_grounding"),
                         models=model_chain,
+                        fast_mode=(route["tier"] == "fast"),
                     )
                     res["model_used"] = res.get("model") or route["model"]
                     res["model_tier"] = route["tier"]
@@ -2333,7 +2335,12 @@ class VorionRemoteServer:
         self._notify_status()
         try:
             proc = subprocess.Popen(
-                [str(cf_bin), "tunnel", "--url", f"http://127.0.0.1:{self.port}", "--no-autoupdate"],
+                [
+                    str(cf_bin), "tunnel",
+                    "--url", f"http://127.0.0.1:{self.port}",
+                    "--protocol", "http2",
+                    "--no-autoupdate",
+                ],
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,

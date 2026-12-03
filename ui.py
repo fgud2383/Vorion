@@ -6336,30 +6336,64 @@ class VorionUI:
         win.transient(self.root)
 
         tk.Label(win, text="📱 Tek Tıkla PC–Telefon Eşleştirme", fg=C_PRI, bg=C_BG, font=font_display(13)).pack(pady=(14, 4))
-        tk.Label(
+        sub_lbl = tk.Label(
             win,
             text=f"Çoklu bağlantı yedekli QR ({cand_summary}).\nTelefon otomatik olarak erişilebilen en hızlı yoldan bağlanır.",
             fg=C_SUBTEXT, bg=C_BG, font=font_body(8), justify="center", wraplength=390,
-        ).pack(pady=(0, 10))
+        )
+        sub_lbl.pack(pady=(0, 10))
 
         qr_lbl = tk.Label(win, bg="#FFFFFF", padx=10, pady=10)
         qr_lbl.pack(pady=6)
-        try:
-            import qrcode
-            qr_img = qrcode.make(uri).resize((240, 240))
-            photo = ImageTk.PhotoImage(qr_img)
-            qr_lbl.configure(image=photo)
-            qr_lbl._img_ref = photo  # type: ignore[attr-defined]
-        except Exception as exc:
-            qr_lbl.configure(text=f"QR oluşturulamadı: {exc}", bg=C_CARD, fg=C_RED)
+        uri_box = {"uri": uri, "exp": exp, "has_https": any(u.startswith("https://") for u in cands)}
 
-        cd_lbl = tk.Label(win, text="Tek kullanımlık kod · Kalan süre: 01:00", fg=C_GOLD, bg=C_BG, font=font_body_bold(9))
-        cd_lbl.pack(pady=(8, 6))
+        def _render_qr_img(cur_uri: str):
+            try:
+                import qrcode
+                qr_img = qrcode.make(cur_uri).resize((240, 240))
+                photo = ImageTk.PhotoImage(qr_img)
+                qr_lbl.configure(image=photo, text="", bg="#FFFFFF")
+                qr_lbl._img_ref = photo  # type: ignore[attr-defined]
+            except Exception as exc:
+                qr_lbl.configure(text=f"QR oluşturulamadı: {exc}", bg=C_CARD, fg=C_RED)
+
+        _render_qr_img(uri)
+
+        tunnel_lbl = tk.Label(
+            win,
+            text=("✅ İnternet Tüneli (HTTPS) hazır — 4.5G/Wi-Fi her yerden bağlanır!"
+                  if uri_box["has_https"]
+                  else "⏳ İnternet tüneli (HTTPS) açılıyor — hazır olunca QR otomatik yenilenecek..."),
+            fg=C_GREEN if uri_box["has_https"] else C_GOLD,
+            bg=C_BG, font=font_body_bold(8), wraplength=390, justify="center",
+        )
+        tunnel_lbl.pack(pady=(4, 2))
+
+        cd_lbl = tk.Label(win, text="Tek kullanımlık kod · Kalan süre: 03:00", fg=C_GOLD, bg=C_BG, font=font_body_bold(9))
+        cd_lbl.pack(pady=(4, 6))
 
         def _tick_cd():
             if not win.winfo_exists():
                 return
-            rem = max(0, int(exp - time.time()))
+            # Eğer QR açıldığında HTTPS tüneli henüz hazır değilse, hazır olur olmaz QR'ı otomatik güncelle!
+            if not uri_box["has_https"]:
+                try:
+                    fresh = gen_fn()
+                    f_cands = list((fresh or {}).get("candidates") or [])
+                    if any(u.startswith("https://") for u in f_cands):
+                        uri_box["uri"] = fresh["uri"]
+                        uri_box["exp"] = int(fresh.get("expires_at") or (time.time() + 180))
+                        uri_box["has_https"] = True
+                        _render_qr_img(uri_box["uri"])
+                        f_sum = " · ".join(
+                            ("🌐 İnternet Tüneli" if u.startswith("https://") else "🔒 Tailscale" if "100." in u else "📶 Wi-Fi")
+                            for u in f_cands[:3]
+                        )
+                        sub_lbl.configure(text=f"Çoklu bağlantı yedekli QR ({f_sum}).\nTelefon otomatik olarak erişilebilen en hızlı yoldan bağlanır.")
+                        tunnel_lbl.configure(text="✅ İnternet Tüneli (HTTPS) hazır — şimdi okutabilirsin!", fg=C_GREEN)
+                except Exception:
+                    pass
+            rem = max(0, int(uri_box["exp"] - time.time()))
             if rem > 0:
                 cd_lbl.configure(text=f"Tek kullanımlık kod · Kalan süre: {rem // 60:02d}:{rem % 60:02d}", fg=C_GOLD if rem > 15 else C_RED)
                 win.after(1000, _tick_cd)
@@ -6370,7 +6404,7 @@ class VorionUI:
 
         def _copy_uri():
             self.root.clipboard_clear()
-            self.root.clipboard_append(uri)
+            self.root.clipboard_append(uri_box["uri"])
             self._show_toast("✓ Eşleştirme bağlantısı panoya kopyalandı.")
 
         tk.Button(

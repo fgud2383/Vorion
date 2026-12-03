@@ -2,6 +2,11 @@
 
 > ⚠️ **Not:** V.O.R.I.O.N'un tam sürümü henüz yayınlanmamıştır. Aşağıda listelenen tüm sürümler geliştirme aşamasındaki **Demo / Önizleme** sürümleridir.
 
+## [v3.8 "Helium" (Demo)] — 2026-12-03 (Hotspot/LAN/4.5G Bağlantı Düzeltmesi, Güçlendirilmiş Android Güvenliği & 3×–5× Hızlı Yanıt Motoru)
+- **Telefon ↔ PC Bağlantı Düzeltmesi:** Android `MainActivity.java` içine Mixed-Content/PNA engelini aşan sıkı allowlist'li `nativePcFetch` eklendi; `remote_server.py` Cloudflare tüneli `--protocol http2` moduna alındı; QR penceresi HTTPS tünel hazır olunca otomatik yenilenir.
+- **Güçlendirilmiş Mobil Güvenlik:** PC oturum token'ı `AndroidKeyStore` (AES-256-GCM) kasasına taşındı; Parmak İzi / Yüz / Cihaz Kilidi (`authenticateDevice`), `FLAG_SECURE` ekran görüntüsü koruması, 5 deneme brute-force PIN kilidi (`30s→2m→10m`), 2 dk hareketsizlikte yeniden kilitleme, WebView harici origin kilidi ve sunucu CSP eklendi.
+- **3×–5× Daha Hızlı Cevap Verme:** PC (`gemini_extended.py`), Android (`SecureVault.java`) ve Mobil (`vorion_modules.js`) günlük sohbetlerde `thinkingBudget: 0` + client önbelleği kullanır; PC VAD bitiş gecikmesi ~1.1 sn azaltıldı (`hangover_sec=0.38`, 6 tail chunk); mobil sohbet doğrudan `/api/ai_chat` hızlı hattını kullanır.
+
 ## [v3.7 "Argon" (Demo)] — 2026-12-03 (Kapanma Düzeltmesi, Çoklu-Adres QR & Tailscale, Google Takvim + Üniversite Ders Programı, Modern %25 Küçük Maskot, 81 İl Hava Durumu & Türkçe Ses Profilleri)
 - **Kendi Kendine Kapanma Düzeltmeleri:** `ESC` tuşunun uygulamayı kapatması kaldırıldı; thread-safe UI kuyruğu (`_safe_ui`), global çökme yakalayıcı (`vorion_crash.log`), dayanıklı PyAudio ve canlı oturum yeniden başlatma eklendi.
 - **QR & Telefon Bağlantı Düzeltmeleri:** QR kod ve `ntfy` keşfi artık Cloudflare HTTPS Tüneli + Tailscale + Wi-Fi LAN adaylarının tamamını içerir; telefon erişilebilen ilk yoldan bağlanır ve ağ değişiminde otomatik geçiş yapar. Uzaktan erişim PC açılışında otomatik başlar; tek tık `⚡ Tailscale Bağla`, `🛡 Port 8765 İzni` ve Tailscale kurulum rehberi eklendi.

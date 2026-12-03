@@ -253,6 +253,15 @@ public final class SecureVault {
             if (searchGrounding) {
                 body.put("tools", new JSONArray().put(new JSONObject().put("google_search", new JSONObject())));
             }
+            // Hızlı yanıt optimizasyonu: kısa/günlük sorularda Gemini 2.5 thinkingBudget=0 (3-5x daha hızlı!)
+            String lowPrompt = (prompt == null ? "" : prompt).toLowerCase(Locale.US);
+            boolean deepQuery = lowPrompt.length() > 360 || lowPrompt.contains("kanıtla") || lowPrompt.contains("algoritma") || lowPrompt.contains("integral") || lowPrompt.contains("```");
+            if (!deepQuery) {
+                JSONObject genCfg = new JSONObject();
+                genCfg.put("thinkingConfig", new JSONObject().put("thinkingBudget", 0));
+                genCfg.put("maxOutputTokens", 768);
+                body.put("generationConfig", genCfg);
+            }
 
             String[] models = new String[]{"gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"};
             String lastErr = "Bilinmeyen hata";
@@ -262,10 +271,11 @@ public final class SecureVault {
                 URL url = new URL(endpoint);
                 HttpsURLConnection conn = (HttpsURLConnection) url.openConnection();
                 conn.setRequestMethod("POST");
-                conn.setConnectTimeout(12000);
-                conn.setReadTimeout(24000);
+                conn.setConnectTimeout(6500);
+                conn.setReadTimeout(16000);
                 conn.setDoOutput(true);
                 conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                conn.setRequestProperty("Connection", "keep-alive");
 
                 try (OutputStream os = conn.getOutputStream()) {
                     os.write(body.toString().getBytes(StandardCharsets.UTF_8));
@@ -289,18 +299,20 @@ public final class SecureVault {
                     continue;
                 }
                 lastErr = "Gemini HTTP " + code;
-                if (code == 400 && searchGrounding) {
-                    // Bazı modellerde google_search aracı desteklenmeyebilir; araçsız yeniden dene
+                if (code == 400 && (searchGrounding || body.has("generationConfig"))) {
+                    // Bazı modellerde google_search veya thinkingConfig desteklenmeyebilir; sade istek ile yeniden dene
                     body.remove("tools");
+                    body.remove("generationConfig");
                     searchGrounding = false;
                     try {
                         URL retryUrl = new URL(endpoint);
                         HttpsURLConnection rconn = (HttpsURLConnection) retryUrl.openConnection();
                         rconn.setRequestMethod("POST");
-                        rconn.setConnectTimeout(12000);
-                        rconn.setReadTimeout(24000);
+                        rconn.setConnectTimeout(6500);
+                        rconn.setReadTimeout(16000);
                         rconn.setDoOutput(true);
                         rconn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                        rconn.setRequestProperty("Connection", "keep-alive");
                         try (OutputStream os2 = rconn.getOutputStream()) {
                             os2.write(body.toString().getBytes(StandardCharsets.UTF_8));
                         }

@@ -2,6 +2,7 @@ package com.vorionrobotics.vorion;
 
 import android.Manifest;
 import android.annotation.SuppressLint;
+import android.app.KeyguardManager;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.content.ClipData;
@@ -22,6 +23,7 @@ import android.provider.ContactsContract;
 import android.speech.RecognizerIntent;
 import android.speech.tts.TextToSpeech;
 import android.view.KeyEvent;
+import android.view.WindowManager;
 import android.webkit.GeolocationPermissions;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
@@ -48,7 +50,14 @@ import androidx.webkit.WebViewAssetLoader;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.BufferedReader;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -57,17 +66,22 @@ public class MainActivity extends AppCompatActivity {
     private static final int REQ_PERMS = 1001;
     private static final int REQ_FILE = 1002;
     private static final int REQ_VOICE = 1003;
+    private static final int REQ_DEVICE_AUTH = 1004;
     private WebView webView;
     private ValueCallback<Uri[]> filePathCallback;
     private SecureVault secureVault;
     private TextToSpeech tts;
     private boolean ttsReady = false;
+    private long lastPausedMs = 0L;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         secureVault = new SecureVault(this);
+        if ("1".equals(secureVault.getSecret("screen_secure"))) {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        }
 
         tts = new TextToSpeech(this, status -> {
             if (status == TextToSpeech.SUCCESS) {
@@ -130,6 +144,23 @@ public class MainActivity extends AppCompatActivity {
                     return assetLoader.shouldInterceptRequest(uri);
                 }
                 return super.shouldInterceptRequest(view, request);
+            }
+
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                Uri uri = request != null ? request.getUrl() : null;
+                if (uri == null) return false;
+                String host = uri.getHost() != null ? uri.getHost().toLowerCase(Locale.US) : "";
+                if ("appassets.androidplatform.net".equals(host)) {
+                    return false;
+                }
+                // Güvenlik: Yetkili WebView çerçevesinde harici site açma — sistem tarayıcısına yönlendir
+                try {
+                    Intent ext = new Intent(Intent.ACTION_VIEW, uri);
+                    ext.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(ext);
+                } catch (Exception ignored) {}
+                return true;
             }
         });
 
@@ -737,6 +768,159 @@ public class MainActivity extends AppCompatActivity {
                 return "Bildirim planlanamadı: " + e.getMessage();
             }
         }
+
+        private boolean isAllowedPcEndpoint(String rawUrl) {
+            try {
+                URL u = new URL(rawUrl);
+                String proto = u.getProtocol().toLowerCase(Locale.US);
+                String host = u.getHost().toLowerCase(Locale.US);
+                if ("https".equals(proto)) {
+                    return host.endsWith(".trycloudflare.com")
+                            || host.endsWith(".ts.net")
+                            || host.equals("ntfy.sh");
+                }
+                if ("http".equals(proto)) {
+                    String[] p = host.split("\\.");
+                    if (p.length == 4) {
+                        int a = Integer.parseInt(p[0]);
+                        int b = Integer.parseInt(p[1]);
+                        if (a == 10) return true; // LAN / Hotspot
+                        if (a == 192 && b == 168) return true; // Ev Wi-Fi LAN
+                        if (a == 172 && b >= 16 && b <= 31) return true; // Özel LAN
+                        if (a == 100 && b >= 64 && b <= 127) return true; // Tailscale CGNAT
+                    }
+                    return "127.0.0.1".equals(host) || "localhost".equals(host);
+                }
+            } catch (Exception ignored) {}
+            return false;
+        }
+
+        /**
+         * Chromium Mixed-Content / Private Network Access engeline takılmadan yalnızca izinli
+         * PC (LAN / Hotspot / Tailscale / Cloudflare) adreslerine güvenli native HTTP isteği atar.
+         */
+        @JavascriptInterface
+        public String nativePcFetch(String targetUrl, String method, String bodyJson, String authToken) {
+            try {
+                if (targetUrl == null || !isAllowedPcEndpoint(targetUrl.trim())) {
+                    return new JSONObject().put("ok", false).put("status", 403)
+                            .put("error", "Güvenlik: Yalnızca yerel ağ, Tailscale veya Cloudflare PC adreslerine izin verilir.").toString();
+                }
+                URL url = new URL(targetUrl.trim());
+                HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+                String m = (method != null && !method.trim().isEmpty()) ? method.trim().toUpperCase(Locale.US) : "GET";
+                conn.setRequestMethod(m);
+                conn.setConnectTimeout(4500);
+                conn.setReadTimeout(14000);
+                conn.setUseCaches(false);
+                conn.setRequestProperty("Accept", "application/json");
+                conn.setRequestProperty("Connection", "keep-alive");
+                if (authToken != null && !authToken.trim().isEmpty()) {
+                    conn.setRequestProperty("Authorization", "Bearer " + authToken.trim());
+                }
+                if ("POST".equals(m) || "PUT".equals(m)) {
+                    conn.setDoOutput(true);
+                    conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                    byte[] payload = (bodyJson != null ? bodyJson : "{}").getBytes(StandardCharsets.UTF_8);
+                    try (OutputStream os = conn.getOutputStream()) {
+                        os.write(payload);
+                    }
+                }
+                int code = conn.getResponseCode();
+                InputStream is = (code >= 200 && code < 400) ? conn.getInputStream() : conn.getErrorStream();
+                StringBuilder sb = new StringBuilder();
+                if (is != null) {
+                    try (BufferedReader br = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
+                        String line;
+                        while ((line = br.readLine()) != null) sb.append(line);
+                    }
+                }
+                conn.disconnect();
+                return new JSONObject()
+                        .put("ok", code >= 200 && code < 300)
+                        .put("status", code)
+                        .put("body", sb.toString())
+                        .toString();
+            } catch (Exception e) {
+                try {
+                    return new JSONObject().put("ok", false).put("status", 0)
+                            .put("error", e.getMessage() != null ? e.getMessage() : "Bağlantı hatası").toString();
+                } catch (Exception ignored) {
+                    return "{\"ok\":false,\"status\":0,\"error\":\"Bağlantı hatası\"}";
+                }
+            }
+        }
+
+        @JavascriptInterface
+        public boolean saveAuthTokenVault(String tok) {
+            return secureVault.saveSecret("pc_auth_token", tok == null ? "" : tok.trim());
+        }
+
+        @JavascriptInterface
+        public String getAuthTokenVault() {
+            return secureVault.getSecret("pc_auth_token");
+        }
+
+        @JavascriptInterface
+        public boolean clearAuthTokenVault() {
+            return secureVault.saveSecret("pc_auth_token", "");
+        }
+
+        @JavascriptInterface
+        public boolean setScreenSecure(boolean enable) {
+            secureVault.saveSecret("screen_secure", enable ? "1" : "0");
+            runOnUiThread(() -> {
+                if (enable) {
+                    getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+                } else {
+                    getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+                }
+            });
+            return enable;
+        }
+
+        @JavascriptInterface
+        public boolean isScreenSecure() {
+            return "1".equals(secureVault.getSecret("screen_secure"));
+        }
+
+        @JavascriptInterface
+        public boolean authenticateDevice(String title, String subtitle) {
+            try {
+                KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
+                if (km == null || !km.isDeviceSecure()) {
+                    return false;
+                }
+                Intent intent = km.createConfirmDeviceCredentialIntent(
+                        (title != null && !title.isEmpty()) ? title : "V.O.R.I.O.N Güvenlik Doğrulaması",
+                        (subtitle != null && !subtitle.isEmpty()) ? subtitle : "Parmak izi, yüz veya ekran kilidinizle doğrulayın."
+                );
+                if (intent != null) {
+                    startActivityForResult(intent, REQ_DEVICE_AUTH);
+                    return true;
+                }
+            } catch (Exception ignored) {}
+            return false;
+        }
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        lastPausedMs = System.currentTimeMillis();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (lastPausedMs > 0L && webView != null) {
+            long awaySec = Math.max(0L, (System.currentTimeMillis() - lastPausedMs) / 1000L);
+            lastPausedMs = 0L;
+            runOnUiThread(() -> webView.evaluateJavascript(
+                    "window.__onAppResumed && window.__onAppResumed(" + awaySec + ");",
+                    null
+            ));
+        }
     }
 
     @Override
@@ -757,6 +941,16 @@ public class MainActivity extends AppCompatActivity {
                 }
                 filePathCallback.onReceiveValue(results);
                 filePathCallback = null;
+            }
+            return;
+        }
+        if (requestCode == REQ_DEVICE_AUTH) {
+            final boolean ok = (resultCode == RESULT_OK);
+            if (webView != null) {
+                runOnUiThread(() -> webView.evaluateJavascript(
+                        "window.__onDeviceAuthResult && window.__onDeviceAuthResult(" + (ok ? "true" : "false") + ");",
+                        null
+                ));
             }
             return;
         }
