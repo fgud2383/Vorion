@@ -43,8 +43,18 @@ def capture_screen_jpeg(max_width: int = 800, quality: int = 58) -> bytes:
     return buf.getvalue()
 
 
-def analyze_frame(image_bytes: bytes, question: str = "", mime: str = "image/jpeg") -> dict[str, Any]:
-    """Verilen görüntü karesini Gemini Vision ile analiz edip anlık rehberlik döndürür."""
+def analyze_frame(
+    image_bytes: bytes,
+    question: str = "",
+    mime: str = "image/jpeg",
+    mode: str = "chat",
+    history: list[dict[str, str]] | None = None,
+) -> dict[str, Any]:
+    """
+    Verilen canlı kamera/ekran karesini Gemini Vision ile analiz eder.
+    - mode='translate' / 'detect': Canlı nesne tanıma + yabancı metin/menü/tabela anında Türkçe çeviri.
+    - mode='chat': Çok turlu canlı görüntülü sohbet (önceki konuşma geçmişi + anlık kamera görüntüsü).
+    """
     if not image_bytes:
         return {"ok": False, "guidance": "", "error": "Görüntü verisi boş."}
 
@@ -53,15 +63,41 @@ def analyze_frame(image_bytes: bytes, question: str = "", mime: str = "image/jpe
         return {
             "ok": False,
             "guidance": "",
-            "error": "Canlı Rehber için Gemini API anahtarı gerekli.",
+            "error": "Canlı Kamera için Gemini API anahtarı gerekli (Ayarlar'dan ücretsiz ekleyebilirsin).",
         }
 
     q = (question or "").strip()
-    prompt = (
-        "Sen V.O.R.I.O.N Canlı Rehberisin. Görüntüdeki soru, devre, kod, uygulama veya nesneyi "
-        "inceleyip kullanıcıya çok kısa, net, adım adım Türkçe rehberlik ver (en fazla 3–4 kısa cümle).\n"
-        + (f"Kullanıcının sorusu: {q}" if q else "Şu an ekranda/kamerada ne görüyorsun ve sonraki en faydalı adım nedir?")
-    )
+    m = (mode or "chat").strip().lower()
+
+    hist_lines: list[str] = []
+    if isinstance(history, list):
+        for item in history[-6:]:
+            if not isinstance(item, dict):
+                continue
+            role = "Kullanıcı" if item.get("role") == "user" else "V.O.R.I.O.N"
+            txt = str(item.get("text", "") or "").strip()
+            if txt:
+                hist_lines.append(f"{role}: {txt[:240]}")
+    hist_ctx = ("\nÖnceki görüntülü sohbet:\n" + "\n".join(hist_lines) + "\n") if hist_lines else ""
+
+    if m in ("translate", "detect", "object"):
+        prompt = (
+            "Sen V.O.R.I.O.N Canlı Kamera Nesne Tanıma ve Çeviri asistanısın. "
+            "Kameradaki ana nesneleri, ürünleri, yazıları veya tabelaları canlı olarak tanı. "
+            "Yabancı dilde metin/etiket/menü görüyorsan mutlaka doğal Türkçeye çevir. "
+            "Yanıtını sesli okunmaya uygun, akıcı ve en fazla 3 kısa Türkçe cümleyle ver.\n"
+            + (f"Kullanıcının ek isteği: {q}" if q else "Kamerada gördüğün nesneleri ve varsa yabancı yazıları Türkçe açıkla/çevir.")
+        )
+    else:
+        prompt = (
+            "Sen V.O.R.I.O.N Canlı Görüntülü Sohbet asistanısın. "
+            "Kullanıcıyla telefon kamerası üzerinden canlı görüntülü konuşuyorsun. "
+            "Kameradaki nesneleri, ortamı, yazıları, soruları veya devreleri görerek doğal, samimi, "
+            "sesli okunmaya uygun kısa Türkçe yanıtlar ver (en fazla 3–4 cümle)."
+            + hist_ctx
+            + (f"\nKullanıcı şimdi soruyor: {q}" if q else "\nŞu an kamerada ne görüyorsun? Kısaca anlat ve yardımcı ol.")
+        )
+
     try:
         client = genai.Client(api_key=key)
         part_img = types.Part.from_bytes(data=image_bytes, mime_type=mime or "image/jpeg")
@@ -71,7 +107,7 @@ def analyze_frame(image_bytes: bytes, question: str = "", mime: str = "image/jpe
         )
         text = (getattr(resp, "text", None) or "").strip()
         if not text:
-            return {"ok": False, "guidance": "", "error": "Model görüntüden rehberlik üretemedi."}
-        return {"ok": True, "guidance": text}
+            return {"ok": False, "guidance": "", "error": "Model görüntüden yanıt üretemedi."}
+        return {"ok": True, "guidance": text, "mode": m}
     except Exception as exc:
         return {"ok": False, "guidance": "", "error": str(exc)}

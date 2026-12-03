@@ -35,6 +35,20 @@
     return !!(typeof global.pcIsOnline !== 'undefined' && global.pcIsOnline && typeof global.token === 'string' && global.token);
   }
 
+  function isPcOnline() {
+    return isOnlineWithPc();
+  }
+
+  function getApiUrl(path) {
+    if (typeof global.apiUrl === 'function') return global.apiUrl(path);
+    const base = (typeof global.serverBase === 'string' ? global.serverBase : '').replace(/\/+$/, '');
+    return base + path;
+  }
+
+  function getAuthToken() {
+    return (typeof global.token === 'string' && global.token) ? global.token : (localStorage.getItem('vorion_token') || '');
+  }
+
   // ══════════════════════════════════════════════════════════════════════════
   // MODÜL 1: Google Search Grounding + Medya Üretim & Drive Servisleri
   // ══════════════════════════════════════════════════════════════════════════
@@ -1082,9 +1096,9 @@
     },
   };
 
-  // ── v2.5.0: Sessiz Otomatik Güncelleme Kontrolcüsü (12 saatte bir) ─────────
+  // ── v3.5: Sessiz Otomatik Güncelleme Kontrolcüsü (12 saatte bir) ─────────
   const updateChecker = {
-    APP_VERSION: '3.4',
+    APP_VERSION: '3.5',
     _parse(v) { return String(v || '0.0.0').replace(/^v/i, '').split('.').map(x => parseInt(x, 10) || 0); },
     _isNewer(latest, cur) {
       const a = this._parse(latest), b = this._parse(cur);
@@ -1180,35 +1194,81 @@
       });
       return await r.json();
     },
-    async liveVisionFrame(image_b64, question = '') {
+    async liveVisionFrame(image_b64, question = '', opts = {}) {
+      const mode = (opts && opts.mode) || 'chat';
+      const history = Array.isArray(opts && opts.history) ? opts.history : [];
       if (isPcOnline()) {
-        const r = await fetch(getApiUrl('/api/live_vision'), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + getAuthToken() },
-          body: JSON.stringify({ image_b64, question, mime: 'image/jpeg' }),
-        });
-        return await r.json();
+        try {
+          const r = await fetch(getApiUrl('/api/live_vision'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + getAuthToken() },
+            body: JSON.stringify({ image_b64, question, mime: 'image/jpeg', mode, history }),
+          });
+          const d = await r.json();
+          if (d && d.ok) return d;
+        } catch (e) {}
       }
-      // Bağımsız mod: Gemini Vision doğrudan
-      const apiKey = (localStorage.getItem('vorion_ios_gemini_key') || '').trim();
-      if (!apiKey) return { ok: false, error: 'Canlı Rehber için PC bağlantısı veya Gemini API anahtarı gerekli.' };
+      // Android donanım kasası üzerinden bağımsız canlı kamera vizyonu
+      if (global.VorionAndroid && typeof global.VorionAndroid.callStandaloneVision === 'function') {
+        try {
+          const raw = global.VorionAndroid.callStandaloneVision(
+            question || '',
+            image_b64 || '',
+            'image/jpeg',
+            JSON.stringify(history.slice(-6)),
+            mode
+          );
+          const parsed = safeJsonParse(raw, {});
+          if (parsed && (parsed.guidance || parsed.reply || parsed.error)) {
+            return {
+              ok: !!parsed.ok,
+              guidance: parsed.guidance || parsed.reply || '',
+              error: parsed.error || '',
+              need_key: !!parsed.need_key,
+            };
+          }
+        } catch (e) {}
+      }
+      // iOS / Tarayıcı Bağımsız mod: Gemini Vision doğrudan
+      const apiKey = (
+        localStorage.getItem('vorion_ios_gemini_key') ||
+        localStorage.getItem('vorion_gemini_key') ||
+        localStorage.getItem('vorion_offline_gemini_key') ||
+        ''
+      ).trim();
+      if (!apiKey) return { ok: false, need_key: true, error: 'Canlı Kamera için PC bağlantısı veya ücretsiz Gemini API anahtarı gerekli (⚙ Ayarlar).' };
       try {
+        const sysTxt = (mode === 'translate' || mode === 'detect')
+          ? 'Sen V.O.R.I.O.N Canlı Kamera Nesne Tanıma ve Çeviri asistanısın. Kameradaki nesneleri tanı, yabancı yazı veya menü varsa Türkçeye çevir. En fazla 3 kısa Türkçe cümleyle yanıt ver.'
+          : 'Sen V.O.R.I.O.N Canlı Görüntülü Sohbet asistanısın. Kullanıcıyla kamera üzerinden canlı sohbet ediyorsun. Kamerada gördüklerine göre doğal ve kısa Türkçe yanıt ver (en fazla 3-4 cümle).';
+        const contents = history.slice(-6).map(h => ({
+          role: h.role === 'model' ? 'model' : 'user',
+          parts: [{ text: String(h.text || '') }],
+        }));
+        const userPrompt = (question || '').trim() || (
+          (mode === 'translate' || mode === 'detect')
+            ? 'Kameradaki nesneleri tanı ve varsa yabancı yazıları Türkçeye çevir.'
+            : 'Şu an kamerada ne görüyorsun? Kısaca anlat.'
+        );
+        contents.push({
+          role: 'user',
+          parts: [
+            { text: userPrompt },
+            { inline_data: { mime_type: 'image/jpeg', data: image_b64 } },
+          ],
+        });
         const resp = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent(apiKey), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            contents: [{
-              role: 'user',
-              parts: [
-                { text: 'Sen V.O.R.I.O.N Canlı Kamera Rehberisin. Görüntüyü inceleyip en fazla 3 kısa Türkçe cümleyle anlık rehberlik ver. ' + (question || '') },
-                { inline_data: { mime_type: 'image/jpeg', data: image_b64 } },
-              ],
-            }],
+            system_instruction: { parts: [{ text: sysTxt }] },
+            contents,
           }),
         });
         const d = await resp.json();
-        const g = d?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-        return g ? { ok: true, guidance: g.trim() } : { ok: false, error: d?.error?.message || 'Analiz başarısız.' };
+        const parts = d?.candidates?.[0]?.content?.parts || [];
+        const g = parts.map(p => p.text || '').join('\n').trim();
+        return g ? { ok: true, guidance: g } : { ok: false, error: d?.error?.message || 'Analiz başarısız.' };
       } catch (e) { return { ok: false, error: String(e) }; }
     },
     async ragQuery(question) {

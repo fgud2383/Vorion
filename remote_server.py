@@ -62,6 +62,111 @@ def _get_lan_ip() -> str:
         return "127.0.0.1"
 
 
+def _is_tailscale_ipv4(ip: str) -> bool:
+    """100.64.0.0/10 (Tailscale CGNAT) aralığında mı kontrol eder."""
+    try:
+        parts = [int(x) for x in str(ip or "").strip().split(".")]
+        return len(parts) == 4 and parts[0] == 100 and 64 <= parts[1] <= 127
+    except Exception:
+        return False
+
+
+def _get_tailscale_info(port: int = 8765) -> dict:
+    """Bilgisayarda aktif Tailscale IPv4 adresini (100.x.y.z) ve erişim URL'sini tespit eder."""
+    ts_ip = ""
+    try:
+        addrs = psutil.net_if_addrs()
+        stats = psutil.net_if_stats()
+        for if_name, snics in addrs.items():
+            st = stats.get(if_name)
+            if st is not None and not st.isup:
+                continue
+            for sn in snics:
+                if sn.family == socket.AF_INET and _is_tailscale_ipv4(sn.address):
+                    ts_ip = sn.address.strip()
+                    break
+            if ts_ip:
+                break
+    except Exception:
+        pass
+    if not ts_ip:
+        ts_bin = shutil.which("tailscale")
+        if ts_bin:
+            try:
+                res = subprocess.run(
+                    [ts_bin, "ip", "-4"],
+                    capture_output=True, text=True, timeout=3,
+                    creationflags=_CREATE_NO_WINDOW,
+                )
+                cand = (res.stdout or "").strip().splitlines()[0].strip() if res.stdout else ""
+                if _is_tailscale_ipv4(cand):
+                    ts_ip = cand
+            except Exception:
+                pass
+    return {
+        "active": bool(ts_ip),
+        "ip": ts_ip,
+        "url": f"http://{ts_ip}:{int(port)}" if ts_ip else "",
+    }
+
+
+def _get_lan_broadcast_ip() -> str:
+    """Aktif LAN arayüzünün broadcast IP'sini (ör. 192.168.1.255) döndürür (Tailscale Subnet Router WOL için)."""
+    try:
+        lan_ip = _get_lan_ip()
+        if lan_ip and lan_ip != "127.0.0.1":
+            for snics in psutil.net_if_addrs().values():
+                for sn in snics:
+                    if sn.family == socket.AF_INET and sn.address == lan_ip:
+                        if sn.broadcast and sn.broadcast != "0.0.0.0":
+                            return sn.broadcast
+                        if sn.netmask:
+                            import ipaddress
+                            net = ipaddress.IPv4Network(f"{lan_ip}/{sn.netmask}", strict=False)
+                            return str(net.broadcast_address)
+            parts = lan_ip.split(".")
+            if len(parts) == 4:
+                return f"{parts[0]}.{parts[1]}.{parts[2]}.255"
+    except Exception:
+        pass
+    return "255.255.255.255"
+
+
+def send_wake_on_lan_packet(mac_str: str, broadcast_ip: str = "") -> tuple[bool, str]:
+    """Yerel ağdaki veya Tailscale alt ağındaki hedef MAC adresine Wake-on-LAN Magic Packet gönderir."""
+    clean = str(mac_str or "").strip().replace("-", ":").upper()
+    if not re.match(r"^([0-9A-F]{2}:){5}[0-9A-F]{2}$", clean):
+        return False, "Geçersiz MAC adresi formatı (ör. AA:BB:CC:DD:EE:FF)."
+    mac_bytes = bytes(int(h, 16) for h in clean.split(":"))
+    payload = b"\xff" * 6 + mac_bytes * 16
+    targets = []
+    if broadcast_ip and str(broadcast_ip).strip():
+        targets.append(str(broadcast_ip).strip())
+    lan_bc = _get_lan_broadcast_ip()
+    if lan_bc and lan_bc not in targets:
+        targets.append(lan_bc)
+    if "255.255.255.255" not in targets:
+        targets.append("255.255.255.255")
+
+    sent = 0
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+            for _ in range(3):
+                for tgt in targets:
+                    for port in (9, 7):
+                        try:
+                            sock.sendto(payload, (tgt, port))
+                            sent += 1
+                        except Exception:
+                            pass
+    except Exception as exc:
+        return False, f"WOL gönderim hatası: {exc}"
+    if sent == 0:
+        return False, "WOL paketi gönderilemedi."
+    return True, f"WOL Magic Packet gönderildi ({clean}, {sent} paket → {', '.join(targets)})."
+
+
 def _get_primary_mac_address() -> str:
     """Aktif fiziksel ağ bağdaştırıcısının gerçek MAC adresini (AA:BB:CC:DD:EE:FF) döndürür."""
     try:
@@ -472,17 +577,20 @@ class VorionRemoteServer:
         self.username, self._pass_salt, self._pass_hash, self._sync_topic, self.gmail = self._load_credentials()
 
     def create_pair_uri(self, ttl_sec: int = 60) -> dict:
-        """5 dakika geçerli, tek kullanımlık QR eşleştirme URI'si üretir."""
+        """60 saniye geçerli, tek kullanımlık QR eşleştirme URI'si üretir (Tailscale öncelikli)."""
         code = secrets.token_urlsafe(24)
         exp = int(time.time()) + max(60, int(ttl_sec))
         with self._lock:
             now = time.time()
             self._pair_codes = {k: v for k, v in self._pair_codes.items() if v > now}
             self._pair_codes[code] = float(exp)
-        base_url = (self._public_url or f"http://{_get_lan_ip()}:{self.port}").rstrip("/")
+        ts = _get_tailscale_info(self.port)
+        base_url = (ts["url"] or self._public_url or f"http://{_get_lan_ip()}:{self.port}").rstrip("/")
         payload = {
             "v": 1,
             "server": base_url,
+            "tailscale_url": ts["url"],
+            "lan_broadcast": _get_lan_broadcast_ip(),
             "mac": _get_primary_mac_address(),
             "code": code,
             "exp": exp,
@@ -494,6 +602,7 @@ class VorionRemoteServer:
             "uri": f"vorion://pair?d={encoded}",
             "expires_at": exp,
             "server": base_url,
+            "tailscale_url": ts["url"],
             "code": code,
         }
 
@@ -817,10 +926,16 @@ class VorionRemoteServer:
             self._logs.append({"id": self._log_seq, "text": clean, "ts": time.strftime("%H:%M")})
 
     def get_info(self) -> dict:
+        ts = _get_tailscale_info(self.port)
         return {
             "running": self._running,
             "local_url": f"http://{_get_lan_ip()}:{self.port}" if self._running else "",
             "public_url": self._public_url,
+            "tailscale_active": ts["active"],
+            "tailscale_ip": ts["ip"],
+            "tailscale_url": ts["url"],
+            "pc_mac": _get_primary_mac_address(),
+            "lan_broadcast": _get_lan_broadcast_ip(),
             "tunnel_status": self._tunnel_status,
             "username": self.username,
             "gmail": self.gmail,
@@ -945,7 +1060,7 @@ class VorionRemoteServer:
                 self.send_header("X-Content-Type-Options", "nosniff")
                 self.send_header("X-Frame-Options", "DENY")
                 self.send_header("Referrer-Policy", "no-referrer")
-                self.send_header("Permissions-Policy", "geolocation=(), payment=(), usb=()")
+                self.send_header("Permissions-Policy", "geolocation=(self), camera=(self), microphone=(self), payment=(), usb=()")
 
             def _client_ip(self) -> str:
                 cf_ip = (self.headers.get("CF-Connecting-IP") or "").strip()
@@ -1179,9 +1294,13 @@ class VorionRemoteServer:
                     return
 
                 if path == "/api/mobile_bootstrap":
+                    ts = _get_tailscale_info(server_ref.port)
                     self._send_json(200, {
                         "ok": True,
                         "pc_mac": _get_primary_mac_address(),
+                        "lan_broadcast": _get_lan_broadcast_ip(),
+                        "tailscale_ip": ts["ip"],
+                        "tailscale_url": ts["url"],
                         "gemini_api_key": str(get_app_config_value("gemini_api_key", "") or ""),
                         "transfers_folder": str(_get_transfers_dir()),
                     })
@@ -1331,11 +1450,14 @@ class VorionRemoteServer:
                         tok = secrets.token_urlsafe(32)
                         with server_ref._lock:
                             server_ref._tokens[tok] = time.monotonic() + server_ref._token_ttl_sec
+                        ts = _get_tailscale_info(server_ref.port)
                         self._send_json(200, {
                             "ok": True,
                             "token": tok,
                             "username": server_ref.username,
                             "pc_mac": _get_primary_mac_address(),
+                            "lan_broadcast": _get_lan_broadcast_ip(),
+                            "tailscale_url": ts["url"],
                             "gemini_api_key": str(get_app_config_value("gemini_api_key", "") or ""),
                         })
                     else:
@@ -1384,11 +1506,14 @@ class VorionRemoteServer:
                         tok = secrets.token_urlsafe(32)
                         with server_ref._lock:
                             server_ref._tokens[tok] = time.monotonic() + server_ref._token_ttl_sec
+                        ts = _get_tailscale_info(server_ref.port)
                         self._send_json(200, {
                             "ok": True,
                             "token": tok,
                             "username": server_ref.username or "vorion",
                             "pc_mac": _get_primary_mac_address(),
+                            "lan_broadcast": _get_lan_broadcast_ip(),
+                            "tailscale_url": ts["url"],
                             "gemini_api_key": str(get_app_config_value("gemini_api_key", "") or ""),
                         })
                     else:
@@ -1401,6 +1526,27 @@ class VorionRemoteServer:
                     if auth.lower().startswith("bearer "):
                         server_ref._revoke_token(auth[7:].strip())
                     self._send_json(200, {"ok": True})
+                    return
+
+                if path == "/api/wol_relay":
+                    # Tailscale (100.64.0.0/10) veya yerel ağdan gelen WOL Relay isteği
+                    cip = self._client_ip()
+                    is_private_or_ts = (
+                        _is_tailscale_ipv4(cip)
+                        or cip in ("127.0.0.1", "::1")
+                        or cip.startswith(("192.168.", "10.", "172."))
+                        or server_ref._verify_auth(self.headers)
+                    )
+                    if not is_private_or_ts:
+                        self._send_json(403, {"ok": False, "error": "WOL Relay yalnızca Tailscale veya yerel ağdan kullanılabilir."})
+                        return
+                    ok_w, msg_w = send_wake_on_lan_packet(
+                        str(body.get("mac", "") or ""),
+                        str(body.get("broadcast", "") or ""),
+                    )
+                    if ok_w:
+                        server_ref.push_log(f"SYS: ⚡ Tailscale WOL Relay → {msg_w}")
+                    self._send_json(200 if ok_w else 400, {"ok": ok_w, "message": msg_w})
                     return
 
                 if not server_ref._verify_auth(self.headers):
@@ -1744,6 +1890,8 @@ class VorionRemoteServer:
                         img_bytes,
                         question=str(body.get("question", "") or ""),
                         mime=str(body.get("mime", "image/jpeg") or "image/jpeg"),
+                        mode=str(body.get("mode", "chat") or "chat"),
+                        history=body.get("history") if isinstance(body.get("history"), list) else None,
                     )
                     self._send_json(200, res)
                     return
@@ -1911,7 +2059,13 @@ class VorionRemoteServer:
         try:
             self._httpd = ThreadingHTTPServer(("0.0.0.0", self.port), Handler)
             self._running = True
-            self._tunnel_status = "Yerel Ağ Aktif"
+            ts = _get_tailscale_info(self.port)
+            if ts["active"] and ts["url"]:
+                self._tunnel_status = f"🌐 Tailscale Hazır ({ts['url']})"
+                if self._sync_topic:
+                    threading.Thread(target=self._publish_discovery_url, args=(ts["url"],), daemon=True).start()
+            else:
+                self._tunnel_status = "Yerel Ağ Aktif"
             self._server_thread = threading.Thread(target=self._httpd.serve_forever, daemon=True)
             self._server_thread.start()
             if with_tunnel:

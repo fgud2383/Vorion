@@ -1,17 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
-    <!-- Dış ağlarda kesinlikle yalnızca HTTPS/WSS (Zero-Trust) -->
-    <base-config cleartextTrafficPermitted="false">
+    <!-- Tailscale WireGuard (100.x.y.z) ve yerel Wi-Fi (192.168.x.y) PC bağlantıları için HTTP izni -->
+    <base-config cleartextTrafficPermitted="true">
         <trust-anchors>
             <certificates src="system" />
         </trust-anchors>
     </base-config>
-
-    <!-- Yalnızca kontrollü yerel geliştirme / mDNS (ESP32 & yerel PC köprüsü) -->
-    <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="false">localhost</domain>
-        <domain includeSubdomains="false">127.0.0.1</domain>
-        <domain includeSubdomains="false">vorion.local</domain>
-        <domain includeSubdomains="false">esp32.local</domain>
-    </domain-config>
 </network-security-config>

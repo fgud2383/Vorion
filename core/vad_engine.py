@@ -84,20 +84,20 @@ class VoiceActivityDetector:
         if zcr < 0.012 or zcr > 0.34:
             return False, rms
 
-        # FFT spektral enerji oranı: insan sesi temel + formant bandı 300–3400 Hz
+        # FFT spektral enerji oranı: insan sesi temel + formant bandı 180–3800 Hz
         win = samples * np.hanning(n)
         mag2 = np.abs(np.fft.rfft(win)) ** 2
         total_energy = float(np.sum(mag2)) + 1e-9
         freqs = np.fft.rfftfreq(n, d=1.0 / self.sample_rate)
 
-        voice_mask = (freqs >= 300.0) & (freqs <= 3400.0)
+        voice_mask = (freqs >= 180.0) & (freqs <= 3800.0)
         voice_ratio = float(np.sum(mag2[voice_mask])) / total_energy
 
         # Kısa darbeli mekanik sesleri (klavye tıklaması) elemek için tepe/ortalama oranı (crest factor)
         peak = float(np.max(np.abs(samples)))
         crest = peak / (rms + 1e-6)
 
-        is_voice = (voice_ratio >= 0.52) and (crest < 9.5)
+        is_voice = (voice_ratio >= 0.45) and (crest < 10.5)
         return is_voice, rms
 
     def _webrtc_is_speech(self, pcm_bytes: bytes) -> bool:
@@ -132,13 +132,17 @@ class VoiceActivityDetector:
         elif np is not None:
             detected, _ = self._spectral_is_human_speech(pcm_bytes)
         else:
-            # Pure-Python son çare
+            # Pure-Python son çare (RMS + ZCR ile 50/60 Hz fan uğultusunu ele)
             n = len(pcm_bytes) // 2
-            if n > 0:
+            if n > 1:
                 import struct
                 vals = struct.unpack(f"<{n}h", pcm_bytes[:n * 2])
                 rms = math.sqrt(sum(v * v for v in vals) / n)
-                detected = rms >= self.min_rms
+                if rms >= self.min_rms:
+                    crossings = sum(1 for i in range(n - 1) if (vals[i] < 0) != (vals[i + 1] < 0))
+                    zcr = crossings / float(n - 1)
+                    # 60 Hz sinüs @16kHz -> zcr ≈ 0.0075; insan sesi tipik olarak 0.015–0.34
+                    detected = 0.015 <= zcr <= 0.36
 
         if detected:
             self._consecutive_voice += 1

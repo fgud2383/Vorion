@@ -254,7 +254,7 @@ public final class SecureVault {
                 body.put("tools", new JSONArray().put(new JSONObject().put("google_search", new JSONObject())));
             }
 
-            String[] models = new String[]{"gemini-2.5-flash", "gemini-2.0-flash"};
+            String[] models = new String[]{"gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"};
             String lastErr = "Bilinmeyen hata";
             for (String model : models) {
                 String endpoint = "https://generativelanguage.googleapis.com/v1beta/models/" + model
@@ -281,14 +281,12 @@ public final class SecureVault {
                 br.close();
 
                 if (code >= 200 && code < 300) {
-                    JSONObject resp = new JSONObject(sb.toString());
-                    String reply = resp.getJSONArray("candidates")
-                            .getJSONObject(0)
-                            .getJSONObject("content")
-                            .getJSONArray("parts")
-                            .getJSONObject(0)
-                            .getString("text");
-                    return new JSONObject().put("ok", true).put("reply", reply.trim()).toString();
+                    String reply = extractGeminiText(sb.toString());
+                    if (!reply.isEmpty()) {
+                        return new JSONObject().put("ok", true).put("reply", reply).toString();
+                    }
+                    lastErr = "Model boş yanıt döndürdü (" + model + ")";
+                    continue;
                 }
                 lastErr = "Gemini HTTP " + code;
                 if (code == 400 || code == 401 || code == 403) {
@@ -302,8 +300,165 @@ public final class SecureVault {
         }
     }
 
-    /** Aynı Wi-Fi ağındaki kapalı PC'yi uyandırmak için tüm aktif alt ağlara Wake-on-LAN Magic Packet gönderir. */
+    private static String extractGeminiText(String rawJson) {
+        try {
+            JSONObject resp = new JSONObject(rawJson);
+            JSONArray candidates = resp.optJSONArray("candidates");
+            if (candidates == null || candidates.length() == 0) return "";
+            JSONObject content = candidates.getJSONObject(0).optJSONObject("content");
+            if (content == null) return "";
+            JSONArray parts = content.optJSONArray("parts");
+            if (parts == null) return "";
+            StringBuilder out = new StringBuilder();
+            for (int i = 0; i < parts.length(); i++) {
+                JSONObject p = parts.optJSONObject(i);
+                if (p == null) continue;
+                String t = p.optString("text", "");
+                if (!t.isEmpty()) {
+                    if (out.length() > 0) out.append("\n");
+                    out.append(t);
+                }
+            }
+            return out.toString().trim();
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /** Canlı Kamera Nesne Tanıma, Çeviri ve Görüntülü Sohbet (donanım şifreli API anahtarıyla doğrudan HTTPS) */
+    public String callGeminiVisionStandalone(String prompt, String imageBase64, String mimeType, String historyJson, String mode) {
+        try {
+            String apiKey = getSecret("gemini_api_key");
+            if (apiKey.isEmpty()) {
+                return "{\"ok\":false,\"need_key\":true,\"error\":\"Canlı kamera için Gemini API anahtarı kayıtlı değil. Ayarlar'dan ücretsiz anahtarını ekleyebilirsin.\"}";
+            }
+            if (imageBase64 == null || imageBase64.trim().isEmpty()) {
+                return "{\"ok\":false,\"error\":\"Kamera karesi boş.\"}";
+            }
+            String m = (mode == null || mode.trim().isEmpty()) ? "chat" : mode.trim().toLowerCase(Locale.ROOT);
+            String sysText = ("translate".equals(m) || "detect".equals(m))
+                    ? "Sen V.O.R.I.O.N Canlı Kamera Nesne Tanıma ve Çeviri asistanısın. Kameradaki nesneleri tanı, yabancı yazı veya menü varsa Türkçeye çevir. En fazla 3 kısa, sesli okunmaya uygun Türkçe cümleyle yanıt ver."
+                    : "Sen V.O.R.I.O.N Canlı Görüntülü Sohbet asistanısın. Kullanıcıyla telefon kamerasından canlı sohbet ediyorsun. Kameradaki nesneleri ve ortamı görerek doğal, samimi ve kısa Türkçe yanıt ver (en fazla 3-4 cümle).";
+
+            JSONArray contents = new JSONArray();
+            if (historyJson != null && !historyJson.trim().isEmpty()) {
+                try {
+                    JSONArray hist = new JSONArray(historyJson);
+                    int start = Math.max(0, hist.length() - 6);
+                    for (int i = start; i < hist.length(); i++) {
+                        JSONObject item = hist.optJSONObject(i);
+                        if (item == null) continue;
+                        String role = "model".equals(item.optString("role")) ? "model" : "user";
+                        String txt = item.optString("text", "").trim();
+                        if (txt.isEmpty()) continue;
+                        contents.put(new JSONObject().put("role", role)
+                                .put("parts", new JSONArray().put(new JSONObject().put("text", txt))));
+                    }
+                } catch (Exception ignored) {}
+            }
+
+            String userText = (prompt != null && !prompt.trim().isEmpty())
+                    ? prompt.trim()
+                    : (("translate".equals(m) || "detect".equals(m))
+                        ? "Kamerada gördüğün nesneleri tanı ve varsa yabancı yazıları Türkçeye çevir."
+                        : "Şu an kamerada ne görüyorsun? Kısaca anlat.");
+
+            JSONArray userParts = new JSONArray();
+            userParts.put(new JSONObject().put("text", userText));
+            JSONObject inlineData = new JSONObject();
+            inlineData.put("mime_type", (mimeType != null && !mimeType.trim().isEmpty()) ? mimeType.trim() : "image/jpeg");
+            inlineData.put("data", imageBase64.trim());
+            userParts.put(new JSONObject().put("inline_data", inlineData));
+            contents.put(new JSONObject().put("role", "user").put("parts", userParts));
+
+            JSONObject body = new JSONObject();
+            body.put("system_instruction", new JSONObject().put("parts", new JSONArray().put(new JSONObject().put("text", sysText))));
+            body.put("contents", contents);
+
+            String[] models = new String[]{"gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"};
+            String lastErr = "Görsel analiz edilemedi.";
+            for (String model : models) {
+                String endpoint = "https://generativelanguage.googleapis.com/v1beta/models/" + model
+                        + ":generateContent?key=" + java.net.URLEncoder.encode(apiKey, "UTF-8");
+                URL url = new URL(endpoint);
+                HttpsURLConnection conn = (HttpsURLConnection) url.openConnection();
+                conn.setRequestMethod("POST");
+                conn.setConnectTimeout(12000);
+                conn.setReadTimeout(24000);
+                conn.setDoOutput(true);
+                conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                try (OutputStream os = conn.getOutputStream()) {
+                    os.write(body.toString().getBytes(StandardCharsets.UTF_8));
+                }
+                int code = conn.getResponseCode();
+                BufferedReader br = new BufferedReader(new InputStreamReader(
+                        code >= 200 && code < 300 ? conn.getInputStream() : conn.getErrorStream(),
+                        StandardCharsets.UTF_8
+                ));
+                StringBuilder sb = new StringBuilder();
+                String line;
+                while ((line = br.readLine()) != null) sb.append(line);
+                br.close();
+                if (code >= 200 && code < 300) {
+                    String reply = extractGeminiText(sb.toString());
+                    if (!reply.isEmpty()) {
+                        return new JSONObject().put("ok", true).put("guidance", reply).put("reply", reply).toString();
+                    }
+                }
+                lastErr = "Gemini Vision HTTP " + code;
+                if (code == 401 || code == 403) {
+                    return new JSONObject().put("ok", false).put("need_key", true)
+                            .put("error", "API anahtarı yetkisiz (HTTP " + code + ").").toString();
+                }
+            }
+            return new JSONObject().put("ok", false).put("error", lastErr).toString();
+        } catch (Exception e) {
+            return "{\"ok\":false,\"error\":\"Canlı kamera hatası: " + e.getMessage() + "\"}";
+        }
+    }
+
+    /** Cihazda Tailscale VPN (100.64.0.0/10) bağlantısının aktif olup olmadığını kontrol eder. */
+    public static String getTailscaleInfoJson() {
+        JSONObject out = new JSONObject();
+        try {
+            String tsIp = "";
+            String tsIface = "";
+            Enumeration<NetworkInterface> ifaces = NetworkInterface.getNetworkInterfaces();
+            while (ifaces != null && ifaces.hasMoreElements()) {
+                NetworkInterface ni = ifaces.nextElement();
+                if (!ni.isUp() || ni.isLoopback()) continue;
+                for (InterfaceAddress ia : ni.getInterfaceAddresses()) {
+                    InetAddress addr = ia.getAddress();
+                    if (addr == null) continue;
+                    byte[] raw = addr.getAddress();
+                    if (raw != null && raw.length == 4) {
+                        int b0 = raw[0] & 0xFF;
+                        int b1 = raw[1] & 0xFF;
+                        // Tailscale CGNAT 100.64.0.0/10 (100.64.x.x - 100.127.x.x)
+                        if (b0 == 100 && b1 >= 64 && b1 <= 127) {
+                            tsIp = addr.getHostAddress();
+                            tsIface = ni.getName();
+                            break;
+                        }
+                    }
+                }
+                if (!tsIp.isEmpty()) break;
+            }
+            out.put("active", !tsIp.isEmpty());
+            out.put("ip", tsIp);
+            out.put("iface", tsIface);
+        } catch (Exception e) {
+            try { out.put("active", false); out.put("ip", ""); } catch (Exception ignored) {}
+        }
+        return out.toString();
+    }
+
+    /** Wi-Fi ve Tailscale (Subnet Router / hedefli broadcast) üzerinden Wake-on-LAN Magic Packet gönderir. */
     public static String sendWakeOnLan(String macStr, String broadcastIp) {
+        return sendWakeOnLan(macStr, broadcastIp, "");
+    }
+
+    public static String sendWakeOnLan(String macStr, String broadcastIp, String tailscaleTarget) {
         try {
             if (macStr == null || macStr.trim().isEmpty()) {
                 return "PC MAC adresi kayıtlı değil. Ayarlar'dan MAC adresini girin veya PC açıkken bir kez bağlanın.";
@@ -337,7 +492,21 @@ public final class SecureVault {
             } catch (Exception ignored) {}
 
             if (broadcastIp != null && !broadcastIp.trim().isEmpty()) {
-                try { targets.add(InetAddress.getByName(broadcastIp.trim())); } catch (Exception ignored) {}
+                for (String item : broadcastIp.split("[,;\\s]+")) {
+                    String s = item.trim();
+                    if (!s.isEmpty()) {
+                        try { targets.add(InetAddress.getByName(s)); } catch (Exception ignored) {}
+                    }
+                }
+            }
+            if (tailscaleTarget != null && !tailscaleTarget.trim().isEmpty()) {
+                String cleanHost = tailscaleTarget.trim()
+                        .replaceFirst("^https?://", "")
+                        .replaceFirst("/.*$", "")
+                        .replaceFirst(":\\d+$", "");
+                if (!cleanHost.isEmpty()) {
+                    try { targets.add(InetAddress.getByName(cleanHost)); } catch (Exception ignored) {}
+                }
             }
             try { targets.add(InetAddress.getByName("255.255.255.255")); } catch (Exception ignored) {}
 
@@ -345,7 +514,7 @@ public final class SecureVault {
             try (DatagramSocket socket = new DatagramSocket()) {
                 socket.setBroadcast(true);
                 int[] ports = new int[]{9, 7};
-                for (int burst = 0; burst < 2; burst++) {
+                for (int burst = 0; burst < 3; burst++) {
                     for (InetAddress addr : targets) {
                         for (int port : ports) {
                             try {
@@ -355,15 +524,15 @@ public final class SecureVault {
                             } catch (Exception ignored) {}
                         }
                     }
-                    if (burst == 0) {
-                        try { Thread.sleep(35); } catch (InterruptedException ignored) {}
+                    if (burst < 2) {
+                        try { Thread.sleep(45); } catch (InterruptedException ignored) {}
                     }
                 }
             }
             if (sent == 0) {
-                return "Wake-on-LAN paketi gönderilemedi (Wi-Fi bağlantısını kontrol edin).";
+                return "Wake-on-LAN paketi gönderilemedi (Wi-Fi veya Tailscale bağlantısını kontrol edin).";
             }
-            return "Wake-on-LAN Magic Packet gönderildi (" + cleanMac + ", " + sent + " paket). PC birkaç saniye içinde açılacaktır.";
+            return "Wake-on-LAN Magic Packet gönderildi (" + cleanMac + ", " + sent + " paket, " + targets.size() + " hedef). PC birkaç saniye içinde açılacaktır.";
         } catch (Exception e) {
             return "Wake-on-LAN hatası: " + e.getMessage();
         }

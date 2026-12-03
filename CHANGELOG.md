@@ -1,5 +1,16 @@
 # Değişiklik Günlüğü (Changelog)
 
+> ⚠️ **Not:** V.O.R.I.O.N'un tam sürümü henüz yayınlanmamıştır. Aşağıda listelenen tüm sürümler geliştirme aşamasındaki **Demo / Önizleme** sürümleridir.
+
+## [v3.5 "Krypton" (Demo)] — 2026-12-03 (Canlı Görüntülü Sohbet, Vorion Maskot Mobil, Tailscale + WOL, Akıllı Rutinler & Kritik Ses/Yanıt Düzeltmeleri)
+- **Kritik Yanıt & Ses Düzeltmeleri:** `main.py` içindeki `_re` `UnboundLocalError` çökmesi giderildi, canlı oturum yokken Gemini REST yedeği eklendi, VAD eşiği iyileştirildi; Android 11+ `<queries>` (TTS & Speech Recognition), TTS fallback ve `vorion_modules.js` (`isPcOnline`, `getApiUrl`, `getAuthToken`) / `index.html` (`addChat`, `carModeListen`) hataları düzeltildi.
+- **Canlı Kamera & Görüntülü Sohbet:** Mobil kamera bölümü canlı ön/arka kamera akışına, çok turlu sesli/yazılı görüntülü sohbete ve otomatik nesne tanıma + yabancı yazı çevirisine yükseltildi.
+- **Sade Mobil Arayüz & Vorion Maskot:** `Mühendislik`, `İş & Strateji` vb. mod kalabalığı telefondan kaldırıldı; mikrofon yerine durum tepkili canlı **V.O.R.I.O.N maskotu** yerleştirildi.
+- **Akıllı Rutinler:** "Konum & Saat Otomasyonu" adı **Akıllı Rutinler** oldu; Android konum izinleri, WebView geolocation, Haversine eve varış WOL ve günlük hatırlatma motoru düzeltildi.
+- **Tailscale & Her Zaman WOL:** PC (`remote_server.py`, `ui.py`) ve Android (`SecureVault.java`, `MainActivity.java`, `index.html`) tarafında Tailscale IP (`100.x.y.z`) algılama, Tailscale HTTP izni, Subnet Router broadcast ve `/api/wol_relay` eklendi.
+- **İlk Açılış Gemini API Anahtarı Rehberi:** Hem mobil hem masaüstü ilk açılışta ücretsiz Google Gemini API anahtarı alma adımları eklendi.
+- **README Platform Karşılaştırması & Demo Bildirimi:** Telefon ve Bilgisayar özellik tablosu ile tam sürümün henüz çıkmadığına dair Demo uyarıları eklendi.
+
 ## [v3.0] — 2026-12-02 (Büyük Sürüm: Sistem Tepsisi, Gerçek VAD, OCR, OAuth2, SM-2, Alt+Space & Ollama)
 - **Sistem Tepsisi & Arka Planda Çalışma (`pystray`):** Pencere gizlenince veya kapatılınca görev çubuğundaki tepsi simgesinde arka planda çalışmaya devam eder.
 - **`yt-dlp` Otomatik Güncelleyici:** Algoritma/HTTP 403 hatasında otomatik güncelleme + tek tıkla `↻ yt-dlp Güncelle`.

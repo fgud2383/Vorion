@@ -525,13 +525,13 @@ class VorionLive:
                     return
 
         # Steam'den oyun güncelleme ("Steam'den Rob Run'ı güncelle", "Rob Run güncelle")
-        steam_upd_m = _re.search(
+        steam_upd_m = re.search(
             r"(?:steam(?:'?den|den)?\s+)?([a-zçğıöşü0-9\s\.\-'’]{2,40}?)\s+(?:güncelle|guncelle|update)",
             low_tr.strip(),
         )
         if steam_upd_m and any(k in low_tr for k in ("steam", "oyun", "rob run", "cs2", "rocket", "euro truck", "ranch", "dying light")):
             game_q = steam_upd_m.group(1).strip()
-            game_q = _re.sub(r"^(?:steam(?:'?den|den)?\s+)", "", game_q).strip()
+            game_q = re.sub(r"^(?:steam(?:'?den|den)?\s+)", "", game_q).strip()
             if game_q:
                 from services import steam_manager
                 r = steam_manager.update_steam_game(game_q)
@@ -545,7 +545,7 @@ class VorionLive:
             k in low_tr for k in ("at", "gönder", "gonder", "yaz", "mesaj")
         ):
             from actions import gmail_send
-            to_m = _re.search(r"([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})", text)
+            to_m = re.search(r"([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})", text)
             to_addr = to_m.group(1) if to_m else ""
             r = gmail_send.open_gmail_compose(to=to_addr, subject="", body="")
             msg = r.get("message", "Gmail mesaj ekranı açıldı.")
@@ -567,8 +567,7 @@ class VorionLive:
             return
 
         # "Steami aç / Steam'i aç / Steam ı aç" gibi doğrudan uygulama açma komutlarını anında çalıştır
-        import re as _re
-        app_m = _re.match(r"^([a-zçğıöşü0-9\s\.\-'’]{2,36})\s+(aç|ac|başlat|baslat)$", low_tr.strip())
+        app_m = re.match(r"^([a-zçğıöşü0-9\s\.\-'’]{2,36})\s+(aç|ac|başlat|baslat)$", low_tr.strip())
         if app_m:
             cand = app_m.group(1).strip()
             if cand not in ("sesi", "mikrofonu", "kamerayı", "ekranı", "pomodoro", "kronometre") and not any(
@@ -637,7 +636,28 @@ class VorionLive:
                 self.ui.write_log(f"VORION (Çevrimdışı): {offline_reply}")
                 self._mascot_say(offline_reply, duration_ms=4500)
                 return
-            # 2. Çevrimdışı Yerel LLM (Ollama + Mini RAG)
+            # 2. Gemini REST yedeği (Canlı ses oturumu bağlanırken bile sorular yanıtlanır!)
+            try:
+                from services import gemini_extended
+                if get_api_key():
+                    g_res = gemini_extended.gemini_chat_extended(
+                        text,
+                        system_instruction=load_system_prompt(),
+                    )
+                    if g_res.get("ok") and g_res.get("reply"):
+                        reply_txt = str(g_res["reply"]).strip()
+                        self.ui.write_log(f"VORION: {reply_txt}")
+                        self._mascot_say(reply_txt[:140], duration_ms=5500)
+                        try:
+                            from actions import tts as local_tts
+                            if hasattr(local_tts, "speak_async"):
+                                local_tts.speak_async(reply_txt)
+                        except Exception:
+                            pass
+                        return
+            except Exception:
+                pass
+            # 3. Çevrimdışı Yerel LLM (Ollama + Mini RAG)
             try:
                 from services import ollama_client
                 ol = ollama_client.ask_ollama_with_rag(text)
@@ -649,15 +669,29 @@ class VorionLive:
                     return
             except Exception:
                 pass
-            self.ui.write_log("ERR: İnternet yok ve yerel Ollama çalışmıyor (temel çevrimdışı komutlar aktiftir).")
+            self.ui.write_log("ERR: Gemini API anahtarı eksik veya bağlantı kurulamadı (Ayarlar'dan API anahtarını kontrol et).")
             return
-        asyncio.run_coroutine_threadsafe(
-            self.session.send_client_content(
-                turns={"parts": [{"text": text}]},
-                turn_complete=True
-            ),
-            self._loop
-        )
+        try:
+            asyncio.run_coroutine_threadsafe(
+                self.session.send_client_content(
+                    turns={"parts": [{"text": text}]},
+                    turn_complete=True
+                ),
+                self._loop
+            )
+        except Exception as exc:
+            # Canlı oturum geçici olarak kapandıysa REST Gemini yedeğiyle hemen yanıtla
+            try:
+                from services import gemini_extended
+                g_res = gemini_extended.gemini_chat_extended(text, system_instruction=load_system_prompt())
+                if g_res.get("ok") and g_res.get("reply"):
+                    reply_txt = str(g_res["reply"]).strip()
+                    self.ui.write_log(f"VORION: {reply_txt}")
+                    self._mascot_say(reply_txt[:140], duration_ms=5500)
+                    return
+            except Exception:
+                pass
+            self.ui.write_log(f"ERR: Komut gönderilemedi ({exc}).")
 
     def _stop_music(self):
         proc = self._music_proc
@@ -981,7 +1015,7 @@ class VorionLive:
             pya.open, format=FORMAT, channels=CHANNELS,
             rate=SEND_SAMPLE_RATE, input=True, frames_per_buffer=CHUNK_SIZE,
         )
-        vad = VoiceActivityDetector(sample_rate=SEND_SAMPLE_RATE, aggressiveness=2, min_rms=240.0, hangover_sec=0.72)
+        vad = VoiceActivityDetector(sample_rate=SEND_SAMPLE_RATE, aggressiveness=1, min_rms=140.0, hangover_sec=0.80, onset_frames=1)
         try:
             while True:
                 data = await asyncio.to_thread(stream.read, CHUNK_SIZE, exception_on_overflow=False)

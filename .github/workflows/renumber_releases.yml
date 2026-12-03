@@ -1,4 +1,4 @@
-name: Update Release Codenames
+name: Mark All Releases As Demo
 
 on:
   push:
@@ -11,12 +11,36 @@ permissions:
   contents: write
 
 jobs:
-  codenames:
+  mark-all-demo:
     runs-on: ubuntu-latest
     steps:
-      - name: Apply sleek element codenames to v3.x releases
+      - name: Update all published releases to Demo (Pre-release) with notice
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh api -X PATCH "repos/${GITHUB_REPOSITORY}/releases/466678756" -f name='V.O.R.I.O.N v3.0 "Obsidian"' || true
-          gh api -X PATCH "repos/${GITHUB_REPOSITORY}/releases/466694598" -f name='V.O.R.I.O.N v3.1 "Carbon"' || true
+          python3 - <<'PY'
+          import json, os, subprocess, sys
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          notice = (
+              "> ⚠️ **DEMO / ÖNİZLEME SÜRÜMÜ:** V.O.R.I.O.N'un **tam sürümü henüz çıkmamıştır**. "
+              "Şu ana kadar paylaşılan tüm sürümler aktif geliştirme aşamasındaki **Demo (Önizleme)** sürümleridir.\n\n"
+          )
+
+          raw = subprocess.check_output(["gh", "api", "--paginate", f"repos/{repo}/releases"], text=True)
+          releases = json.loads(raw)
+          for rel in releases:
+              rid = rel["id"]
+              name = (rel.get("name") or rel.get("tag_name") or "").strip()
+              if "(demo)" not in name.lower():
+                  name = f"{name} (Demo)"
+              body = rel.get("body") or ""
+              if "tam sürümü henüz çıkmamıştır" not in body.lower():
+                  body = notice + body
+              payload = json.dumps({"name": name, "body": body, "prerelease": True})
+              subprocess.run(
+                  ["gh", "api", "-X", "PATCH", f"repos/{repo}/releases/{rid}", "--input", "-"],
+                  input=payload, text=True, check=False,
+              )
+              print(f"Updated release {rel.get('tag_name')} -> {name} (prerelease=True)")
+          PY

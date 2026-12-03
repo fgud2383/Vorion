@@ -22,6 +22,7 @@ import android.provider.ContactsContract;
 import android.speech.RecognizerIntent;
 import android.speech.tts.TextToSpeech;
 import android.view.KeyEvent;
+import android.webkit.GeolocationPermissions;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
@@ -70,7 +71,12 @@ public class MainActivity extends AppCompatActivity {
         tts = new TextToSpeech(this, status -> {
             if (status == TextToSpeech.SUCCESS) {
                 int res = tts.setLanguage(new Locale("tr", "TR"));
-                ttsReady = (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED);
+                if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+                    int fallback = tts.setLanguage(Locale.getDefault());
+                    ttsReady = (fallback != TextToSpeech.LANG_MISSING_DATA && fallback != TextToSpeech.LANG_NOT_SUPPORTED);
+                } else {
+                    ttsReady = true;
+                }
                 tts.setSpeechRate(1.05f);
             }
         });
@@ -101,8 +107,9 @@ public class MainActivity extends AppCompatActivity {
         ws.setJavaScriptEnabled(true);
         ws.setDomStorageEnabled(true);
         ws.setMediaPlaybackRequiresUserGesture(false);
-        // Zero-Trust WebView Sertleştirme (yerel file:// kapalı, content:// yalnızca dosya seçici için)
-        ws.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        // WebView güvenliği: yerel file:// kapalı; Tailscale (100.x.y.z) ve LAN PC bağlantısı için karma içerik uyumlu
+        ws.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+        ws.setGeolocationEnabled(true);
         ws.setAllowFileAccess(false);
         ws.setAllowContentAccess(true);
         ws.setAllowFileAccessFromFileURLs(false);
@@ -126,6 +133,11 @@ public class MainActivity extends AppCompatActivity {
         });
 
         webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback callback) {
+                callback.invoke(origin, true, false);
+            }
+
             @Override
             public void onPermissionRequest(final PermissionRequest request) {
                 runOnUiThread(() -> {
@@ -166,12 +178,16 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void requestNeededPermissions() {
-        String[] wanted = new String[]{
-                Manifest.permission.RECORD_AUDIO,
-                Manifest.permission.CAMERA,
-                Manifest.permission.READ_CONTACTS,
-                Manifest.permission.CALL_PHONE
-        };
+        List<String> wanted = new ArrayList<>();
+        wanted.add(Manifest.permission.RECORD_AUDIO);
+        wanted.add(Manifest.permission.CAMERA);
+        wanted.add(Manifest.permission.ACCESS_FINE_LOCATION);
+        wanted.add(Manifest.permission.ACCESS_COARSE_LOCATION);
+        wanted.add(Manifest.permission.READ_CONTACTS);
+        wanted.add(Manifest.permission.CALL_PHONE);
+        if (Build.VERSION.SDK_INT >= 33) {
+            wanted.add(Manifest.permission.POST_NOTIFICATIONS);
+        }
         List<String> missing = new ArrayList<>();
         for (String perm : wanted) {
             if (ContextCompat.checkSelfPermission(this, perm) != PackageManager.PERMISSION_GRANTED) {
@@ -507,18 +523,29 @@ public class MainActivity extends AppCompatActivity {
         }
 
         @JavascriptInterface
+        public String callStandaloneVision(String prompt, String imageBase64, String mimeType, String historyJson, String mode) {
+            if (secureVault == null) return "{\"ok\":false,\"error\":\"Kasa hazır değil.\"}";
+            return secureVault.callGeminiVisionStandalone(prompt, imageBase64, mimeType, historyJson, mode);
+        }
+
+        @JavascriptInterface
+        public String getTailscaleStatus() {
+            return SecureVault.getTailscaleInfoJson();
+        }
+
+        @JavascriptInterface
         public String getSavedMac() {
             return secureVault != null ? secureVault.getSecret("pc_mac") : "";
         }
 
         @JavascriptInterface
-        public void speak(String text) {
-            speakWithRate(text, 1.05f);
+        public boolean speak(String text) {
+            return speakWithRate(text, 1.05f);
         }
 
         @JavascriptInterface
-        public void speakWithRate(String text, float rate) {
-            if (tts == null || !ttsReady || text == null || text.trim().isEmpty()) return;
+        public boolean speakWithRate(String text, float rate) {
+            if (tts == null || !ttsReady || text == null || text.trim().isEmpty()) return false;
             final float clamped = Math.max(0.5f, Math.min(2.2f, rate));
             runOnUiThread(() -> {
                 try {
@@ -528,6 +555,7 @@ public class MainActivity extends AppCompatActivity {
                     tts.speak(clean, TextToSpeech.QUEUE_FLUSH, null, "vorion_tts");
                 } catch (Exception ignored) {}
             });
+            return true;
         }
 
         @JavascriptInterface
@@ -563,10 +591,15 @@ public class MainActivity extends AppCompatActivity {
 
         @JavascriptInterface
         public String sendWakeOnLan(String macAddress, String broadcastIp) {
+            return sendWakeOnLanTailscale(macAddress, broadcastIp, "");
+        }
+
+        @JavascriptInterface
+        public String sendWakeOnLanTailscale(String macAddress, String broadcastIp, String tailscaleTarget) {
             String targetMac = (macAddress != null && !macAddress.trim().isEmpty())
                     ? macAddress.trim()
                     : (secureVault != null ? secureVault.getSecret("pc_mac") : "");
-            return SecureVault.sendWakeOnLan(targetMac, broadcastIp);
+            return SecureVault.sendWakeOnLan(targetMac, broadcastIp, tailscaleTarget);
         }
 
         @JavascriptInterface
@@ -650,7 +683,14 @@ public class MainActivity extends AppCompatActivity {
                             "window.__onNativeVoiceResult && window.__onNativeVoiceResult(" + spoken + ");",
                             null
                     ));
+                    return;
                 }
+            }
+            if (webView != null) {
+                runOnUiThread(() -> webView.evaluateJavascript(
+                        "window.__onNativeVoiceError && window.__onNativeVoiceError('Ses algılanamadı, tekrar dokunabilirsin.');",
+                        null
+                ));
             }
             return;
         }

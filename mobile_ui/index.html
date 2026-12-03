@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#050608" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self' https: data: blob:; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; font-src 'self' https://cdn.jsdelivr.net data:; img-src 'self' https: data: blob:; media-src 'self' https: data: blob:; connect-src 'self' https: wss:;" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' https: http: data: blob:; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; font-src 'self' https://cdn.jsdelivr.net data:; img-src 'self' https: http: data: blob:; media-src 'self' https: http: data: blob:; connect-src 'self' https: http: wss: ws:;" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="V.O.R.I.O.N" />
@@ -13,7 +13,7 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous" />
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
   <script src="vorion_modules.js"></script>
-  <title>V.O.R.I.O.N Mobil</title>
+  <title>V.O.R.I.O.N Mobil (Demo)</title>
   <style>
     :root, [data-theme="dark-gold"] {
       --bg: #0D1117;
@@ -33,14 +33,13 @@
       --ai-bg: #191E29;
       --ai-text: #F3E5C8;
       --overlay-bg: rgba(13, 17, 23, 0.92);
-    }
-    /* Gemini & Antigravity Yumuşak Hatlar + Mod Kalabalığı Temizliği */
-    #expertBar, .expert-bar, .zen-chips, .quick-chips { display: none !important; }
-    .card, .dash-widget, .chat-wrap, .modal-card, .mic-stage { border-radius: 22px !important; }
-    .send-row, .chat-input-wrap, .input-bar { border-radius: 28px !important; }
       --btn-fg: #050608;
       --shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
     }
+    /* Sade & Yumuşak Modern Hatlar */
+    #expertBar, .expert-bar, .expert-strip, .zen-chips, .quick-chips { display: none !important; }
+    .card, .dash-widget, .chat-wrap, .modal-card, .mic-stage { border-radius: 22px !important; }
+    .send-row, .chat-input-wrap, .input-bar { border-radius: 28px !important; }
     [data-theme="amoled"] {
       --bg: #000000;
       --panel: #050507;
@@ -224,27 +223,69 @@
       transition: padding 0.2s ease;
     }
     .orb-btn {
-      width: 86px;
-      height: 86px;
-      border-radius: 50%;
-      border: 2px solid var(--amber);
-      background: radial-gradient(circle, #FFF8EB 0%, rgba(245,161,28,0.85) 26%, rgba(245,161,28,0.18) 62%, rgba(10,12,16,0.9) 100%);
-      box-shadow: 0 0 28px rgba(245,161,28,0.28), inset 0 0 16px rgba(255,200,87,0.35);
+      width: 108px;
+      height: 108px;
+      border-radius: 28px;
+      border: 2.5px solid var(--amber);
+      background: radial-gradient(circle at 50% 42%, #1C2029 0%, #0C0E14 78%, #07080C 100%);
+      box-shadow: 0 10px 34px rgba(245,161,28,0.28), inset 0 0 18px rgba(245,161,28,0.16);
       display: flex;
       align-items: center;
       justify-content: center;
       cursor: pointer;
-      transition: transform 0.16s cubic-bezier(0.16,1,0.3,1), box-shadow 0.2s ease, border-color 0.2s ease;
-      color: #050608;
-      font-size: 27px;
-      font-weight: 700;
+      padding: 6px;
+      position: relative;
+      transition: transform 0.18s cubic-bezier(0.16,1,0.3,1), box-shadow 0.22s ease, border-color 0.22s ease;
+      animation: mascotFloat 3.4s ease-in-out infinite;
     }
-    .orb-btn:hover { transform: scale(1.04); }
+    .orb-btn:hover { transform: scale(1.05); }
     .orb-btn:active { transform: scale(0.94); }
     .orb-btn.listening {
+      border-color: #00E5FF;
+      box-shadow: 0 0 38px rgba(0,229,255,0.55), inset 0 0 18px rgba(0,229,255,0.22);
+      animation: pulse 1.05s infinite ease-in-out;
+    }
+    .orb-btn.thinking {
+      border-color: var(--purple);
+      box-shadow: 0 0 36px rgba(168,85,247,0.5);
+      animation: pulse 1.3s infinite ease-in-out;
+    }
+    .orb-btn.speaking {
       border-color: var(--green);
-      box-shadow: 0 0 38px rgba(34,197,94,0.55);
-      animation: pulse 1.1s infinite ease-in-out;
+      box-shadow: 0 0 38px rgba(34,197,94,0.52);
+      animation: pulse 0.9s infinite ease-in-out;
+    }
+    .vorion-mascot-svg { width: 100%; height: 100%; display: block; pointer-events: none; }
+    .orb-btn.speaking .mascot-mouth { animation: mouthTalk 0.28s infinite alternate ease-in-out; transform-origin: 100px 134px; }
+    @keyframes mascotFloat {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-4px); }
+    }
+    @keyframes mouthTalk {
+      0% { transform: scaleY(0.7); }
+      100% { transform: scaleY(1.7); }
+    }
+    .live-cam-tabs { display: flex; gap: 6px; margin-bottom: 8px; }
+    .live-cam-tab {
+      flex: 1; padding: 7px 8px; border-radius: 10px; border: 1px solid var(--border);
+      background: var(--panel); color: var(--muted); font-size: 11px; font-weight: 700; cursor: pointer;
+    }
+    .live-cam-tab.active { background: var(--amber); color: var(--btn-fg); border-color: var(--amber); }
+    .live-cam-log {
+      max-height: 120px; overflow-y: auto; background: var(--panel); border: 1px solid var(--border);
+      border-radius: 12px; padding: 8px 10px; margin: 8px 0; text-align: left; font-size: 12px; line-height: 1.45;
+      display: flex; flex-direction: column; gap: 5px;
+    }
+    .lv-msg-you { color: var(--amber); font-weight: 600; }
+    .lv-msg-ai { color: var(--text); }
+    .lv-msg-sys { color: var(--muted); font-size: 11px; }
+    .onboard-step {
+      display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px;
+      background: var(--panel); border: 1px solid var(--border); border-radius: 12px; margin-bottom: 7px; font-size: 12px; line-height: 1.45;
+    }
+    .onboard-num {
+      width: 22px; height: 22px; border-radius: 50%; background: var(--amber); color: var(--btn-fg);
+      font-weight: 800; font-size: 11px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; margin-top: 1px;
     }
     @keyframes pulse {
       0%, 100% { transform: scale(1); }
@@ -786,16 +827,17 @@
       <button onclick="closeDrawer()" style="background:none;border:none;color:var(--muted);font-size:18px;cursor:pointer;">✕</button>
     </div>
     <button class="d-item" onclick="startNewChat()"><span>✏</span><span>Yeni Sohbet</span></button>
-    <button class="d-item" onclick="mobileQuickCameraVision();closeDrawer()"><span>📸</span><span>Kamera Çeviri & Nesne Tanı</span></button>
+    <button class="d-item" onclick="openLiveCameraGuide('translate');closeDrawer()"><span>📸</span><span>Canlı Kamera & Görüntülü Sohbet</span></button>
     <button class="d-item" onclick="mobileVoiceNoteToPc();closeDrawer()"><span>🎙️</span><span>Sesli Not → PC'ye Gönder</span></button>
     <button class="d-item" onclick="openMobileClipboardModal();closeDrawer()"><span>📋</span><span>Telefon ↔ PC Ortak Pano</span></button>
-    <button class="d-item" onclick="openMobileSmartAutomationModal();closeDrawer()"><span>📍</span><span>Konum & Saat Otomasyonu</span></button>
+    <button class="d-item" onclick="openMobileSmartAutomationModal();closeDrawer()"><span>⚡</span><span>Akıllı Rutinler</span></button>
     <button class="d-item" onclick="openCarHandsFreeMode();closeDrawer()"><span>🎧</span><span>Araba / Kulaklık Modu</span></button>
     <button class="d-item" onclick="promptMobileReminderNotification();closeDrawer()"><span>🔔</span><span>Toplantı / Hatırlatıcı Bildirimi</span></button>
     <button class="d-item" onclick="toggleEphemeralUi();closeDrawer()"><span>🕶</span><span id="drawerEphLbl">Geçici (Gizli) Sohbet</span></button>
     <button class="d-item" onclick="openOfflineNotesModal()"><span>📥</span><span>Çevrimdışı Notlar</span></button>
     <button class="d-item" onclick="openModuleToolsModal('memory')"><span>🧠</span><span>Kişisel Hafıza & PIN Kilidi</span></button>
-    <button class="d-item" onclick="openOfflineSettings()"><span>⚙</span><span>Ayarlar</span></button>
+    <button class="d-item" onclick="openApiKeyOnboardingModal();closeDrawer()"><span>🔑</span><span>Gemini API Anahtarı Rehberi</span></button>
+    <button class="d-item" onclick="openOfflineSettings()"><span>⚙</span><span>Ayarlar & Tailscale</span></button>
 
     <div class="d-sec"><span>🎨 Tema Seçici</span></div>
     <div class="theme-grid" id="drawerThemeGrid">
@@ -849,39 +891,64 @@
     </div>
 
     <main id="mainScroll">
-      <!-- Claude & Gemini Tarzı Sade Karşılama + Sesli Çekirdek -->
+      <!-- Sade Karşılama + Canlı V.O.R.I.O.N Maskotu (Mikrofon yerine Vori) -->
       <section class="hero">
-        <button class="orb-btn" id="voiceBtn" title="Konuşmak için dokun">🎤</button>
+        <button class="orb-btn" id="voiceBtn" title="V.O.R.I.O.N ile konuşmak için dokun" aria-label="V.O.R.I.O.N ile sesli konuş">
+          <svg class="vorion-mascot-svg" viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <rect x="8" y="8" width="184" height="184" rx="44" fill="#0B0D12" stroke="#F5A623" stroke-width="6"/>
+            <!-- Sol yarı: Beyin kıvrımları -->
+            <g fill="#4B5260" stroke="#F8FAFC" stroke-width="5.5" stroke-linejoin="round">
+              <circle cx="80" cy="60" r="24"/>
+              <circle cx="58" cy="84" r="24"/>
+              <circle cx="56" cy="116" r="22"/>
+              <circle cx="78" cy="140" r="23"/>
+              <circle cx="96" cy="54" r="18"/>
+              <circle cx="96" cy="146" r="18"/>
+            </g>
+            <g fill="#4B5260">
+              <circle cx="80" cy="60" r="21"/>
+              <circle cx="58" cy="84" r="21"/>
+              <circle cx="56" cy="116" r="19"/>
+              <circle cx="78" cy="140" r="20"/>
+              <circle cx="76" cy="100" r="28"/>
+            </g>
+            <path d="M62 66 Q72 72 67 84 M48 92 Q58 98 54 110 M62 128 Q74 124 78 135" fill="none" stroke="#E5E7EB" stroke-width="3.2" stroke-linecap="round"/>
+            <!-- Sağ yarı: Devre kartı -->
+            <path d="M100 34 A66 66 0 0 1 100 166 Z" fill="#1C1308" stroke="#F5A623" stroke-width="5.5"/>
+            <g stroke="#F5A623" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="103,56 132,56 132,70 148,70"/>
+              <line x1="103" y1="70" x2="122" y2="70"/>
+              <polyline points="103,144 130,144 130,130 146,130"/>
+              <line x1="103" y1="130" x2="118" y2="130"/>
+            </g>
+            <g fill="#F5A623">
+              <circle cx="107" cy="56" r="4.5"/>
+              <circle cx="107" cy="70" r="4.5"/>
+              <circle cx="148" cy="70" r="4.5"/>
+              <circle cx="107" cy="144" r="4.5"/>
+              <circle cx="146" cy="130" r="4.5"/>
+            </g>
+            <!-- Merkez vizör ve gözler -->
+            <rect x="46" y="78" width="110" height="62" rx="31" fill="#0B0D12" stroke="#F5A623" stroke-width="5.5"/>
+            <circle cx="80" cy="109" r="19" fill="#FFFFFF"/>
+            <circle cx="84" cy="109" r="9.5" fill="#0B0D12"/>
+            <circle cx="87" cy="105" r="3.5" fill="#FFFFFF"/>
+            <rect x="112" y="90" width="36" height="38" rx="11" fill="#F5A623"/>
+            <rect x="122" y="100" width="16" height="18" rx="5" fill="#0B0D12"/>
+            <circle cx="132" cy="106" r="3" fill="#FFD166"/>
+            <path class="mascot-mouth" d="M90 129 Q102 138 114 129" fill="none" stroke="#F5A623" stroke-width="4.5" stroke-linecap="round"/>
+          </svg>
+        </button>
         <div class="zen-greeting" id="zenGreeting">
-          <h1>Merhaba, bugün ne yapalım?</h1>
-          <div class="hero-hint" id="voiceHint">Konuşmak için çekirdeğe dokun veya aşağıya yaz</div>
+          <h1>Merhaba, ben V.O.R.I.O.N</h1>
+          <div class="hero-hint" id="voiceHint">Konuşmak için bana dokun veya aşağıya yaz</div>
           <div class="zen-sugg-row">
-            <button type="button" class="zen-sugg" onclick="promptDeepResearch()">🔬 Derin Araştırma</button>
-            <button type="button" class="zen-sugg" onclick="promptLinkCard('youtube')">▶ YouTube Özetle</button>
-            <button type="button" class="zen-sugg" onclick="openLiveCameraGuide()">👁 Canlı Rehber</button>
-            <button type="button" class="zen-sugg" onclick="promptMobileRagQuery()">📚 Bilgi Bankam</button>
+            <button type="button" class="zen-sugg" onclick="openLiveCameraGuide('chat')">📹 Görüntülü Sohbet</button>
+            <button type="button" class="zen-sugg" onclick="openLiveCameraGuide('translate')">📸 Canlı Nesne & Çeviri</button>
           </div>
         </div>
         <div class="hero-win cmd-only" id="activeWin">PC Aktif Pencere: --</div>
       </section>
-
-      <!-- Yatay Kaydırılabilir Uzmanlık Çubuğu (Sade & Komuta görünümlerinde) -->
-      <div class="expert-strip" id="expertStrip">
-        <button type="button" class="exp-chip active" data-mode="auto" onclick="selectExpertModeChip('auto')">✨ Otomatik</button>
-        <button type="button" class="exp-chip" data-mode="engineering" onclick="selectExpertModeChip('engineering')">⚙ Mühendislik</button>
-        <button type="button" class="exp-chip" data-mode="business" onclick="selectExpertModeChip('business')">📊 İş & Strateji</button>
-        <button type="button" class="exp-chip" data-mode="education" onclick="selectExpertModeChip('education')">🎓 Ders Koçu</button>
-        <button type="button" class="exp-chip" data-mode="lifestyle" onclick="selectExpertModeChip('lifestyle')">💡 Yaşam</button>
-        <button type="button" class="exp-chip" data-mode="language_coach" onclick="selectExpertModeChip('language_coach')">🗣 Dil Koçu</button>
-        <select id="langCoachSelect" onchange="onExpertModeChanged()" class="hidden" style="display:none;background:var(--card);color:var(--amber);border:1px solid var(--amber);border-radius:999px;padding:4px 9px;font-size:11px;font-weight:700;flex-shrink:0;">
-          <option value="İngilizce">İngilizce</option>
-          <option value="Almanca">Almanca</option>
-          <option value="Fransızca">Fransızca</option>
-          <option value="İspanyolca">İspanyolca</option>
-          <option value="Japonca">Japonca</option>
-        </select>
-        <button type="button" id="ephemeralToggleBtn" onclick="toggleEphemeralUi()" class="exp-chip">🕶 Geçici</button>
-      </div>
 
       <!-- Komuta Merkezi Sürükle-Bırak Widget Alanı (PC Sağlığı mobilden kaldırıldı!) -->
       <div class="cmd-only" style="display:flex;justify-content:space-between;align-items:center;padding:0 2px;">
@@ -1061,8 +1128,10 @@
       <p>Kişisel asistanına ve bilgisayarına bağlanmak için giriş yap.</p>
       <input class="pin-input" id="userInput" type="text" autocomplete="username" placeholder="Kullanıcı Adı" style="letter-spacing:normal;font-size:15px;font-weight:600;text-align:left;padding-left:14px;" />
       <input class="pin-input" id="passInput" type="password" autocomplete="current-password" placeholder="Şifre" style="letter-spacing:0.12em;font-size:15px;text-align:left;padding-left:14px;" />
+      <input class="pin-input" id="loginTailscaleUrl" type="text" placeholder="🌐 Tailscale PC Adresi (opsiyonel, ör. http://100.x.y.z:8765)" style="letter-spacing:normal;font-size:12px;text-align:left;padding-left:14px;" />
       <button class="primary-btn" id="loginBtn" style="margin-top:4px;">Giriş Yap</button>
       <button type="button" class="rbtn active" onclick="openQrScannerModal()" style="width:100%;padding:10px;font-size:12px;margin-top:8px;">📷 QR Kod ile Bağlan</button>
+      <button type="button" class="rbtn" onclick="hideLogin();openApiKeyOnboardingModal()" style="width:100%;padding:9px;font-size:11px;margin-top:6px;color:var(--amber);border-color:var(--amber);">🔑 Gemini API Anahtarı Nasıl Alınır? (Ücretsiz)</button>
       <div style="text-align:center;margin-top:10px;">
         <button type="button" onclick="toggleForgotBox()" style="background:none;border:none;color:var(--muted);font-size:11px;cursor:pointer;text-decoration:underline;padding:2px 6px;">Şifremi unuttum</button>
       </div>
@@ -1111,36 +1180,98 @@
     </div>
   </div>
 
-  <!-- Canlı Kamera Rehberi (Real-Time Vision) Modalı -->
-  <div class="overlay hidden" id="liveVisionModal">
-    <div class="modal-card" style="max-width:400px;">
+  <!-- İlk Açılış Gemini API Anahtarı Alma Rehberi Modalı -->
+  <div class="overlay hidden" id="onboardingModal">
+    <div class="modal-card" style="text-align:left;max-width:410px;max-height:88vh;overflow-y:auto;">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-        <h2 style="font-size:15px;margin:0;">👁 Canlı Kamera Rehberi</h2>
-        <button type="button" onclick="closeLiveCameraGuide()" style="background:none;border:none;color:var(--muted);font-size:18px;cursor:pointer;">✕</button>
+        <h2 style="font-size:16px;margin:0;color:var(--amber);">🔑 V.O.R.I.O.N'a Hoş Geldin!</h2>
+        <button type="button" onclick="closeApiKeyOnboardingModal()" style="background:none;border:none;color:var(--muted);font-size:18px;cursor:pointer;">✕</button>
       </div>
-      <video id="liveVisionVideo" playsinline autoplay muted style="width:100%;max-height:220px;border-radius:12px;background:#000;object-fit:cover;"></video>
-      <input class="pin-input" id="liveVisionQ" type="text" placeholder="Soru (opsiyonel, ör. bu devrede hata ne?)" style="letter-spacing:normal;font-size:12px;text-align:left;padding:8px 10px;margin-top:8px;" />
-      <div id="liveVisionOut" style="font-size:12px;color:var(--text);text-align:left;min-height:44px;margin:6px 0;line-height:1.45;">Kamerayı soruya veya nesneye tutun...</div>
+      <p style="font-size:12px;color:var(--muted);margin-bottom:10px;line-height:1.45;">
+        V.O.R.I.O.N'un sesli sohbet, canlı kamera ve yapay zekâ özelliklerini <b>ücretsiz</b> kullanmak için 1 dakikada kendi Google Gemini API anahtarını alabilirsin:
+      </p>
+      <div class="onboard-step"><span class="onboard-num">1</span><div><b>Google AI Studio</b> sayfasını aç: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" style="color:var(--amber);font-weight:700;">aistudio.google.com/apikey</a></div></div>
+      <div class="onboard-step"><span class="onboard-num">2</span><div>Google hesabınla giriş yap ve <b>"Create API Key"</b> (API Anahtarı Oluştur) butonuna dokun.</div></div>
+      <div class="onboard-step"><span class="onboard-num">3</span><div><b>AIza...</b> ile başlayan ücretsiz anahtarı kopyala ve aşağıdaki kutuya yapıştır.</div></div>
+      <div style="font-size:11px;color:var(--green);margin:6px 0 8px;">🔒 Anahtarın yalnızca kendi cihazında donanım kasasında şifreli saklanır. (Bilgisayarına bağlanırsan otomatik de aktarılır.)</div>
+      <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" class="rbtn active" style="display:block;text-align:center;text-decoration:none;padding:9px;font-size:12px;margin-bottom:8px;">🌐 Google AI Studio'yu Aç (Ücretsiz Anahtar Al)</a>
+      <input class="pin-input" id="onboardApiKeyInput" type="password" placeholder="AIza... Gemini API Anahtarını buraya yapıştır" style="letter-spacing:normal;font-size:13px;text-align:left;padding:10px 12px;" />
+      <div id="onboardMsg" style="font-size:11px;color:var(--amber);margin:-4px 0 8px;"></div>
       <div style="display:flex;gap:8px;">
-        <button type="button" class="primary-btn" onclick="captureLiveVisionOnce()" style="flex:1;padding:9px;font-size:12px;">🔍 Şimdi Analiz Et</button>
-        <button type="button" class="rbtn" onclick="closeLiveCameraGuide()" style="flex:1;padding:9px;color:var(--red);">⏹ Durdur</button>
+        <button type="button" class="primary-btn" onclick="saveOnboardingApiKey()" style="flex:1;padding:10px;font-size:13px;">✓ Kaydet ve Başla</button>
+        <button type="button" class="rbtn" onclick="closeApiKeyOnboardingModal()" style="padding:10px;font-size:12px;">Sonra</button>
       </div>
     </div>
   </div>
 
-  <!-- Gelişmiş Ayarlar Modal (Tüm teknik alanlar — MAC/WOL, API Anahtarları, Drive — buraya taşındı) -->
+  <!-- Canlı Kamera & Görüntülü Sohbet + Anlık Nesne Tanıma/Çeviri Modalı -->
+  <div class="overlay hidden" id="liveVisionModal">
+    <div class="modal-card" style="max-width:420px;max-height:92vh;overflow-y:auto;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <h2 style="font-size:15px;margin:0;display:flex;align-items:center;gap:6px;">
+          <span class="live-dot"></span><span>Canlı Kamera & Görüntülü Sohbet</span>
+        </h2>
+        <div style="display:flex;gap:6px;align-items:center;">
+          <button type="button" class="rbtn" onclick="switchLiveCameraFacing()" style="padding:4px 8px;font-size:11px;" title="Ön / Arka Kamera">🔄</button>
+          <button type="button" onclick="closeLiveCameraGuide()" style="background:none;border:none;color:var(--muted);font-size:18px;cursor:pointer;">✕</button>
+        </div>
+      </div>
+      <div class="live-cam-tabs">
+        <button type="button" id="lvTabChat" class="live-cam-tab active" onclick="setLiveVisionMode('chat')">💬 Görüntülü Sohbet</button>
+        <button type="button" id="lvTabTranslate" class="live-cam-tab" onclick="setLiveVisionMode('translate')">🔍 Canlı Nesne & Çeviri</button>
+      </div>
+      <div style="position:relative;">
+        <video id="liveVisionVideo" playsinline autoplay muted style="width:100%;max-height:230px;border-radius:14px;background:#000;object-fit:cover;"></video>
+        <span id="liveVisionBadge" style="position:absolute;top:8px;left:8px;background:rgba(0,0,0,0.68);color:#22C55E;font-size:10px;font-weight:800;padding:3px 8px;border-radius:999px;">● CANLI</span>
+      </div>
+      <div id="liveVisionOut" style="font-size:12px;color:var(--amber);text-align:left;margin:6px 0 4px;line-height:1.4;font-weight:600;">Kamera hazırlanıyor...</div>
+      <div id="liveVisionChatLog" class="live-cam-log">
+        <div class="lv-msg-sys">Kamerayı nesneye, yazıya veya kendine tut; sesli sor ya da aşağıya yaz!</div>
+      </div>
+      <div style="display:flex;gap:6px;align-items:center;margin-bottom:8px;">
+        <button type="button" id="liveVisionMicBtn" class="rbtn active" onclick="liveVisionVoiceAsk()" style="padding:9px 11px;font-size:13px;" title="Sesli Sor">🎙️</button>
+        <input class="pin-input" id="liveVisionQ" type="text" placeholder="Kameradakini sor veya çevirt..." style="margin:0;flex:1;letter-spacing:normal;font-size:12px;text-align:left;padding:9px 10px;" />
+        <button type="button" class="primary-btn" onclick="captureLiveVisionOnce(true)" style="width:auto;margin:0;padding:9px 12px;font-size:12px;">Gönder</button>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button type="button" id="liveVisionAutoBtn" class="rbtn" onclick="toggleLiveVisionAutoScan()" style="flex:1;padding:8px;font-size:11px;">▶ Oto Tara (5sn)</button>
+        <button type="button" class="rbtn" onclick="mobileQuickCameraVision()" style="padding:8px 10px;font-size:11px;">🖼 Fotoğraf Seç</button>
+        <button type="button" class="rbtn" onclick="closeLiveCameraGuide()" style="padding:8px 12px;font-size:11px;color:var(--red);">⏹ Kapat</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Gelişmiş Ayarlar & Tailscale Modal -->
   <div class="overlay hidden" id="offlineModal">
-    <div class="modal-card" style="text-align:left;max-height:86vh;overflow-y:auto;">
+    <div class="modal-card" style="text-align:left;max-height:88vh;overflow-y:auto;">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-        <h2 style="font-size:15px;margin:0;letter-spacing:0.04em;">⚙ Gelişmiş Ayarlar</h2>
+        <h2 style="font-size:15px;margin:0;letter-spacing:0.04em;">⚙ Ayarlar & Tailscale WOL</h2>
         <button type="button" onclick="closeOfflineSettings()" style="background:none;border:none;color:var(--muted);font-size:18px;cursor:pointer;">✕</button>
       </div>
-      <p style="font-size:11px;margin-bottom:12px;">Uzaktan PC uyandırma ve harici servis anahtarlarını buradan yönetebilirsin. PC açıkken bağlandığında temel ayarlar otomatik senkronize olur.</p>
+      <p style="font-size:11px;margin-bottom:10px;line-height:1.45;">Tailscale ile telefonunu ve bilgisayarını uzaktan aynı ağdaymış gibi bağlayabilir, Wake-on-LAN (WOL) ile PC'yi her yerden uyandırabilirsin.</p>
 
-      <div style="font-size:11px;color:var(--amber);font-weight:700;margin-bottom:4px;">PC MAC Adresi (Wake-on-LAN)</div>
-      <input class="pin-input" id="wolMacInput" type="text" placeholder="AA:BB:CC:DD:EE:FF" style="letter-spacing:0.06em;font-size:13px;text-align:left;padding:9px 12px;" />
+      <div style="padding:10px;border:1px solid var(--border);border-radius:12px;background:var(--panel);margin-bottom:10px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+          <span style="font-size:12px;color:var(--amber);font-weight:800;">🌐 Tailscale Ağı & Uzaktan WOL</span>
+          <span id="tailscaleStatusBadge" style="font-size:10px;font-weight:700;color:var(--muted);">Kontrol ediliyor...</span>
+        </div>
+        <div style="font-size:11px;color:var(--muted);margin-bottom:4px;">PC Tailscale Adresi (ör. http://100.x.y.z:8765)</div>
+        <input class="pin-input" id="tailscaleUrlInput" type="text" placeholder="http://100.x.y.z:8765" style="letter-spacing:normal;font-size:12px;text-align:left;padding:8px 10px;" />
 
-      <div style="font-size:11px;color:var(--amber);font-weight:700;margin-bottom:4px;">Gemini API Anahtarı (Bağımsız Mobil AI)</div>
+        <div style="font-size:11px;color:var(--muted);margin-bottom:4px;">PC MAC Adresi (Wake-on-LAN)</div>
+        <input class="pin-input" id="wolMacInput" type="text" placeholder="AA:BB:CC:DD:EE:FF" style="letter-spacing:0.06em;font-size:12px;text-align:left;padding:8px 10px;" />
+
+        <div style="font-size:11px;color:var(--muted);margin-bottom:4px;">Ev Ağı Broadcast IP (Tailscale Subnet Router WOL için, ör. 192.168.1.255)</div>
+        <input class="pin-input" id="wolBroadcastInput" type="text" placeholder="192.168.1.255" style="letter-spacing:normal;font-size:12px;text-align:left;padding:8px 10px;" />
+
+        <div style="font-size:11px;color:var(--muted);margin-bottom:4px;">WOL Relay URL (Opsiyonel — evdeki açık Tailscale cihazı/Pi)</div>
+        <input class="pin-input" id="wolRelayInput" type="text" placeholder="http://100.x.y.z:8765/api/wol_relay" style="letter-spacing:normal;font-size:12px;text-align:left;padding:8px 10px;margin-bottom:4px;" />
+      </div>
+
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+        <span style="font-size:11px;color:var(--amber);font-weight:700;">Gemini API Anahtarı (Bağımsız Mobil AI)</span>
+        <button type="button" onclick="closeOfflineSettings();openApiKeyOnboardingModal()" style="background:none;border:none;color:var(--amber);font-size:11px;cursor:pointer;text-decoration:underline;">📖 Nasıl alınır?</button>
+      </div>
       <input class="pin-input" id="standaloneKeyInput" type="password" placeholder="AIza... (Şifreli Kasa)" style="letter-spacing:normal;font-size:13px;text-align:left;padding:9px 12px;" />
       <div id="standaloneKeyStatus" style="font-size:11px;color:var(--muted);margin:-4px 0 10px;"></div>
 
@@ -1295,22 +1426,43 @@
       } catch (e) {}
     }
 
+    function setMascotState(state) {
+      const btn = document.getElementById('voiceBtn');
+      if (!btn) return;
+      btn.classList.remove('listening', 'thinking', 'speaking');
+      if (state === 'listening' || state === 'thinking' || state === 'speaking') {
+        btn.classList.add(state);
+      }
+    }
+
+    function addChat(kind, text) {
+      const prefix = kind === 'you' ? 'Siz: ' : kind === 'ai' ? 'VORION: ' : kind === 'err' ? 'ERR: ' : 'SYS: ';
+      appendMsg(prefix + String(text || ''));
+    }
+
     function speakTextFallback(text) {
       if (!phoneAudioEnabled || !text) return;
       const clean = String(text).replace(/[*#`_~]/g, ' ').replace(/\s+/g, ' ').trim();
       if (!clean) return;
+      const spoken = clean.slice(0, 480);
+      setMascotState('speaking');
+      clearTimeout(window._vorionSpeakResetTimer);
+      window._vorionSpeakResetTimer = setTimeout(() => setMascotState('idle'), Math.min(18000, Math.max(2200, spoken.length * 65)));
+
       if (window.VorionAndroid && typeof window.VorionAndroid.speak === 'function') {
         try {
-          window.VorionAndroid.speak(clean.slice(0, 480));
-          return;
+          const ok = window.VorionAndroid.speak(spoken);
+          if (ok !== false) return;
         } catch (e) {}
       }
       if (!window.speechSynthesis) return;
       try {
         window.speechSynthesis.cancel();
-        const u = new SpeechSynthesisUtterance(clean.slice(0, 480));
+        const u = new SpeechSynthesisUtterance(spoken);
         u.lang = 'tr-TR';
         u.rate = 1.05;
+        u.onend = () => setMascotState('idle');
+        u.onerror = () => setMascotState('idle');
         window.speechSynthesis.speak(u);
       } catch (e) {}
     }
@@ -1355,12 +1507,50 @@
       document.getElementById('loginErr').textContent = msg;
       document.getElementById('loginOverlay').classList.remove('hidden');
       const savedUser = localStorage.getItem('vorion_user') || '';
+      const savedTs = localStorage.getItem('vorion_tailscale_url') || '';
       if (savedUser) document.getElementById('userInput').value = savedUser;
+      const tsInp = document.getElementById('loginTailscaleUrl');
+      if (tsInp && savedTs) tsInp.value = savedTs;
       setTimeout(() => (savedUser ? document.getElementById('passInput') : document.getElementById('userInput')).focus(), 100);
     }
 
     function hideLogin() {
       document.getElementById('loginOverlay').classList.add('hidden');
+    }
+
+    function openApiKeyOnboardingModal() {
+      const m = document.getElementById('onboardingModal');
+      if (!m) return;
+      const msg = document.getElementById('onboardMsg');
+      if (msg) msg.textContent = hasStandaloneAiKey() ? '✓ Gemini API anahtarın zaten kayıtlı — istersen buradan güncelleyebilirsin.' : '';
+      m.classList.remove('hidden');
+    }
+
+    function closeApiKeyOnboardingModal() {
+      localStorage.setItem('vorion_onboarding_v1', '1');
+      document.getElementById('onboardingModal')?.classList.add('hidden');
+    }
+
+    function saveOnboardingApiKey() {
+      const inp = document.getElementById('onboardApiKeyInput');
+      const msg = document.getElementById('onboardMsg');
+      const key = (inp?.value || '').trim();
+      if (!key || key.length < 15) {
+        if (msg) { msg.style.color = 'var(--red)'; msg.textContent = 'Lütfen geçerli bir Gemini API anahtarı (AIza...) yapıştırın.'; }
+        return;
+      }
+      if (window.VorionAndroid && typeof window.VorionAndroid.saveVaultSecret === 'function') {
+        window.VorionAndroid.saveVaultSecret('gemini_api_key', key);
+      }
+      localStorage.setItem('vorion_ios_gemini_key', key);
+      localStorage.setItem('vorion_onboarding_v1', '1');
+      if (inp) inp.value = '';
+      if (msg) { msg.style.color = 'var(--green)'; msg.textContent = '✓ API anahtarı şifreli kasaya kaydedildi! Artık konuşabilirsin.'; }
+      setTimeout(() => {
+        closeApiKeyOnboardingModal();
+        if (!token) enterStandaloneMode();
+        showToast('✓ V.O.R.I.O.N hazır! Maskota dokunup "Günaydın" diyebilirsin.');
+      }, 650);
     }
 
     function saveSyncedBootstrap(data) {
@@ -1371,6 +1561,12 @@
         if (window.VorionAndroid && typeof window.VorionAndroid.saveVaultSecret === 'function') {
           window.VorionAndroid.saveVaultSecret('pc_mac', mac);
         }
+      }
+      if (data.tailscale_url && typeof data.tailscale_url === 'string' && data.tailscale_url.trim()) {
+        localStorage.setItem('vorion_tailscale_url', data.tailscale_url.trim().replace(/\/+$/, ''));
+      }
+      if (data.lan_broadcast && typeof data.lan_broadcast === 'string' && data.lan_broadcast.trim()) {
+        localStorage.setItem('vorion_wol_broadcast', data.lan_broadcast.trim());
       }
       if (data.gemini_api_key && typeof data.gemini_api_key === 'string' && data.gemini_api_key.trim()) {
         const key = data.gemini_api_key.trim();
@@ -1424,13 +1620,37 @@
       return !!(localStorage.getItem('vorion_ios_gemini_key') || '').trim();
     }
 
+    function getTailscaleStatusObj() {
+      if (window.VorionAndroid && typeof window.VorionAndroid.getTailscaleStatus === 'function') {
+        try { return JSON.parse(window.VorionAndroid.getTailscaleStatus() || '{}'); } catch (e) {}
+      }
+      return { active: false, ip: '' };
+    }
+
     function openOfflineSettings() {
       closeDrawer();
       const macEl = document.getElementById('wolMacInput');
+      const tsEl = document.getElementById('tailscaleUrlInput');
+      const bcEl = document.getElementById('wolBroadcastInput');
+      const rlEl = document.getElementById('wolRelayInput');
+      const tsBadge = document.getElementById('tailscaleStatusBadge');
       const keyEl = document.getElementById('standaloneKeyInput');
       const stEl = document.getElementById('standaloneKeyStatus');
       const msgEl = document.getElementById('offlineSettingsMsg');
       if (macEl) macEl.value = getSavedPcMac();
+      if (tsEl) tsEl.value = localStorage.getItem('vorion_tailscale_url') || '';
+      if (bcEl) bcEl.value = localStorage.getItem('vorion_wol_broadcast') || '';
+      if (rlEl) rlEl.value = localStorage.getItem('vorion_wol_relay') || '';
+      if (tsBadge) {
+        const tsInfo = getTailscaleStatusObj();
+        if (tsInfo.active && tsInfo.ip) {
+          tsBadge.textContent = '● Tailscale Aktif (' + tsInfo.ip + ')';
+          tsBadge.style.color = 'var(--green)';
+        } else {
+          tsBadge.textContent = '○ Tailscale Algılanmadı';
+          tsBadge.style.color = 'var(--muted)';
+        }
+      }
       if (keyEl) keyEl.value = '';
       if (stEl) {
         stEl.textContent = hasStandaloneAiKey()
@@ -1448,6 +1668,9 @@
 
     async function saveOfflineSettings() {
       const mac = (document.getElementById('wolMacInput')?.value || '').trim().replace(/-/g, ':').toUpperCase();
+      let tsUrl = (document.getElementById('tailscaleUrlInput')?.value || '').trim().replace(/\/+$/, '');
+      const wolBc = (document.getElementById('wolBroadcastInput')?.value || '').trim();
+      const wolRelay = (document.getElementById('wolRelayInput')?.value || '').trim().replace(/\/+$/, '');
       const key = (document.getElementById('standaloneKeyInput')?.value || '').trim();
       const msgEl = document.getElementById('offlineSettingsMsg');
       if (mac) {
@@ -1460,12 +1683,26 @@
           window.VorionAndroid.saveVaultSecret('pc_mac', mac);
         }
       }
+      if (tsUrl) {
+        if (!/^https?:\/\//i.test(tsUrl)) tsUrl = 'http://' + tsUrl;
+        if (!/:\d+$/.test(tsUrl)) tsUrl += ':8765';
+        localStorage.setItem('vorion_tailscale_url', tsUrl);
+        if (isNativeApp) {
+          serverBase = tsUrl;
+          localStorage.setItem('vorion_server', tsUrl);
+        }
+      } else {
+        localStorage.removeItem('vorion_tailscale_url');
+      }
+      if (wolBc) localStorage.setItem('vorion_wol_broadcast', wolBc);
+      else localStorage.removeItem('vorion_wol_broadcast');
+      if (wolRelay) localStorage.setItem('vorion_wol_relay', wolRelay);
+      else localStorage.removeItem('vorion_wol_relay');
       if (key) {
         if (window.VorionAndroid && typeof window.VorionAndroid.saveVaultSecret === 'function') {
           window.VorionAndroid.saveVaultSecret('gemini_api_key', key);
-        } else {
-          localStorage.setItem('vorion_ios_gemini_key', key);
         }
+        localStorage.setItem('vorion_ios_gemini_key', key);
       }
       if (window.VorionModules && window.VorionModules.advancedConfig) {
         const adv = {};
@@ -1483,7 +1720,7 @@
       }
       if (msgEl) {
         msgEl.style.color = 'var(--green)';
-        msgEl.textContent = '✓ Ayarlar güvenli kasaya kaydedildi!';
+        msgEl.textContent = '✓ Tailscale ve güvenlik ayarları kaydedildi!';
       }
       const stEl = document.getElementById('standaloneKeyStatus');
       if (stEl && hasStandaloneAiKey()) {
@@ -1550,17 +1787,30 @@
         return;
       }
       try {
+        let manualTs = (document.getElementById('loginTailscaleUrl')?.value || localStorage.getItem('vorion_tailscale_url') || '').trim().replace(/\/+$/, '');
+        if (manualTs) {
+          if (!/^https?:\/\//i.test(manualTs)) manualTs = 'http://' + manualTs;
+          if (!/:\d+$/.test(manualTs)) manualTs += ':8765';
+          localStorage.setItem('vorion_tailscale_url', manualTs);
+        }
         if (isNativeApp) {
-          errEl.style.color = '#FFC857';
-          errEl.textContent = 'Bilgisayarın otomatik bulunuyor...';
-          const discovered = await discoverServerUrl(username, password);
-          errEl.style.color = 'var(--red)';
-          if (!discovered) {
-            errEl.textContent = 'Bilgisayar bulunamadı. PC\'de VORION Ayarlar > Uzaktan Erişimi Başlat açık mı?';
-            return;
+          if (manualTs) {
+            errEl.style.color = '#FFC857';
+            errEl.textContent = '🌐 Tailscale üzerinden PC\'ye bağlanılıyor...';
+            serverBase = manualTs;
+            localStorage.setItem('vorion_server', serverBase);
+          } else {
+            errEl.style.color = '#FFC857';
+            errEl.textContent = 'Bilgisayarın otomatik bulunuyor...';
+            const discovered = await discoverServerUrl(username, password);
+            errEl.style.color = 'var(--red)';
+            if (!discovered) {
+              errEl.textContent = 'Bilgisayar bulunamadı. PC\'de Uzaktan Erişim açık mı veya yukarıya Tailscale IP\'sini girebilirsin.';
+              return;
+            }
+            serverBase = discovered;
+            localStorage.setItem('vorion_server', serverBase);
           }
-          serverBase = discovered;
-          localStorage.setItem('vorion_server', serverBase);
         }
         const res = await fetch(apiUrl('/api/auth'), {
           method: 'POST',
@@ -2282,11 +2532,12 @@
     let offlineHistory = [];
 
     async function callStandaloneAi(promptText) {
+      setMascotState('thinking');
       appendMsg('Siz: ' + promptText);
       const box = document.getElementById('chatBox');
       const thinkingEl = document.createElement('div');
       thinkingEl.className = 'msg sys';
-      thinkingEl.textContent = '🤖 Bağımsız AI düşünüyor...';
+      thinkingEl.textContent = '🤖 V.O.R.I.O.N düşünüyor...';
       box.appendChild(thinkingEl);
       const main = document.getElementById('mainScroll');
       main.scrollTop = main.scrollHeight;
@@ -2302,11 +2553,12 @@
           appendMsg('VORION: ' + replyOrErr);
           speakTextFallback(replyOrErr);
         } else {
+          setMascotState('idle');
           appendMsg('ERR: ' + replyOrErr);
           if (needKey) {
             const btnWrap = document.createElement('div');
             btnWrap.className = 'msg sys';
-            btnWrap.innerHTML = '<button class="rbtn active" style="padding:6px 12px;font-size:12px;" onclick="openOfflineSettings()">🔑 Gemini API Anahtarı Gir (1 kez)</button>';
+            btnWrap.innerHTML = '<button class="rbtn active" style="padding:6px 12px;font-size:12px;" onclick="openApiKeyOnboardingModal()">🔑 Ücretsiz Gemini API Anahtarı Al / Gir</button>';
             box.appendChild(btnWrap);
             main.scrollTop = main.scrollHeight;
           }
@@ -2421,6 +2673,7 @@
       }
 
       try {
+        setMascotState('thinking');
         const res = await apiFetch('/api/command', {
           method: 'POST',
           body: JSON.stringify({ text: clean }),
@@ -2429,6 +2682,10 @@
         if (data.reply && !data.reply.includes('iletildi')) {
           appendMsg('VORION: ' + data.reply);
           speakTextFallback(data.reply);
+        } else {
+          // PC'ye iletildi — 400ms içinde status poll ile yanıtı hemen çek
+          setTimeout(pollStatus, 650);
+          setTimeout(pollStatus, 1800);
         }
       } catch (e) {
         if (e.message !== 'unauthorized') {
@@ -2631,7 +2888,7 @@
       }
     }
 
-    function triggerWakeOnLan(fromLogin = false) {
+    async function triggerWakeOnLan(fromLogin = false) {
       const report = (msg, ok = true) => {
         if (fromLogin) {
           const errEl = document.getElementById('loginErr');
@@ -2647,23 +2904,57 @@
         if (mEl) { mEl.style.color = ok ? 'var(--green)' : 'var(--amber)'; mEl.textContent = msg; }
       };
 
-      if (window.VorionAndroid && typeof window.VorionAndroid.sendWakeOnLan === 'function') {
-        let mac = getSavedPcMac();
-        if (!mac) {
-          mac = (prompt('PC MAC Adresini girin (ör. AA:BB:CC:DD:EE:FF)\nNot: PC açıkken 1 kez bağlanırsanız otomatik kaydedilir:') || '').trim();
-          if (!mac) return;
-          mac = mac.replace(/-/g, ':').toUpperCase();
-          localStorage.setItem('vorion_pc_mac', mac);
-          if (typeof window.VorionAndroid.saveVaultSecret === 'function') {
-            window.VorionAndroid.saveVaultSecret('pc_mac', mac);
-          }
+      let mac = getSavedPcMac();
+      if (!mac) {
+        mac = (prompt('PC MAC Adresini girin (ör. AA:BB:CC:DD:EE:FF)\nNot: PC açıkken 1 kez bağlanırsanız otomatik kaydedilir:') || '').trim();
+        if (!mac) return;
+        mac = mac.replace(/-/g, ':').toUpperCase();
+        localStorage.setItem('vorion_pc_mac', mac);
+        if (window.VorionAndroid && typeof window.VorionAndroid.saveVaultSecret === 'function') {
+          window.VorionAndroid.saveVaultSecret('pc_mac', mac);
         }
-        const res = window.VorionAndroid.sendWakeOnLan(mac, '255.255.255.255');
-        report(res, res.includes('gönderildi'));
-        if (window.VorionAndroid.vibrate) window.VorionAndroid.vibrate(110);
-      } else {
-        report('Wake-on-LAN yerel Wi-Fi UDP paketi gerektirdiği için Android uygulamasında doğrudan çalışır (iOS Safari ham UDP desteklemez).', false);
       }
+
+      const wolBc = (localStorage.getItem('vorion_wol_broadcast') || '255.255.255.255').trim();
+      const tsUrl = (localStorage.getItem('vorion_tailscale_url') || serverBase || '').trim();
+      const wolRelay = (localStorage.getItem('vorion_wol_relay') || '').trim();
+      const results = [];
+      let anyOk = false;
+
+      // 1) Tailscale WOL Relay tanımlıysa (evdeki açık cihaz / Raspberry Pi / ikinci PC)
+      if (wolRelay) {
+        try {
+          const r = await fetch(wolRelay, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ mac, broadcast: wolBc }),
+          });
+          const d = await r.json();
+          if (d && d.ok) {
+            anyOk = true;
+            results.push('🌐 Tailscale WOL Relay: ' + (d.message || 'Uyandırma paketi gönderildi.'));
+          }
+        } catch (e) {
+          results.push('Relay erişilemedi, doğrudan Tailscale/LAN WOL deneniyor...');
+        }
+      }
+
+      // 2) Android Native Tailscale + Yerel Wi-Fi Çoklu Hedef Magic Packet
+      if (window.VorionAndroid && typeof window.VorionAndroid.sendWakeOnLanTailscale === 'function') {
+        const res = window.VorionAndroid.sendWakeOnLanTailscale(mac, wolBc, tsUrl);
+        if (res.includes('gönderildi')) anyOk = true;
+        results.push(res);
+        if (window.VorionAndroid.vibrate) window.VorionAndroid.vibrate(110);
+      } else if (window.VorionAndroid && typeof window.VorionAndroid.sendWakeOnLan === 'function') {
+        const res = window.VorionAndroid.sendWakeOnLan(mac, wolBc);
+        if (res.includes('gönderildi')) anyOk = true;
+        results.push(res);
+        if (window.VorionAndroid.vibrate) window.VorionAndroid.vibrate(110);
+      } else if (!anyOk) {
+        results.push('Wake-on-LAN için Android uygulamasını kullanın veya Ayarlar > Tailscale WOL Relay URL ekleyin.');
+      }
+
+      report(results.join(' | '), anyOk);
     }
 
     function queueSignedBootCommand(actionId, paramsObj = {}) {
@@ -2808,11 +3099,13 @@
           window._offlineSyncedOnce = true;
           VorionModules.offlineCache.syncPendingToPc().catch(() => {});
         }
+        let playedWavThisPoll = false;
         if (typeof data.latest_audio_id === 'number') {
           if (lastAudioId === -1) {
             lastAudioId = data.latest_audio_id;
           } else if (data.latest_audio_id > lastAudioId) {
             lastAudioId = data.latest_audio_id;
+            playedWavThisPoll = true;
             playRemoteAudio(lastAudioId);
           }
         }
@@ -2828,11 +3121,18 @@
           }
         }
         if (Array.isArray(data.logs)) {
+          let latestAiReply = '';
           for (const item of data.logs) {
             if (item.id > lastLogId) {
               lastLogId = item.id;
               appendMsg(item.text);
+              if (/^vorion:/i.test(String(item.text || ''))) {
+                latestAiReply = String(item.text).replace(/^vorion:\s*/i, '').trim();
+              }
             }
+          }
+          if (latestAiReply && !playedWavThisPoll) {
+            speakTextFallback(latestAiReply);
           }
         }
       } catch (e) {
@@ -2849,7 +3149,7 @@
       { id: 'light', name: 'Açık / Light', meta: '#F5F6F8' },
       { id: 'sepia', name: 'Sıcak Sepya / Okuma', meta: '#F4EDE2' },
     ];
-    const VORION_APP_VERSION = '3.4';
+    const VORION_APP_VERSION = '3.5';
     const DASH_DEFAULT_ORDER = ['actions', 'notes', 'pomodoro'];
     const DASH_ORDER_KEY = 'vorion_dashboard_order_v1';
     const DASH_NOTES_KEY = 'vorion_quick_notes_v1';
@@ -3262,8 +3562,10 @@
         showToast('Geçersiz VORION QR eşleştirme kodu.');
         return;
       }
-      serverBase = String(parsed.server || '').replace(/\/+$/, '');
+      serverBase = String(parsed.tailscale_url || parsed.server || '').replace(/\/+$/, '');
       localStorage.setItem('vorion_server', serverBase);
+      if (parsed.tailscale_url) localStorage.setItem('vorion_tailscale_url', String(parsed.tailscale_url).replace(/\/+$/, ''));
+      if (parsed.lan_broadcast) localStorage.setItem('vorion_wol_broadcast', String(parsed.lan_broadcast).trim());
       if (parsed.mac) localStorage.setItem('vorion_pc_mac', String(parsed.mac).toUpperCase());
       try {
         const res = await fetch(apiUrl('/api/pair_claim'), {
@@ -3292,26 +3594,122 @@
       }
     }
 
-    // Canlı Kamera Rehberi (Real-Time Vision)
+    // Canlı Kamera & Görüntülü Sohbet + Anlık Nesne Tanıma & Çeviri
     let _lvStream = null;
     let _lvInterval = null;
-    async function openLiveCameraGuide() {
-      document.getElementById('liveVisionModal')?.classList.remove('hidden');
+    let _lvMode = 'chat'; // 'chat' | 'translate'
+    let _lvFacing = 'environment'; // 'environment' | 'user'
+    let _lvAutoScan = false;
+    let _lvBusy = false;
+    let _lvHistory = [];
+
+    function _appendLiveVisionLog(role, text) {
+      const log = document.getElementById('liveVisionChatLog');
+      if (!log) return;
+      const div = document.createElement('div');
+      div.className = role === 'you' ? 'lv-msg-you' : role === 'ai' ? 'lv-msg-ai' : 'lv-msg-sys';
+      div.textContent = (role === 'you' ? 'Sen: ' : role === 'ai' ? 'V.O.R.I.O.N: ' : '') + String(text || '');
+      log.appendChild(div);
+      while (log.children.length > 24) log.removeChild(log.firstChild);
+      log.scrollTop = log.scrollHeight;
+    }
+
+    function setLiveVisionMode(mode) {
+      _lvMode = (mode === 'translate') ? 'translate' : 'chat';
+      document.getElementById('lvTabChat')?.classList.toggle('active', _lvMode === 'chat');
+      document.getElementById('lvTabTranslate')?.classList.toggle('active', _lvMode === 'translate');
+      const inp = document.getElementById('liveVisionQ');
+      const out = document.getElementById('liveVisionOut');
+      if (inp) {
+        inp.placeholder = _lvMode === 'translate'
+          ? 'Opsiyonel: hangi nesneyi veya yazıyı çevireyim?'
+          : 'Kameradakini sor (veya 🎙️ ile canlı konuş)...';
+      }
+      if (out) {
+        out.textContent = _lvMode === 'translate'
+          ? '🔍 Canlı Nesne Tanıma & Çeviri hazır — kamerayı nesneye/yazıya tut!'
+          : '💬 Görüntülü Sohbet hazır — 🎙️ butonuna basıp konuşabilirsin!';
+      }
+    }
+
+    async function _startLiveVisionCamera() {
       const vid = document.getElementById('liveVisionVideo');
       const out = document.getElementById('liveVisionOut');
+      if (_lvStream) {
+        _lvStream.getTracks().forEach(t => t.stop());
+        _lvStream = null;
+      }
       if (out) out.textContent = 'Kamera açılıyor...';
       try {
-        _lvStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
-        if (vid) { vid.srcObject = _lvStream; await vid.play(); }
-        if (out) out.textContent = 'Canlı Rehber aktif — her 6 saniyede görüntü analiz edilir.';
-        clearInterval(_lvInterval);
-        _lvInterval = setInterval(captureLiveVisionOnce, 6000);
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          if (out) out.textContent = 'Canlı kamera desteklenmiyor — "🖼 Fotoğraf Seç" ile devam edebilirsin.';
+          return false;
+        }
+        _lvStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: _lvFacing }, width: { ideal: 960 }, height: { ideal: 720 } },
+          audio: false,
+        });
+        if (vid) {
+          vid.srcObject = _lvStream;
+          await vid.play();
+        }
+        setLiveVisionMode(_lvMode);
+        return true;
       } catch (e) {
-        if (out) out.textContent = 'Kamera izni alınamadı: ' + e.message;
+        if (out) out.textContent = 'Kamera izni alınamadı (' + e.message + ') — "🖼 Fotoğraf Seç" kullanabilirsin.';
+        return false;
+      }
+    }
+
+    async function switchLiveCameraFacing() {
+      _lvFacing = (_lvFacing === 'environment') ? 'user' : 'environment';
+      await _startLiveVisionCamera();
+    }
+
+    async function openLiveCameraGuide(initialMode = 'chat') {
+      unlockPhoneAudio();
+      _lvMode = (initialMode === 'translate') ? 'translate' : 'chat';
+      _lvHistory = [];
+      _lvAutoScan = (_lvMode === 'translate');
+      document.getElementById('liveVisionModal')?.classList.remove('hidden');
+      const log = document.getElementById('liveVisionChatLog');
+      if (log) {
+        log.innerHTML = '<div class="lv-msg-sys">' + (
+          _lvMode === 'translate'
+            ? '🔍 Canlı kamera bağlı! Nesneleri ve yabancı yazıları otomatik tanıyıp Türkçeye çevirir.'
+            : '💬 Görüntülü sohbet başladı! 🎙️ butonuna basarak kameradaki nesneler hakkında sesli sohbet et.'
+        ) + '</div>';
+      }
+      setLiveVisionMode(_lvMode);
+      _updateLiveAutoBtn();
+      const ok = await _startLiveVisionCamera();
+      clearInterval(_lvInterval);
+      if (ok && _lvAutoScan) {
+        setTimeout(() => captureLiveVisionOnce(false), 1200);
+        _lvInterval = setInterval(() => { if (_lvAutoScan && !_lvBusy) captureLiveVisionOnce(false); }, 5500);
+      }
+    }
+
+    function _updateLiveAutoBtn() {
+      const btn = document.getElementById('liveVisionAutoBtn');
+      if (!btn) return;
+      btn.textContent = _lvAutoScan ? '⏸ Oto Tara: AÇIK' : '▶ Oto Tara (5sn)';
+      btn.classList.toggle('active', _lvAutoScan);
+    }
+
+    function toggleLiveVisionAutoScan() {
+      _lvAutoScan = !_lvAutoScan;
+      _updateLiveAutoBtn();
+      clearInterval(_lvInterval);
+      if (_lvAutoScan) {
+        captureLiveVisionOnce(false);
+        _lvInterval = setInterval(() => { if (_lvAutoScan && !_lvBusy) captureLiveVisionOnce(false); }, 5500);
       }
     }
 
     function closeLiveCameraGuide() {
+      _lvAutoScan = false;
+      _lvBusy = false;
       clearInterval(_lvInterval);
       _lvInterval = null;
       if (_lvStream) {
@@ -3323,28 +3721,105 @@
       document.getElementById('liveVisionModal')?.classList.add('hidden');
     }
 
-    async function captureLiveVisionOnce() {
+    function liveVisionVoiceAsk() {
+      unlockPhoneAudio();
+      const out = document.getElementById('liveVisionOut');
+      const micBtn = document.getElementById('liveVisionMicBtn');
+      if (out) out.textContent = '🎙️ Dinliyorum... Kameradakini sor!';
+      if (micBtn) micBtn.style.background = 'var(--green)';
+      const restore = () => { if (micBtn) micBtn.style.background = ''; };
+
+      if (window.VorionAndroid && typeof window.VorionAndroid.startVoiceInput === 'function') {
+        const prevOk = window.__onNativeVoiceResult;
+        const prevErr = window.__onNativeVoiceError;
+        window.__onNativeVoiceResult = (spoken) => {
+          window.__onNativeVoiceResult = prevOk;
+          window.__onNativeVoiceError = prevErr;
+          restore();
+          const inp = document.getElementById('liveVisionQ');
+          if (inp && spoken) inp.value = spoken.trim();
+          captureLiveVisionOnce(true);
+        };
+        window.__onNativeVoiceError = (err) => {
+          window.__onNativeVoiceResult = prevOk;
+          window.__onNativeVoiceError = prevErr;
+          restore();
+          if (out) out.textContent = err || 'Ses alınamadı, tekrar dokunabilirsin.';
+        };
+        window.VorionAndroid.startVoiceInput();
+        return;
+      }
+      if (SpeechRecognition) {
+        const r = new SpeechRecognition();
+        r.lang = 'tr-TR';
+        r.interimResults = false;
+        r.onresult = (ev) => {
+          restore();
+          const spoken = ev.results?.[0]?.[0]?.transcript || '';
+          const inp = document.getElementById('liveVisionQ');
+          if (inp && spoken) inp.value = spoken.trim();
+          captureLiveVisionOnce(true);
+        };
+        r.onerror = () => { restore(); if (out) out.textContent = 'Ses alınamadı, yazarak sorabilirsin.'; };
+        r.onend = () => restore();
+        try { r.start(); } catch (e) { restore(); }
+        return;
+      }
+      restore();
+      document.getElementById('liveVisionQ')?.focus();
+    }
+
+    async function captureLiveVisionOnce(clearInput = false) {
+      if (_lvBusy) return;
       const vid = document.getElementById('liveVisionVideo');
       const out = document.getElementById('liveVisionOut');
-      if (!vid || !vid.videoWidth) return;
-      const canvas = document.createElement('canvas');
-      const maxW = 768;
-      const scale = Math.min(1, maxW / vid.videoWidth);
-      canvas.width = Math.round(vid.videoWidth * scale);
-      canvas.height = Math.round(vid.videoHeight * scale);
-      canvas.getContext('2d').drawImage(vid, 0, 0, canvas.width, canvas.height);
-      const b64 = canvas.toDataURL('image/jpeg', 0.65).split(',')[1] || '';
-      const q = (document.getElementById('liveVisionQ')?.value || '').trim();
-      if (out) out.textContent = '🔍 Görüntü analiz ediliyor...';
-      const res = await VorionModules.pcRemote.liveVisionFrame(b64, q);
-      if (res.ok && res.guidance) {
-        if (out) out.textContent = res.guidance;
-        appendMsg('VORION: 👁 [Canlı Rehber] ' + res.guidance);
-        speakTextFallback(res.guidance);
-      } else if (out) {
-        out.textContent = res.error || 'Analiz başarısız.';
+      const inp = document.getElementById('liveVisionQ');
+      if (!vid || !vid.videoWidth) {
+        if (out) out.textContent = 'Kamera görüntüsü henüz hazır değil.';
+        return;
+      }
+      _lvBusy = true;
+      const q = (inp?.value || '').trim();
+      if (clearInput && inp) inp.value = '';
+      if (q) _appendLiveVisionLog('you', q);
+      if (out) out.textContent = _lvMode === 'translate' ? '🔍 Nesneler & yazılar taranıyor...' : '🤖 Görüntü inceleniyor...';
+
+      try {
+        const canvas = document.createElement('canvas');
+        const maxW = 768;
+        const scale = Math.min(1, maxW / vid.videoWidth);
+        canvas.width = Math.round(vid.videoWidth * scale);
+        canvas.height = Math.round(vid.videoHeight * scale);
+        canvas.getContext('2d').drawImage(vid, 0, 0, canvas.width, canvas.height);
+        const b64 = canvas.toDataURL('image/jpeg', 0.68).split(',')[1] || '';
+
+        const res = await VorionModules.pcRemote.liveVisionFrame(b64, q, {
+          mode: _lvMode,
+          history: _lvHistory,
+        });
+        if (res && res.ok && res.guidance) {
+          if (out) out.textContent = '✓ ' + res.guidance.slice(0, 120);
+          _appendLiveVisionLog('ai', res.guidance);
+          _lvHistory.push({ role: 'user', text: q || (_lvMode === 'translate' ? 'Nesneleri tanı ve çevir' : 'Kamerada ne var?') });
+          _lvHistory.push({ role: 'model', text: res.guidance });
+          if (_lvHistory.length > 10) _lvHistory = _lvHistory.slice(-10);
+          appendMsg('VORION: 📹 [' + (_lvMode === 'translate' ? 'Canlı Çeviri' : 'Görüntülü Sohbet') + '] ' + res.guidance);
+          speakTextFallback(res.guidance);
+        } else {
+          const errMsg = (res && res.error) || 'Görüntü analiz edilemedi.';
+          if (out) out.textContent = '⚠ ' + errMsg;
+          _appendLiveVisionLog('sys', '⚠ ' + errMsg);
+        }
+      } catch (e) {
+        if (out) out.textContent = '⚠ Kamera analiz hatası: ' + e.message;
+      } finally {
+        _lvBusy = false;
       }
     }
+
+    document.getElementById('liveVisionQ')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); captureLiveVisionOnce(true); }
+    });
 
     async function promptDeepResearch() {
       const topic = (prompt('🔬 Derin Araştırma (Deep Research) konusunu yazın:') || '').trim();
@@ -3699,15 +4174,17 @@
           + '<span style="font-size:15px;font-weight:800;color:#F59E0B;">🎧 V.O.R.I.O.N · Eller Serbest Modu</span>'
           + '<button onclick="closeCarHandsFreeMode()" style="background:#1F2937;color:#F8FAFC;border:1px solid #374151;border-radius:12px;padding:10px 18px;font-size:14px;font-weight:700;">✕ Çık</button></div>'
           + '<div style="text-align:center;">'
-          + '<button id="carMicBtn" onclick="carModeListen()" style="width:176px;height:176px;border-radius:50%;background:radial-gradient(circle,#F59E0B,#B45309);border:4px solid #FDE68A;color:#050608;font-size:56px;box-shadow:0 0 42px rgba(245,158,11,0.55);cursor:pointer;">🎙️</button>'
-          + '<div id="carModeStatus" style="margin-top:24px;font-size:18px;font-weight:700;color:#F8FAFC;">Konuşmak için dokun</div>'
+          + '<button id="carMicBtn" onclick="carModeListen()" style="width:176px;height:176px;border-radius:42px;background:#0B0D12;border:4px solid #F5A623;padding:14px;box-shadow:0 0 42px rgba(245,158,11,0.55);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;">'
+          + (document.getElementById('voiceBtn')?.innerHTML || 'V.O.R.I.O.N')
+          + '</button>'
+          + '<div id="carModeStatus" style="margin-top:24px;font-size:18px;font-weight:700;color:#F8FAFC;">Konuşmak için V.O.R.I.O.N\'a dokun</div>'
           + '<div id="carModeReply" style="margin-top:12px;font-size:14px;color:#9CA3AF;max-width:340px;line-height:1.5;">Ekrana bakmadan sesli soru sorabilir, yanıtı sesli dinleyebilirsin.</div></div>'
           + '<div style="font-size:12px;color:#6B7280;">Araba & Kulaklık için yüksek kontrastlı güvenli görünüm</div>';
         document.body.appendChild(ov);
       }
     }
 
-    // 1. Kamera ile Anında Çeviri & Nesne Tanıma
+    // 1. Kamera Fotoğraf Yedeği (Canlı kamera desteklenmiyorsa veya galeriden fotoğraf seçilirse)
     function mobileQuickCameraVision() {
       _ensureMobileSuperDom();
       const inp = document.getElementById('mobQuickCamInput');
@@ -3717,37 +4194,24 @@
     async function handleMobileCameraVisionFile(input) {
       const file = input.files && input.files[0];
       if (!file) return;
-      addChat('sys', '📸 Fotoğraf analiz ediliyor ve çevriliyor...');
+      appendMsg('SYS: 📸 Fotoğraf analiz ediliyor ve çevriliyor...');
       const reader = new FileReader();
       reader.onload = async () => {
         try {
           const b64 = String(reader.result || '').split(',')[1] || '';
-          const mime = file.type || 'image/jpeg';
-          const apiKey = (localStorage.getItem('vorion_gemini_key') || localStorage.getItem('vorion_offline_gemini_key') || '').trim();
-          if (!apiKey) {
-            addChat('err', 'Kamera çevirisi için Ayarlar bölümünden Gemini API anahtarını gir.');
-            return;
-          }
-          const resp = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent(apiKey), {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              contents: [{
-                parts: [
-                  { text: 'Bu fotoğraftaki nesneyi, ürünü veya yabancı yazıyı/menüyü netçe tanımla. Yabancı metin varsa doğal Türkçeye çevir. Kısa ve anlaşılır yanıt ver.' },
-                  { inline_data: { mime_type: mime, data: b64 } }
-                ]
-              }]
-            })
-          });
-          const data = await resp.json();
-          const reply = (data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts && data.candidates[0].content.parts[0].text) || 'Görsel çözümlenemedi.';
-          addChat('ai', '📸 ' + reply);
-          if (window.VorionModules && VorionModules.audioBriefing) {
-            VorionModules.audioBriefing.play(reply, 'Kamera Çeviri');
+          const res = await VorionModules.pcRemote.liveVisionFrame(
+            b64,
+            'Bu fotoğraftaki nesneyi, ürünü veya yabancı yazıyı/menüyü netçe tanımla. Yabancı metin varsa doğal Türkçeye çevir. Kısa ve anlaşılır yanıt ver.',
+            { mode: 'translate' }
+          );
+          if (res && res.ok && res.guidance) {
+            appendMsg('VORION: 📸 ' + res.guidance);
+            speakTextFallback(res.guidance);
+          } else {
+            appendMsg('ERR: ' + ((res && res.error) || 'Görsel çözümlenemedi.'));
           }
         } catch (err) {
-          addChat('err', 'Kamera analiz hatası: ' + err.message);
+          appendMsg('ERR: Kamera analiz hatası: ' + err.message);
         }
       };
       reader.readAsDataURL(file);
@@ -3765,7 +4229,7 @@
         });
         const data = await res.json();
         if (data && data.ok) {
-          addChat('ai', '🎙️ PC\'ye aktarıldı: ' + (data.message || 'Not kaydedildi.'));
+          appendMsg('VORION: 🎙️ PC\'ye aktarıldı: ' + (data.message || 'Not kaydedildi.'));
         } else {
           throw new Error((data && data.error) || 'PC çevrimdışı');
         }
@@ -3773,7 +4237,7 @@
         if (window.VorionModules && VorionModules.offlineCache) {
           VorionModules.offlineCache.put({ kind: 'note', title: note.trim().slice(0, 40), content: note.trim() });
         }
-        addChat('sys', '📥 PC şu an bağlı değil; not çevrimdışı notlarına kaydedildi.');
+        appendMsg('SYS: 📥 PC şu an bağlı değil; not çevrimdışı notlarına kaydedildi.');
       }
     }
 
@@ -3824,39 +4288,124 @@
       } catch (e) { if (st) st.textContent = '⚠ PC bağlı değil: ' + e.message; }
     }
 
-    // 4. Konuma / Saate Bağlı Akıllı Hatırlatma & Eve Varınca PC Uyandır
+    // 4. Akıllı Rutinler (Eve Gelince PC'yi Aç + Günlük Hatırlatma — Tam Çalışan Motor)
+    let _geoWatchId = null;
+    let _lastGeoDistanceM = null;
+
+    function _haversineMeters(lat1, lon1, lat2, lon2) {
+      const R = 6371000;
+      const toRad = d => (d * Math.PI) / 180;
+      const dLat = toRad(lat2 - lat1);
+      const dLon = toRad(lon2 - lon1);
+      const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+      return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function _getSavedHomeGeo() {
+      try {
+        const obj = JSON.parse(localStorage.getItem('vorion_home_geo') || 'null');
+        if (obj && typeof obj.lat === 'number' && typeof obj.lon === 'number') return obj;
+      } catch (_) {}
+      return null;
+    }
+
     function openMobileSmartAutomationModal() {
       const modal = document.getElementById('moduleToolsModal');
       const title = document.getElementById('moduleToolsTitle');
       const body = document.getElementById('moduleToolsBody');
       if (!modal || !title || !body) return;
-      const savedHome = localStorage.getItem('vorion_home_geo') || '';
+      const home = _getSavedHomeGeo();
+      const homeOn = localStorage.getItem('vorion_home_wol_enabled') !== '0';
       const savedTime = localStorage.getItem('vorion_daily_brief_time') || '08:30';
-      title.textContent = '📍 Konum & Saat Otomasyonu';
+      const alarmOn = localStorage.getItem('vorion_daily_alarm_enabled') === '1';
+      const distTxt = (_lastGeoDistanceM !== null) ? (' · Eve mesafe: ~' + Math.round(_lastGeoDistanceM) + ' m') : '';
+
+      title.textContent = '⚡ Akıllı Rutinler';
       body.innerHTML =
-        '<div style="margin-bottom:12px;padding:10px;border:1px solid var(--border);border-radius:10px;">'
-        + '<div style="font-weight:700;margin-bottom:6px;">🏠 Eve Varınca PC\'yi Uyandır (Wake-on-LAN)</div>'
-        + '<div style="font-size:12px;color:var(--muted);margin-bottom:8px;">Durum: ' + (savedHome ? '✅ Ev konumu kayıtlı' : 'Henüz kaydedilmedi') + '</div>'
-        + '<button class="primary-btn" style="width:100%;padding:8px;" onclick="saveHomeLocationForWol()">📍 Şu Anki Konumu Ev Olarak Kaydet</button></div>'
-        + '<div style="padding:10px;border:1px solid var(--border);border-radius:10px;">'
-        + '<div style="font-weight:700;margin-bottom:6px;">⏰ Günlük Toplantı / Özet Bildirimi</div>'
+        '<div style="margin-bottom:12px;padding:11px;border:1px solid var(--border);border-radius:12px;background:var(--panel);">'
+        + '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">'
+        + '<span style="font-weight:800;color:var(--amber);">🏠 Eve Gelince PC\'yi Aç</span>'
+        + '<button type="button" class="rbtn ' + (homeOn ? 'active' : '') + '" style="padding:3px 9px;font-size:10px;" onclick="toggleHomeWolEnabled()">' + (homeOn ? '✓ Aktif' : 'Kapalı') + '</button></div>'
+        + '<div id="smartHomeStatus" style="font-size:12px;color:var(--muted);margin-bottom:8px;">'
+        + (home ? ('✅ Ev kayıtlı (' + home.lat.toFixed(4) + ', ' + home.lon.toFixed(4) + ')' + distTxt) : 'Henüz ev konumu kaydedilmedi. Evdeyken aşağıdaki butona dokun.')
+        + '</div>'
+        + '<div style="display:flex;gap:6px;flex-wrap:wrap;">'
+        + '<button type="button" class="primary-btn" style="flex:1;padding:8px;font-size:12px;" onclick="saveHomeLocationForWol()">📍 Bu Konumu Ev Yap</button>'
+        + (home ? '<button type="button" class="rbtn" style="padding:8px 10px;font-size:11px;color:var(--green);" onclick="testHomeWolRoutine()">⚡ Test Et</button>'
+          + '<button type="button" class="rbtn" style="padding:8px 10px;font-size:11px;color:var(--red);" onclick="clearHomeLocationForWol()">🗑</button>' : '')
+        + '</div></div>'
+        + '<div style="padding:11px;border:1px solid var(--border);border-radius:12px;background:var(--panel);">'
+        + '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">'
+        + '<span style="font-weight:800;color:var(--amber);">⏰ Günlük Hatırlatma & Özet</span>'
+        + '<button type="button" class="rbtn ' + (alarmOn ? 'active' : '') + '" style="padding:3px 9px;font-size:10px;" onclick="toggleDailyAlarmEnabled()">' + (alarmOn ? '✓ Aktif' : 'Kapalı') + '</button></div>'
+        + '<div style="font-size:11px;color:var(--muted);margin-bottom:8px;">Her gün seçtiğin saatte günlük özet ve hatırlatma bildirimi al.</div>'
         + '<div style="display:flex;gap:8px;align-items:center;">'
-        + '<input id="mobAutoTime" type="time" value="' + savedTime + '" style="flex:1;padding:7px;border-radius:8px;background:var(--panel);color:var(--text);border:1px solid var(--border);" />'
-        + '<button class="rbtn active" style="padding:8px 12px;" onclick="scheduleDailyBriefAlarm()">🔔 Kur</button></div></div>';
+        + '<input id="mobAutoTime" type="time" value="' + savedTime + '" style="flex:1;padding:8px;border-radius:10px;background:var(--card);color:var(--text);border:1px solid var(--border);" />'
+        + '<button type="button" class="primary-btn" style="width:auto;margin:0;padding:8px 14px;font-size:12px;" onclick="scheduleDailyBriefAlarm()">🔔 Kaydet</button></div>'
+        + '<div id="smartRoutineMsg" style="font-size:11px;color:var(--green);margin-top:8px;"></div></div>';
       modal.classList.remove('hidden');
     }
-    function saveHomeLocationForWol() {
-      if (!navigator.geolocation) { addChat('err', 'Cihazda konum servisi desteklenmiyor.'); return; }
-      navigator.geolocation.getCurrentPosition(pos => {
-        const geo = { lat: pos.coords.latitude, lon: pos.coords.longitude };
-        localStorage.setItem('vorion_home_geo', JSON.stringify(geo));
-        addChat('sys', '🏠 Ev konumu kaydedildi! Eve yaklaştığında V.O.R.I.O.N PC\'yi uyandırmayı teklif edecek.');
-        closeModuleToolsModal();
-      }, err => addChat('err', 'Konum alınamadı: ' + err.message));
+
+    function toggleHomeWolEnabled() {
+      const next = localStorage.getItem('vorion_home_wol_enabled') === '0' ? '1' : '0';
+      localStorage.setItem('vorion_home_wol_enabled', next);
+      startSmartRoutinesWatcher();
+      openMobileSmartAutomationModal();
     }
+
+    function clearHomeLocationForWol() {
+      localStorage.removeItem('vorion_home_geo');
+      localStorage.removeItem('vorion_home_wol_last_ts');
+      _lastGeoDistanceM = null;
+      if (_geoWatchId !== null && navigator.geolocation) {
+        try { navigator.geolocation.clearWatch(_geoWatchId); } catch (_) {}
+        _geoWatchId = null;
+      }
+      showToast('Ev konumu silindi.');
+      openMobileSmartAutomationModal();
+    }
+
+    function testHomeWolRoutine() {
+      closeModuleToolsModal();
+      appendMsg('SYS: ⚡ Akıllı Rutin testi başlatılıyor (Eve varış → Tailscale/LAN PC Uyandırma)...');
+      triggerWakeOnLan();
+    }
+
+    function saveHomeLocationForWol() {
+      const stEl = document.getElementById('smartHomeStatus');
+      if (!navigator.geolocation) {
+        if (stEl) stEl.textContent = '⚠ Cihazda konum servisi desteklenmiyor.';
+        appendMsg('ERR: Cihazda konum servisi desteklenmiyor.');
+        return;
+      }
+      if (stEl) stEl.textContent = '📡 Konum alınıyor, lütfen bekleyin...';
+      navigator.geolocation.getCurrentPosition(pos => {
+        const geo = { lat: pos.coords.latitude, lon: pos.coords.longitude, radiusM: 180 };
+        localStorage.setItem('vorion_home_geo', JSON.stringify(geo));
+        localStorage.setItem('vorion_home_wol_enabled', '1');
+        _lastGeoDistanceM = 0;
+        startSmartRoutinesWatcher();
+        appendMsg('SYS: 🏠 Ev konumu kaydedildi! Eve 180 metre içine girdiğinde V.O.R.I.O.N Tailscale/Wi-Fi üzerinden PC\'ni otomatik uyandıracak.');
+        showToast('🏠 Ev konumu kaydedildi!');
+        openMobileSmartAutomationModal();
+      }, err => {
+        const msg = 'Konum alınamadı (' + (err.message || 'izin gerekli') + '). Telefonun GPS\'ini ve uygulama konum iznini aç.';
+        if (stEl) stEl.textContent = '⚠ ' + msg;
+        appendMsg('ERR: ' + msg);
+      }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+    }
+
+    function toggleDailyAlarmEnabled() {
+      const next = localStorage.getItem('vorion_daily_alarm_enabled') === '1' ? '0' : '1';
+      localStorage.setItem('vorion_daily_alarm_enabled', next);
+      showToast(next === '1' ? '⏰ Günlük hatırlatma açıldı.' : '⏰ Günlük hatırlatma kapatıldı.');
+      openMobileSmartAutomationModal();
+    }
+
     function scheduleDailyBriefAlarm() {
       const val = (document.getElementById('mobAutoTime') && document.getElementById('mobAutoTime').value) || '08:30';
       localStorage.setItem('vorion_daily_brief_time', val);
+      localStorage.setItem('vorion_daily_alarm_enabled', '1');
       const [hh, mm] = val.split(':').map(Number);
       const now = new Date();
       const target = new Date();
@@ -3865,13 +4414,67 @@
       const delaySec = Math.max(5, Math.round((target - now) / 1000));
       if (window.VorionAndroid && window.VorionAndroid.scheduleReminderNotification) {
         window.VorionAndroid.startBackgroundService && window.VorionAndroid.startBackgroundService();
-        window.VorionAndroid.scheduleReminderNotification('☀️ V.O.R.I.O.N Günlük Toplantı Özeti', 'Saat ' + val + ' — bugünkü toplantı ve görevlerin hazır!', delaySec);
+        window.VorionAndroid.scheduleReminderNotification('☀️ V.O.R.I.O.N Günlük Özet', 'Saat ' + val + ' — bugünkü planların ve görevlerin hazır!', delaySec);
+      } else if ('Notification' in window && Notification.permission === 'default') {
+        Notification.requestPermission().catch(() => {});
       }
-      addChat('sys', '⏰ Günlük bildirim ' + val + ' için kuruldu!');
-      closeModuleToolsModal();
+      const msgEl = document.getElementById('smartRoutineMsg');
+      if (msgEl) msgEl.textContent = '✅ Günlük hatırlatma her gün saat ' + val + ' için aktif!';
+      appendMsg('SYS: ⏰ Akıllı Rutin kuruldu: Her gün saat ' + val + ' günlük özet bildirimi.');
+      showToast('⏰ Günlük rutin ' + val + ' için kuruldu!');
     }
 
-    // 5. Araba / Kulaklık Modu (Eller Serbest)
+    function startSmartRoutinesWatcher() {
+      // 1) Ev konumu geofence takipçisi (Eve varınca PC kapalıysa otomatik WOL)
+      const home = _getSavedHomeGeo();
+      const homeOn = localStorage.getItem('vorion_home_wol_enabled') !== '0';
+      if (_geoWatchId !== null && navigator.geolocation) {
+        try { navigator.geolocation.clearWatch(_geoWatchId); } catch (_) {}
+        _geoWatchId = null;
+      }
+      if (home && homeOn && navigator.geolocation) {
+        try {
+          _geoWatchId = navigator.geolocation.watchPosition(pos => {
+            const dist = _haversineMeters(pos.coords.latitude, pos.coords.longitude, home.lat, home.lon);
+            _lastGeoDistanceM = dist;
+            const radius = home.radiusM || 180;
+            const lastTs = Number(localStorage.getItem('vorion_home_wol_last_ts') || 0);
+            const cooldownOk = (Date.now() - lastTs) > 20 * 60 * 1000;
+            if (dist <= radius && !pcIsOnline && cooldownOk && getSavedPcMac()) {
+              localStorage.setItem('vorion_home_wol_last_ts', String(Date.now()));
+              showToast('🏠 Eve vardın — PC uyandırılıyor...');
+              triggerWakeOnLan();
+            }
+          }, () => {}, { enableHighAccuracy: false, maximumAge: 60000, timeout: 15000 });
+        } catch (_) {}
+      }
+
+      // 2) Dakikalık günlük rutin kontrolü (tarayıcı/PWA ve Android açıkken garantili tetikleme)
+      if (!window._vorionDailyRoutineTimer) {
+        window._vorionDailyRoutineTimer = setInterval(() => {
+          if (localStorage.getItem('vorion_daily_alarm_enabled') !== '1') return;
+          const targetTime = localStorage.getItem('vorion_daily_brief_time') || '';
+          if (!targetTime) return;
+          const now = new Date();
+          const curHHMM = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+          const todayKey = now.toISOString().slice(0, 10) + '_' + curHHMM;
+          if (curHHMM === targetTime && localStorage.getItem('vorion_daily_alarm_fired') !== todayKey) {
+            localStorage.setItem('vorion_daily_alarm_fired', todayKey);
+            const msg = '☀️ Saat ' + targetTime + ' — Günaydın! Bugünkü planların ve görevlerin hazır.';
+            appendMsg('VORION: ' + msg);
+            speakTextFallback(msg);
+            showToast(msg);
+            if (window.VorionAndroid?.showNotification) {
+              window.VorionAndroid.showNotification('☀️ V.O.R.I.O.N Akıllı Rutin', msg);
+            } else if ('Notification' in window && Notification.permission === 'granted') {
+              try { new Notification('☀️ V.O.R.I.O.N Akıllı Rutin', { body: msg }); } catch (_) {}
+            }
+          }
+        }, 25000);
+      }
+    }
+
+    // 5. Araba / Kulaklık Modu (Eller Serbest — V.O.R.I.O.N Maskotlu)
     function openCarHandsFreeMode() {
       _ensureMobileSuperDom();
       const ov = document.getElementById('carModeOverlay');
@@ -3882,25 +4485,41 @@
       if (ov) ov.style.display = 'none';
     }
     function carModeListen() {
+      unlockPhoneAudio();
       const st = document.getElementById('carModeStatus');
       if (st) st.textContent = '🎙️ Dinliyorum...';
-      if (window.VorionAndroid && typeof window.VorionAndroid.startVoiceRecognition === 'function') {
-        const prev = window.__onNativeVoiceResult;
+      if (window.VorionAndroid && typeof window.VorionAndroid.startVoiceInput === 'function') {
+        const prevOk = window.__onNativeVoiceResult;
+        const prevErr = window.__onNativeVoiceError;
         window.__onNativeVoiceResult = (spoken) => {
-          window.__onNativeVoiceResult = prev;
-          if (st) st.textContent = 'Siz: ' + spoken;
-          const inp = document.getElementById('chatInput');
-          if (inp) { inp.value = spoken; sendMessage(); }
+          window.__onNativeVoiceResult = prevOk;
+          window.__onNativeVoiceError = prevErr;
+          if (st) st.textContent = 'Sen: ' + spoken;
+          if (spoken && spoken.trim()) sendCommand(spoken.trim());
         };
-        window.VorionAndroid.startVoiceRecognition();
+        window.__onNativeVoiceError = (err) => {
+          window.__onNativeVoiceResult = prevOk;
+          window.__onNativeVoiceError = prevErr;
+          if (st) st.textContent = err || 'Konuşmak için dokun';
+        };
+        window.VorionAndroid.startVoiceInput();
+      } else if (SpeechRecognition) {
+        const r = new SpeechRecognition();
+        r.lang = 'tr-TR';
+        r.onresult = (ev) => {
+          const spoken = ev.results?.[0]?.[0]?.transcript || '';
+          if (st) st.textContent = 'Sen: ' + spoken;
+          if (spoken.trim()) sendCommand(spoken.trim());
+        };
+        r.onerror = () => { if (st) st.textContent = 'Ses alınamadı, tekrar dokun'; };
+        try { r.start(); } catch (_) {}
       } else {
         const q = prompt('Sesli komutunu yaz (tarayıcı modu):');
         if (q && q.trim()) {
-          if (st) st.textContent = 'Siz: ' + q.trim();
-          const inp = document.getElementById('chatInput');
-          if (inp) { inp.value = q.trim(); sendMessage(); }
+          if (st) st.textContent = 'Sen: ' + q.trim();
+          sendCommand(q.trim());
         } else if (st) {
-          st.textContent = 'Konuşmak için dokun';
+          st.textContent = 'Konuşmak için V.O.R.I.O.N\'a dokun';
         }
       }
     }
@@ -4115,6 +4734,10 @@
     if (!token) {
       if (localStorage.getItem('vorion_offline_mode') === '1') {
         enterStandaloneMode();
+      } else if (!localStorage.getItem('vorion_onboarding_v1') && !hasStandaloneAiKey()) {
+        // İlk kez girişte ücretsiz Gemini API anahtarı rehberini göster
+        enterStandaloneMode();
+        openApiKeyOnboardingModal();
       } else {
         showLogin();
       }
@@ -4124,6 +4747,7 @@
       syncMobileBootstrap();
     }
     initVorionModulesUi();
+    startSmartRoutinesWatcher();
     setInterval(pollStatus, 2500);
 
     // iOS / Android PWA Service Worker (Çevrimdışı Önbellek + Web Push)

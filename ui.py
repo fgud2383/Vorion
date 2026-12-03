@@ -3060,10 +3060,31 @@ class VorionUI:
 
         self._remote_hint_lbl = tk.Label(
             rm_in,
-            text="Link kopyalaman gerekmez — telefon uygulamasından sadece kullanıcı adı ve şifrenle giriş yap.",
+            text="Link kopyalaman gerekmez — telefon uygulamasından kullanıcı adı/şifre, QR kod veya Tailscale IP ile bağlan.",
             fg=C_SUBTEXT, bg=C_CARD, font=font_body(8), anchor="w", justify="left", wraplength=520,
         )
         self._remote_hint_lbl.pack(fill="x", pady=(0, 8))
+
+        # 🌐 Tailscale & Wake-on-LAN Bilgi Kutusu
+        ts_box = tk.Frame(rm_in, bg=C_PANEL, highlightbackground=C_BORDER, highlightthickness=1)
+        ts_box.pack(fill="x", pady=(0, 10))
+        ts_in = tk.Frame(ts_box, bg=C_PANEL)
+        ts_in.pack(fill="x", padx=12, pady=8)
+        ts_top = tk.Frame(ts_in, bg=C_PANEL)
+        ts_top.pack(fill="x")
+        tk.Label(ts_top, text="🌐 Tailscale & Her Zaman WOL", fg=C_PRI, bg=C_PANEL, font=font_body_bold(9)).pack(side="left")
+        tk.Button(
+            ts_top, text="📋 Tailscale URL Kopyala", command=self._copy_tailscale_url,
+            fg=C_TEXT, bg=C_CARD, activeforeground=C_PRI, activebackground=C_HOVER,
+            font=font_body_bold(8), borderwidth=0, cursor="hand2", padx=8, pady=2,
+        ).pack(side="right")
+        self._tailscale_url_val = ""
+        self._tailscale_info_lbl = tk.Label(
+            ts_in,
+            text="Tailscale kontrol ediliyor... (Telefon ve PC aynı Tailscale ağındayken uzaktan doğrudan bağlanır ve WOL çalışır.)",
+            fg=C_SUBTEXT, bg=C_PANEL, font=font_body(8), anchor="w", justify="left", wraplength=490,
+        )
+        self._tailscale_info_lbl.pack(fill="x", pady=(4, 0))
 
         sec_row = tk.Frame(rm_in, bg=C_CARD)
         sec_row.pack(fill="x")
@@ -4241,6 +4262,18 @@ class VorionUI:
             except Exception:
                 pass
 
+    def _copy_tailscale_url(self):
+        url = getattr(self, "_tailscale_url_val", "") or ""
+        if url:
+            try:
+                self.root.clipboard_clear()
+                self.root.clipboard_append(url)
+                self.write_log(f"SYS: 🌐 Tailscale adresi panoya kopyalandı: {url}")
+            except Exception:
+                pass
+        else:
+            self.write_log("SYS: Tailscale aktif değil — tailscale.com üzerinden kurup telefonla aynı hesaba giriş yapabilirsin.")
+
     def update_remote_info(self, info: dict):
         def _apply():
             if not hasattr(self, "_remote_status_lbl"):
@@ -4248,11 +4281,29 @@ class VorionUI:
             self._remote_running = bool(info.get("running"))
             pub = str(info.get("public_url") or "")
             lan = str(info.get("local_url") or "")
+            ts_active = bool(info.get("tailscale_active"))
+            ts_url = str(info.get("tailscale_url") or "")
+            pc_mac = str(info.get("pc_mac") or "")
+            lan_bc = str(info.get("lan_broadcast") or "")
             st = str(info.get("tunnel_status") or "Kapalı")
             uname = str(info.get("username") or "")
             gmail = str(info.get("gmail") or "")
             has_acc = bool(info.get("has_account"))
             self._remote_public_url = pub
+            self._tailscale_url_val = ts_url
+            if hasattr(self, "_tailscale_info_lbl"):
+                if ts_active and ts_url:
+                    self._tailscale_info_lbl.configure(
+                        text=f"● Tailscale Aktif: {ts_url}  |  MAC: {pc_mac or '--'}  |  Broadcast: {lan_bc or '--'}\n"
+                             "Telefonda Tailscale açıkken bu adresle doğrudan bağlanabilir ve WOL (Subnet Router / Relay) ile PC'yi her yerden uyandırabilirsin.",
+                        fg=C_GREEN,
+                    )
+                else:
+                    self._tailscale_info_lbl.configure(
+                        text=f"○ Tailscale algılanmadı (MAC: {pc_mac or '--'} · Broadcast: {lan_bc or '--'}).\n"
+                             "Telefon ve PC'ye ücretsiz Tailscale kurduğunda aynı ağdaymış gibi bağlanır ve WOL her zaman hazır olur.",
+                        fg=C_SUBTEXT,
+                    )
             if uname and not self._rm_user_var.get():
                 self._rm_user_var.set(uname)
             if gmail and hasattr(self, "_rm_gmail_var") and not self._rm_gmail_var.get():
@@ -4621,8 +4672,43 @@ class VorionUI:
         pad.pack(padx=40, pady=32)
 
         tk.Label(pad, text=SYSTEM_NAME, fg=C_PRI, bg=C_CARD, font=font_display(22)).pack()
-        tk.Label(pad, text="API AYARLARI" if edit_mode else "VORION'A HOŞ GELDİN",
-                 fg=C_TEXT, bg=C_CARD, font=font_body_bold(11)).pack(pady=(4, 18))
+        tk.Label(pad, text="API AYARLARI" if edit_mode else "VORION'A HOŞ GELDİN (DEMO ÖNİZLEME)",
+                 fg=C_TEXT, bg=C_CARD, font=font_body_bold(11)).pack(pady=(4, 12))
+
+        # İlk girişte ücretsiz Google Gemini API anahtarı alma rehberi
+        guide = tk.Frame(pad, bg="#0D121B", highlightbackground=C_BORDER, highlightthickness=1)
+        guide.pack(fill="x", pady=(0, 14))
+        gpad = tk.Frame(guide, bg="#0D121B")
+        gpad.pack(fill="x", padx=14, pady=10)
+        tk.Label(
+            gpad,
+            text="🔑 Ücretsiz Gemini API Anahtarı Nasıl Alınır? (1 Dakika)",
+            fg=C_PRI, bg="#0D121B", font=font_body_bold(9), anchor="w",
+        ).pack(fill="x")
+        tk.Label(
+            gpad,
+            text=(
+                "1. Aşağıdaki butondan Google AI Studio (aistudio.google.com/apikey) sayfasını aç.\n"
+                "2. Google hesabınla giriş yapıp 'Create API Key' butonuna tıkla.\n"
+                "3. 'AIza...' ile başlayan anahtarı kopyalayıp aşağıdaki kutuya yapıştır.\n"
+                "• Ücretsiz katman yeterlidir; anahtarın yalnızca bu bilgisayarda saklanır."
+            ),
+            fg=C_SUBTEXT, bg="#0D121B", font=font_body(8), anchor="w", justify="left", wraplength=420,
+        ).pack(fill="x", pady=(4, 8))
+
+        def _open_ai_studio():
+            try:
+                import webbrowser
+                webbrowser.open("https://aistudio.google.com/apikey")
+            except Exception:
+                pass
+
+        tk.Button(
+            gpad, text="🌐  Google AI Studio'yu Aç (Ücretsiz API Anahtarı Al)",
+            command=_open_ai_studio, bg="#1B2433", fg=C_PRI,
+            activebackground=C_PRI, activeforeground="#050608",
+            font=font_body_bold(9), borderwidth=0, pady=6, cursor="hand2",
+        ).pack(fill="x")
 
         config = load_app_config()
         tk.Label(pad, text="GEMINI API KEY", fg=C_SUBTEXT, bg=C_CARD, font=font_body_bold(9), anchor="w").pack(fill="x")
