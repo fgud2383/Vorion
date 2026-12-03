@@ -488,12 +488,18 @@ public class MainActivity extends AppCompatActivity {
                     NotificationChannel ch = new NotificationChannel(channelId, "V.O.R.I.O.N Bildirimleri", NotificationManager.IMPORTANCE_HIGH);
                     nm.createNotificationChannel(ch);
                 }
+                android.graphics.Bitmap largeIcon = null;
+                try {
+                    largeIcon = android.graphics.BitmapFactory.decodeResource(getResources(), R.mipmap.ic_launcher);
+                } catch (Exception ignored) {}
                 NotificationCompat.Builder nb = new NotificationCompat.Builder(MainActivity.this, channelId)
-                        .setSmallIcon(R.mipmap.ic_launcher)
+                        .setSmallIcon(R.drawable.ic_stat_vorion)
+                        .setColor(0xFFF5A623)
                         .setContentTitle(title == null || title.isEmpty() ? "V.O.R.I.O.N" : title)
                         .setContentText(body == null ? "" : body)
                         .setPriority(NotificationCompat.PRIORITY_HIGH)
                         .setAutoCancel(true);
+                if (largeIcon != null) nb.setLargeIcon(largeIcon);
                 nm.notify((int) (System.currentTimeMillis() & 0x7fffffff), nb.build());
             } catch (Exception ignored) {}
         }
@@ -753,13 +759,18 @@ public class MainActivity extends AppCompatActivity {
                 new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
                     try {
                         if (nm == null) return;
-                        android.app.Notification.Builder nb = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
-                                ? new android.app.Notification.Builder(MainActivity.this, chId)
-                                : new android.app.Notification.Builder(MainActivity.this);
-                        nb.setContentTitle(t)
-                          .setContentText(b)
-                          .setSmallIcon(android.R.drawable.ic_dialog_info)
-                          .setAutoCancel(true);
+                        android.graphics.Bitmap largeIcon = null;
+                        try {
+                            largeIcon = android.graphics.BitmapFactory.decodeResource(getResources(), R.mipmap.ic_launcher);
+                        } catch (Exception ignored) {}
+                        NotificationCompat.Builder nb = new NotificationCompat.Builder(MainActivity.this, chId)
+                                .setContentTitle(t)
+                                .setContentText(b)
+                                .setSmallIcon(R.drawable.ic_stat_vorion)
+                                .setColor(0xFFF5A623)
+                                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                                .setAutoCancel(true);
+                        if (largeIcon != null) nb.setLargeIcon(largeIcon);
                         nm.notify((int) (System.currentTimeMillis() & 0x7fffffff), nb.build());
                     } catch (Exception ignored) {}
                 }, delayMs);

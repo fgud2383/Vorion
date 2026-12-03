@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- V.O.R.I.O.N Shield Ring + Sharp Geometric V Emblem (Monochrome alpha for Android Status Bar, tinted #F5A623 Gold) -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.6"
+        android:pathData="M12,2.2 L20.4,7 L20.4,17 L12,21.8 L3.6,17 L3.6,7 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M7.4,7.6 L10.0,7.6 L12.0,13.6 L14.0,7.6 L16.6,7.6 L13.1,17.2 L10.9,17.2 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M12,4.4 L12.8,5.8 L12,7.0 L11.2,5.8 Z" />
+</vector>

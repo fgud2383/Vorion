@@ -6,6 +6,8 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.os.Build;
 import android.os.IBinder;
 
@@ -13,13 +15,14 @@ import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
 
 /**
- * V.O.R.I.O.N v2.1.0 — Android Doze Mode Koruması (Hafif Foreground Service)
+ * V.O.R.I.O.N v3.8 — Android Doze Mode Koruması (Hafif Foreground Service)
  * Sessiz kalıcı durum bildirimiyle Bildirim Köprüsü ve Bulut Senkronizasyonunun
  * Android pil optimizasyonu tarafından kapatılmasını engeller.
  */
 public class VorionForegroundService extends Service {
     private static final String CHANNEL_ID = "vorion_bg_sync";
     private static final int NOTIF_ID = 2101;
+    private static final int VORION_GOLD_COLOR = 0xFFF5A623;
 
     @Override
     public void onCreate() {
@@ -35,15 +38,24 @@ public class VorionForegroundService extends Service {
                 this, 0, openIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
-        Notification notif = new NotificationCompat.Builder(this, CHANNEL_ID)
-                .setSmallIcon(R.mipmap.ic_launcher)
-                .setContentTitle("V.O.R.I.O.N v2.1 Aktif")
-                .setContentText("Hibrit bulut senkronizasyonu ve bildirim köprüsü hazır.")
+        Bitmap largeIcon = null;
+        try {
+            largeIcon = BitmapFactory.decodeResource(getResources(), R.mipmap.ic_launcher);
+        } catch (Exception ignored) {}
+
+        NotificationCompat.Builder nb = new NotificationCompat.Builder(this, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_stat_vorion)
+                .setColor(VORION_GOLD_COLOR)
+                .setContentTitle("V.O.R.I.O.N v3.8 Aktif")
+                .setContentText("PC bağlantısı ve bildirim köprüsü hazır.")
                 .setPriority(NotificationCompat.PRIORITY_MIN)
                 .setOngoing(true)
                 .setSilent(true)
-                .setContentIntent(pi)
-                .build();
+                .setContentIntent(pi);
+        if (largeIcon != null) {
+            nb.setLargeIcon(largeIcon);
+        }
+        Notification notif = nb.build();
         startForeground(NOTIF_ID, notif);
         return START_STICKY;
     }

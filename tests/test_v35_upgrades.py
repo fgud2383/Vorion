@@ -13,7 +13,7 @@ class TestVorionV35Upgrades(unittest.TestCase):
     def test_main_py_no_unbound_local_re_in_on_text_command(self):
         import re as _regex
         src = (ROOT / "main.py").read_text(encoding="utf-8")
-        m = _regex.search(r"    def _on_text_command\(self, text: str\):[\s\S]*?(?=\n    def _stop_music\()", src)
+        m = _regex.search(r"    def _on_text_command\(self, text: str[^)]*\):[\s\S]*?(?=\n    def _stop_music\()", src)
         self.assertIsNotNone(m, "_on_text_command bulunamadı")
         fn_src = m.group(0)
         # Metodu bağımsız bir sınıf bloğu olarak sözdizimi doğrulaması yap (Python 3.8+ uyumlu)
@@ -413,6 +413,90 @@ class TestVorionV35Upgrades(unittest.TestCase):
             self.assertTrue(any(p == 100 for p, _, _ in progress_events))
             if auto_updater.sys.platform.startswith("win"):
                 mock_startfile.assert_called_once()
+
+    def test_v38_gemini_chat_ux_attachments_sessions_and_android_notif(self):
+        import tempfile
+        import xml.etree.ElementTree as ET
+        from unittest import mock
+
+        # 1. Android bildirim sürümü (v3.8) ve siyah-sarı V.O.R.I.O.N sembolü
+        fg_src = (ROOT / "android_app/app/src/main/java/com/vorionrobotics/vorion/VorionForegroundService.java").read_text(encoding="utf-8")
+        self.assertIn("V.O.R.I.O.N v3.8 Aktif", fg_src)
+        self.assertNotIn("v2.1 Aktif", fg_src)
+        self.assertIn("R.drawable.ic_stat_vorion", fg_src)
+        self.assertIn("0xFFF5A623", fg_src)
+        self.assertIn("setLargeIcon", fg_src)
+
+        ma_src = (ROOT / "android_app/app/src/main/java/com/vorionrobotics/vorion/MainActivity.java").read_text(encoding="utf-8")
+        self.assertIn("R.drawable.ic_stat_vorion", ma_src)
+        self.assertIn("0xFFF5A623", ma_src)
+
+        ico_xml = ROOT / "android_app/app/src/main/res/drawable/ic_stat_vorion.xml"
+        self.assertTrue(ico_xml.exists())
+        ET.fromstring(ico_xml.read_text(encoding="utf-8"))
+
+        # 2. Sohbet oturumları: oluşturma, ekli mesaj, düzenleme, beğeni, sabitleme, silme
+        from services import chat_sessions
+        with tempfile.TemporaryDirectory() as td:
+            sf = Path(td) / "chat_sessions.json"
+            with mock.patch.object(chat_sessions, "_sessions_file", return_value=sf):
+                s = chat_sessions.create_session("Yeni Sohbet")
+                m1 = chat_sessions.append_message(
+                    s["id"], "you", "Ders programımı analiz et",
+                    attachments=[{"path": str(Path(td) / "ders.png"), "name": "ders.png", "kind": "image"}],
+                )
+                m2 = chat_sessions.append_message(s["id"], "ai", "Pazartesi 09:00 Mukavemet")
+                self.assertTrue(chat_sessions.update_message(s["id"], m1["id"], "Ders programımı detaylı çıkar"))
+                self.assertTrue(chat_sessions.set_feedback(s["id"], m2["id"], "up"))
+                self.assertTrue(chat_sessions.toggle_pin(s["id"]))
+                self.assertTrue(chat_sessions.rename_session(s["id"], "Ders Programım"))
+                loaded = chat_sessions.get_session(s["id"])
+                self.assertEqual(loaded["title"], "Ders Programım")
+                self.assertTrue(loaded["pinned"])
+                self.assertEqual(loaded["messages"][0]["text"], "Ders programımı detaylı çıkar")
+                self.assertEqual(loaded["messages"][1]["feedback"], "up")
+                md = chat_sessions.format_session_markdown(loaded)
+                self.assertIn("# Ders Programım", md)
+                self.assertTrue(chat_sessions.delete_session(s["id"]))
+
+        # 3. Multimodal Gemini Vision / PDF analizi
+        from services import gemini_extended
+        with tempfile.TemporaryDirectory() as td:
+            img_p = Path(td) / "schedule.png"
+            img_p.write_bytes(b"\x89PNG\r\n\x1a\nfakepng")
+            fake_resp = mock.Mock(text="Pazartesi 10:00 Dinamik")
+            fake_cli = mock.Mock()
+            fake_cli.models.generate_content.return_value = fake_resp
+            with mock.patch.object(gemini_extended, "_get_cached_client", return_value=fake_cli):
+                res = gemini_extended.gemini_chat_multimodal(
+                    "Bu ders programını oku",
+                    [{"path": str(img_p), "name": "schedule.png", "kind": "image"}],
+                    api_key="test-key",
+                )
+                self.assertTrue(res["ok"])
+                self.assertIn("Dinamik", res["reply"])
+
+        # 4. Masaüstü UI: sol geçmiş çubuğu, sağ üst butonlar + ⋮ menü, Ctrl+V, ekler, düzenleme, beğeni, dinamik yörünge sembolü
+        ui_src = (ROOT / "ui.py").read_text(encoding="utf-8")
+        ast.parse(ui_src)
+        for tok in (
+            "self._chat_sidebar",
+            "self._zen_three_dots_btn",
+            "def _open_chat_three_dots_menu(",
+            "def _on_zen_paste(",
+            "def _attach_chat_files(",
+            "def _begin_edit_message(",
+            "def show_ai_activity(",
+            "def _tick_ai_activity(",
+            "def _open_images_gallery_modal(",
+            '"👍"', '"👎"', '"↻"', '"📋"', '"•••"',
+            "✏️ Yeni Sohbet", "🖼️ Resimler", "📓 Not Defteri",
+        ):
+            self.assertIn(tok, ui_src, f"ui.py yeni sohbet özelliği eksik: {tok}")
+
+        main_src = (ROOT / "main.py").read_text(encoding="utf-8")
+        ast.parse(main_src)
+        self.assertIn("gemini_chat_multimodal", main_src)
 
 
 if __name__ == "__main__":

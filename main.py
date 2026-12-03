@@ -527,10 +527,49 @@ class VorionLive:
                 pass
         return False
 
-    def _on_text_command(self, text: str):
+    def _on_text_command(self, text: str, attachments: list | None = None, skip_user_echo: bool = False):
         if self._paused:
             return
-        self.ui.write_log(f"Siz: {text}")
+        if not skip_user_echo:
+            self.ui.write_log(f"Siz: {text}")
+
+        _act_show = getattr(self.ui, "show_ai_activity", None)
+        _act_hide = getattr(self.ui, "hide_ai_activity", None)
+
+        # Sohbete eklenen resim / PDF / belge analizi (Gemini Vision & Native PDF)
+        if attachments:
+            has_img = any(str(a.get("kind") or "") == "image" for a in attachments)
+            has_pdf = any(str(a.get("name") or "").lower().endswith(".pdf") for a in attachments)
+            status_lbl = (
+                "Görsel analiz ediliyor..." if has_img
+                else ("PDF belgesi okunuyor..." if has_pdf else "Dosya inceleniyor...")
+            )
+            if callable(_act_show):
+                _act_show(status_lbl)
+            try:
+                from services import gemini_extended
+                res = gemini_extended.gemini_chat_multimodal(
+                    text,
+                    attachments,
+                    system_instruction=load_system_prompt(),
+                )
+                if res.get("ok") and res.get("reply"):
+                    reply_txt = str(res["reply"]).strip()
+                    self._last_ai_turn_ts = time.monotonic()
+                    self.ui.write_log(f"VORION: {reply_txt}")
+                    self._mascot_say(reply_txt[:140], duration_ms=5500)
+                else:
+                    err_m = str(res.get("error") or "Görsel/belge analiz edilemedi.")
+                    self.ui.write_log(f"ERR: {err_m}")
+            except Exception as exc:
+                self.ui.write_log(f"ERR: Dosya analiz hatası: {exc}")
+            finally:
+                if callable(_act_hide):
+                    _act_hide()
+            return
+
+        if callable(_act_show):
+            _act_show("Düşünüyor...")
 
         # Son paylaşılan YouTube linkini bağlamda hatırla
         try:

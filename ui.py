@@ -977,37 +977,153 @@ class VorionUI:
         # Bottom Command Bar (Komuta Merkezi görünümünde gösterilir)
         self._build_bottom_command_bar(root_v)
 
-        # ── CLAUDE & GEMINI İLHAMLI SADE GÖRÜNÜM (ZEN — VARSAYILAN) ──────────
+        # ── CLAUDE & GEMINI İLHAMLI MODERN YUMUŞAK GÖRÜNÜM (ZEN — VARSAYILAN) ──
         self._zen_stage = tk.Frame(root_v, bg=C_BG)
-        zen_center = tk.Frame(self._zen_stage, bg=C_BG)
-        zen_center.pack(fill="both", expand=True, padx=40, pady=(14, 18))
+        self._active_session_id = ""
+        self._pending_attachments: list[dict] = []
+        self._editing_msg_id: str | None = None
+        self._last_user_prompt: str = ""
+        self._last_sys_log_line: str = ""
+        self._chat_sidebar_visible = True
+        self._ai_activity_active = False
+        self._ai_activity_angle = 0.0
+        self._ai_activity_after_id = None
+        self._three_dots_popup = None
 
-        # Ortalanmış ferah sütun (max ~860px genişlik)
+        # Ana yatay düzen: Sol Geçmiş Kenar Çubuğu + Sağ Sohbet Alanı
+        zen_body = tk.Frame(self._zen_stage, bg=C_BG)
+        zen_body.pack(fill="both", expand=True)
+
+        # ── SOL KENAR ÇUBUĞU (Gemini tarzı: Yeni Sohbet, Resimler, Not Defterleri, Geçmiş) ──
+        self._chat_sidebar = tk.Frame(
+            zen_body, bg=C_PANEL, width=238,
+            highlightthickness=1, highlightbackground=C_BORDER,
+        )
+        self._chat_sidebar.pack(side="left", fill="y")
+        self._chat_sidebar.pack_propagate(False)
+
+        sb_top = tk.Frame(self._chat_sidebar, bg=C_PANEL, padx=10, pady=10)
+        sb_top.pack(fill="x")
+
+        def _sb_nav_btn(parent, text, cmd, accent=False):
+            b = tk.Button(
+                parent, text=text, command=cmd, anchor="w",
+                fg="#050608" if accent else C_TEXT,
+                bg=C_PRI if accent else C_PANEL,
+                activeforeground="#050608" if accent else C_PRI,
+                activebackground=C_GOLD if accent else C_HOVER,
+                font=font_body_bold(9), borderwidth=0, cursor="hand2",
+                padx=12, pady=7,
+            )
+            b.pack(fill="x", pady=2)
+            return b
+
+        _sb_nav_btn(sb_top, "✏️   Yeni sohbet", self._new_chat_session, accent=True)
+        _sb_nav_btn(sb_top, "🖼️   Resimler", self._open_images_gallery_modal)
+        _sb_nav_btn(sb_top, "📓   Not defteri", lambda: self._switch_nav("study"))
+        _sb_nav_btn(sb_top, "📅   Planlandı", self._open_university_schedule_modal)
+
+        tk.Frame(self._chat_sidebar, bg=C_DIVIDER, height=1).pack(fill="x", padx=12, pady=(2, 6))
+
+        # Geçmiş Sohbetler Arama + Liste Başlığı
+        sb_hist_hdr = tk.Frame(self._chat_sidebar, bg=C_PANEL, padx=12)
+        sb_hist_hdr.pack(fill="x", pady=(0, 4))
+        tk.Label(sb_hist_hdr, text="GEÇMİŞ SOHBETLER", fg=C_MID, bg=C_PANEL, font=font_body_bold(7)).pack(side="left")
+
+        sb_search_wrap = tk.Frame(self._chat_sidebar, bg=C_CARD, highlightbackground=C_BORDER, highlightthickness=1)
+        sb_search_wrap.pack(fill="x", padx=10, pady=(0, 6))
+        self._sb_search_var = tk.StringVar()
+        sb_search = tk.Entry(
+            sb_search_wrap, textvariable=self._sb_search_var,
+            fg=C_TEXT, bg=C_CARD, insertbackground=C_PRI,
+            borderwidth=0, font=font_body(8),
+        )
+        sb_search.pack(fill="x", padx=8, pady=5)
+        self._sb_search_var.trace_add("write", lambda *_: self._refresh_chat_sidebar())
+
+        # Kaydırılabilir Geçmiş Sohbetler Listesi
+        sb_list_wrap = tk.Frame(self._chat_sidebar, bg=C_PANEL)
+        sb_list_wrap.pack(fill="both", expand=True, padx=6, pady=(0, 8))
+        sb_canvas = tk.Canvas(sb_list_wrap, bg=C_PANEL, highlightthickness=0, borderwidth=0)
+        sb_scroll = tk.Scrollbar(
+            sb_list_wrap, orient="vertical", command=sb_canvas.yview,
+            bg=C_HOVER, troughcolor=C_PANEL, width=5, borderwidth=0, highlightthickness=0,
+        )
+        self._sb_sessions_inner = tk.Frame(sb_canvas, bg=C_PANEL)
+        self._sb_sessions_inner.bind(
+            "<Configure>", lambda _e: sb_canvas.configure(scrollregion=sb_canvas.bbox("all")),
+        )
+        self._sb_canvas_win = sb_canvas.create_window((0, 0), window=self._sb_sessions_inner, anchor="nw")
+        sb_canvas.bind("<Configure>", lambda e: sb_canvas.itemconfigure(self._sb_canvas_win, width=e.width))
+        sb_canvas.configure(yscrollcommand=sb_scroll.set)
+        sb_canvas.pack(side="left", fill="both", expand=True)
+        sb_scroll.pack(side="right", fill="y")
+
+        # ── SAĞ ANA SOHBET ALANI ────────────────────────────────────────────
+        zen_center = tk.Frame(zen_body, bg=C_BG)
+        zen_center.pack(side="left", fill="both", expand=True, padx=24, pady=(10, 14))
+
+        # Üst Bar: Sol (Sidebar aç/kapa + Selamlama) · Sağ (Yeni Sohbet, Resimler, Not Defteri, ⋮)
+        z_topbar = tk.Frame(zen_center, bg=C_BG)
+        z_topbar.pack(fill="x", pady=(0, 6))
+
+        tk.Button(
+            z_topbar, text="☰", command=self._toggle_chat_sidebar,
+            fg=C_SUBTEXT, bg=C_PANEL, activeforeground=C_PRI, activebackground=C_HOVER,
+            font=font_body_bold(11), borderwidth=0, cursor="hand2",
+            highlightthickness=1, highlightbackground=C_BORDER, padx=9, pady=3,
+        ).pack(side="left", padx=(0, 10))
+
+        self._zen_greet_lbl = tk.Label(
+            z_topbar, text="✦  Merhaba, bugün ne yapalım?",
+            fg=C_TEXT, bg=C_BG, font=font_display(17), anchor="w",
+        )
+        self._zen_greet_lbl.pack(side="left")
+
+        # Sağ Üst Hızlı Butonlar + Üç Nokta Menüsü (⋮)
+        z_top_right = tk.Frame(z_topbar, bg=C_BG)
+        z_top_right.pack(side="right")
+
+        self._zen_three_dots_btn = tk.Button(
+            z_top_right, text="⋮", command=lambda: self._open_chat_three_dots_menu(self._zen_three_dots_btn),
+            fg=C_TEXT, bg=C_PANEL, activeforeground=C_PRI, activebackground=C_HOVER,
+            font=font_body_bold(13), borderwidth=0, cursor="hand2",
+            highlightthickness=1, highlightbackground=C_BORDER, padx=9, pady=2,
+        )
+        self._zen_three_dots_btn.pack(side="right", padx=(6, 0))
+
+        def _top_pill(txt, cmd):
+            b = tk.Button(
+                z_top_right, text=txt, command=cmd,
+                fg=C_TEXT, bg=C_PANEL, activeforeground="#050608", activebackground=C_PRI,
+                font=font_body_bold(8), borderwidth=0, cursor="hand2",
+                highlightthickness=1, highlightbackground=C_BORDER, padx=10, pady=5,
+            )
+            b.pack(side="right", padx=3)
+            return b
+
+        _top_pill("📓 Not Defteri", lambda: self._switch_nav("study"))
+        _top_pill("🖼️ Resimler", self._open_images_gallery_modal)
+        _top_pill("✏️ Yeni Sohbet", self._new_chat_session)
+
+        self._zen_state_pill = tk.Label(
+            z_top_right, text="● Dinliyor", fg=C_PRI, bg=C_BG, font=font_body_bold(8),
+        )
+        self._zen_state_pill.pack(side="right", padx=(0, 8))
+
+        # Ortalanmış ferah sütun (max ~880px genişlik)
         zen_col = tk.Frame(zen_center, bg=C_BG, width=860)
         zen_col.pack(fill="y", expand=True)
         zen_col.pack_propagate(False)
         self._zen_col = zen_col
 
         def _resize_zen_col(ev):
-            target_w = min(860, max(540, ev.width - 48))
+            target_w = min(880, max(520, ev.width - 36))
             if abs(zen_col.winfo_width() - target_w) > 8:
                 zen_col.configure(width=target_w)
         zen_center.bind("<Configure>", _resize_zen_col)
 
-        # Karşılama & Durum Satırı (temiz, çerçevesiz)
-        z_hero = tk.Frame(zen_col, bg=C_BG)
-        z_hero.pack(fill="x", pady=(6, 10))
-        self._zen_greet_lbl = tk.Label(
-            z_hero, text="✦  Merhaba, bugün ne yapalım?",
-            fg=C_TEXT, bg=C_BG, font=font_display(20), anchor="w",
-        )
-        self._zen_greet_lbl.pack(side="left")
-        self._zen_state_pill = tk.Label(
-            z_hero, text="● Dinliyor", fg=C_PRI, bg=C_BG, font=font_body_bold(9),
-        )
-        self._zen_state_pill.pack(side="right", pady=(6, 0))
-
-        # Gemini & Antigravity İlhamlı Ultra-Sade Karşılama (Mod kalabalığı kaldırıldı)
+        # Gemini & Antigravity İlhamlı Ultra-Sade Karşılama
         self._expert_chip_btns: dict[str, tk.Button] = {}
         self._lang_coach_var = tk.StringVar(value=self._lang_coach_target)
         self._lang_coach_menu = tk.OptionMenu(
@@ -1016,9 +1132,36 @@ class VorionUI:
             command=self._on_lang_coach_change,
         )
 
-        # Pill-Shaped Sohbet Giriş Çubuğu (altta sabit, taşmaz)
+        # Pill-Shaped Yumuşak Sohbet Giriş Çubuğu (altta sabit, taşmaz)
         zen_input_outer = tk.Frame(zen_col, bg=C_BG)
-        zen_input_outer.pack(side="bottom", fill="x", pady=(10, 0))
+        zen_input_outer.pack(side="bottom", fill="x", pady=(8, 0))
+
+        # Dinamik V.O.R.I.O.N İşlem Sembolü (Yörünge Çekirdeği + Canlı Durum Metni)
+        self._ai_activity_frame = tk.Frame(zen_input_outer, bg=C_BG)
+        self._ai_activity_canvas = tk.Canvas(
+            self._ai_activity_frame, width=30, height=30, bg=C_BG, highlightthickness=0,
+        )
+        self._ai_activity_canvas.pack(side="left", padx=(4, 8))
+        self._ai_activity_lbl = tk.Label(
+            self._ai_activity_frame, text="V.O.R.I.O.N düşünüyor...",
+            fg=C_PRI, bg=C_BG, font=font_body_bold(9),
+        )
+        self._ai_activity_lbl.pack(side="left")
+
+        # Mesaj Düzenleme Bilgi Çubuğu (yalnızca düzenleme modundayken görünür)
+        self._chat_edit_bar = tk.Frame(zen_input_outer, bg=C_CARD, highlightbackground=C_PRI, highlightthickness=1)
+        self._chat_edit_lbl = tk.Label(
+            self._chat_edit_bar, text="✏️ Mesaj düzenleniyor — Enter ile tekrar gönder",
+            fg=C_PRI, bg=C_CARD, font=font_body_bold(8),
+        )
+        self._chat_edit_lbl.pack(side="left", padx=10, pady=4)
+        tk.Button(
+            self._chat_edit_bar, text="✕ İptal", command=self._cancel_edit_message,
+            fg=C_SUBTEXT, bg=C_PANEL, font=font_body_bold(8), borderwidth=0, cursor="hand2", padx=8, pady=2,
+        ).pack(side="right", padx=6, pady=3)
+
+        # Ekli Resim / PDF / Dosya Önizleme Şeridi
+        self._chat_attach_strip = tk.Frame(zen_input_outer, bg=C_BG)
 
         # Kompakt Sesli Özet (Audio Briefing) Oynatıcı (aktifken görünür)
         self._briefing_bar = tk.Frame(zen_input_outer, bg=C_PANEL, highlightbackground=C_PRI, highlightthickness=1)
@@ -1034,8 +1177,9 @@ class VorionUI:
         )
         self._briefing_rate_btn.pack(side="right", padx=4, pady=4)
 
-        pill = tk.Frame(zen_input_outer, bg=C_PANEL, highlightbackground=C_BORDER, highlightthickness=1)
-        pill.pack(fill="x", pady=(6, 0))
+        # Yumuşak Hatlı Pill Çerçeve
+        pill = tk.Frame(zen_input_outer, bg=C_PANEL, highlightbackground=C_BORDER, highlightthickness=1, padx=4, pady=3)
+        pill.pack(fill="x", pady=(4, 0))
         self._zen_pill = pill
 
         self._zen_plus_btn = tk.Button(
@@ -1043,27 +1187,39 @@ class VorionUI:
             fg=C_PRI, bg=C_CARD, activeforeground="#050608", activebackground=C_PRI,
             font=font_display(14), borderwidth=0, cursor="hand2", width=3,
         )
-        self._zen_plus_btn.pack(side="left", padx=(8, 6), pady=7)
+        self._zen_plus_btn.pack(side="left", padx=(6, 4), pady=5)
+
+        self._zen_attach_btn = tk.Button(
+            pill, text="📎", command=self._attach_chat_files,
+            fg=C_SUBTEXT, bg=C_PANEL, activeforeground=C_PRI, activebackground=C_HOVER,
+            font=font_body_bold(11), borderwidth=0, cursor="hand2", padx=6, pady=4,
+        )
+        self._zen_attach_btn.pack(side="left", padx=(0, 4), pady=5)
 
         self._zen_send_btn = tk.Button(
-            pill, text="Gönder ↑", command=self._on_zen_submit,
+            pill, text="↑", command=self._on_zen_submit,
             fg="#050608", bg=C_PRI, activeforeground="#050608", activebackground=C_GOLD,
-            font=font_body_bold(9), borderwidth=0, cursor="hand2", padx=16, pady=7,
+            font=font_display(13), borderwidth=0, cursor="hand2", padx=13, pady=4,
         )
-        self._zen_send_btn.pack(side="right", padx=(6, 8), pady=7)
+        self._zen_send_btn.pack(side="right", padx=(6, 6), pady=5)
 
+        # Çok satırlı, Ctrl+V (metin + resim) destekli yumuşak sohbet giriş kutusu
+        self._zen_placeholder = "V.O.R.I.O.N'a sor, resim/PDF ekle veya Ctrl+V ile yapıştır..."
         self._zen_input_var = tk.StringVar()
-        self._zen_entry = tk.Entry(
-            pill, textvariable=self._zen_input_var,
-            fg=C_SUBTEXT, bg=C_PANEL, insertbackground=C_PRI,
-            borderwidth=0, font=font_body(11),
+        self._zen_entry = tk.Text(
+            pill, height=1, fg=C_SUBTEXT, bg=C_PANEL, insertbackground=C_PRI,
+            borderwidth=0, highlightthickness=0, wrap="word", font=font_body(11),
+            padx=6, pady=7, undo=True,
         )
-        self._zen_entry.pack(side="left", fill="both", expand=True, ipady=8, padx=4)
-        self._zen_entry.insert(0, "V.O.R.I.O.N'a sor, komut ver veya YouTube/Web linki yapıştır...")
+        self._zen_entry.pack(side="left", fill="both", expand=True, padx=2)
+        self._zen_entry.insert("1.0", self._zen_placeholder)
         self._zen_entry.bind("<FocusIn>", self._on_zen_focus_in)
         self._zen_entry.bind("<FocusOut>", self._on_zen_focus_out)
-        self._zen_entry.bind("<Return>", self._on_zen_submit)
-        self._zen_entry.bind("<KP_Enter>", self._on_zen_submit)
+        self._zen_entry.bind("<Return>", self._on_zen_return_key)
+        self._zen_entry.bind("<KP_Enter>", self._on_zen_return_key)
+        self._zen_entry.bind("<Control-v>", self._on_zen_paste)
+        self._zen_entry.bind("<Control-V>", self._on_zen_paste)
+        self._zen_entry.bind("<KeyRelease>", self._auto_resize_zen_entry)
 
         # Ortalanmış Ferah Sohbet Akışı (çerçevesiz, bol boşluklu, Markdown destekli)
         zen_chat_wrap = tk.Frame(zen_col, bg=C_BG)
@@ -1083,6 +1239,7 @@ class VorionUI:
         self._zen_chat_text.pack(side="left", fill="both", expand=True)
         self._configure_zen_chat_tags()
         self._zen_chat_text.configure(state="disabled")
+        self.root.after(200, self._init_chat_sessions_ui)
 
         # ── KOMUTA MERKEZİ (SERBEST SOLA/SAĞA/YUKARI/AŞAĞI SÜRÜKLE-BIRAK HUD) ─
         grid = tk.Frame(root_v, bg=C_BG)
@@ -4431,12 +4588,23 @@ class VorionUI:
             pass
 
     def _write_log_main(self, text: str):
-        self.typing_queue.append(text)
         tl = text.lower()
+        # Üst üste aynı sistem durumunun (ör. "VORION hazır. Dinliyorum...") tekrar spamlanmasını önle
+        if tl.startswith("sys:"):
+            norm_sys = text.strip()
+            if norm_sys == getattr(self, "_last_sys_log_line", ""):
+                return
+            self._last_sys_log_line = norm_sys
+        else:
+            self._last_sys_log_line = ""
+        self.typing_queue.append(text)
         if tl.startswith("siz:") or tl.startswith("you:"):
             self.mark_user_activity(True)
             self.set_state("THINKING")
+        elif tl.startswith("vorion:"):
+            self.hide_ai_activity()
         elif tl.startswith("err:") or "error" in tl:
+            self.hide_ai_activity()
             self._error_hold_until = time.time() + 8.0
             self.set_state("ERROR")
             self.write_debug(text, level="ERROR")
@@ -5330,38 +5498,194 @@ class VorionUI:
                     t.insert(tk.END, p, "ai_body")
             t.insert(tk.END, "\n")
 
-    def _append_zen_message(self, text: str, tag: str):
+    def _append_zen_message(
+        self,
+        text: str,
+        tag: str,
+        *,
+        attachments: list[dict] | None = None,
+        msg_id: str = "",
+        persist: bool = True,
+        ts_override: str = "",
+        feedback_init: str = "",
+    ):
         t = self._zen_chat_text
         t.configure(state="normal")
+        ts_str = ts_override or time.strftime("%H:%M")
+
+        # Kalıcı sohbet geçmişine kaydet (Gizli/Geçici sohbet kapalıysa)
+        saved_id = msg_id
+        if persist and tag in ("you", "ai") and not getattr(self, "_ephemeral_chat", False):
+            try:
+                from services import chat_sessions
+                if not getattr(self, "_active_session_id", ""):
+                    s = chat_sessions.create_session("Yeni Sohbet")
+                    self._active_session_id = s["id"]
+                clean_body = text.split(":", 1)[1].strip() if ":" in text else text
+                rec = chat_sessions.append_message(
+                    self._active_session_id, tag, clean_body,
+                    attachments=attachments, msg_id=msg_id,
+                )
+                saved_id = rec.get("id", saved_id)
+                self.root.after(40, self._refresh_chat_sidebar)
+            except Exception:
+                pass
+
         if tag == "you":
             body = text.split(":", 1)[1].strip() if ":" in text else text
-            t.insert(tk.END, f"\nSiz  ·  {time.strftime('%H:%M')}\n", "you_lbl")
-            t.insert(tk.END, body + "\n", "you_body")
+            if body:
+                self._last_user_prompt = body
+            # Sağ hizalı yumuşak kullanıcı mesaj balonu + Kopyala & Düzenle butonları
+            row = tk.Frame(t, bg=C_BG)
+            bubble_outer = tk.Frame(row, bg=C_BG)
+            bubble_outer.pack(side="right", padx=(60, 6), pady=(6, 2))
+
+            bubble = tk.Frame(
+                bubble_outer, bg=C_CARD,
+                highlightthickness=1, highlightbackground=C_BORDER, padx=14, pady=9,
+            )
+            bubble.pack(anchor="e")
+
+            # Ekli görsel önizlemeleri / dosya çipleri
+            if attachments:
+                att_row = tk.Frame(bubble, bg=C_CARD)
+                att_row.pack(anchor="e", pady=(0, 6 if body else 0))
+                for att in attachments:
+                    ap = str(att.get("path") or "")
+                    aname = str(att.get("name") or Path(ap).name)
+                    if att.get("kind") == "image" and ap and Path(ap).exists():
+                        try:
+                            im = Image.open(ap)
+                            im.thumbnail((180, 120), Image.Resampling.LANCZOS)
+                            ph = ImageTk.PhotoImage(im)
+                            self._zen_img_refs.append(ph)
+                            tk.Label(att_row, image=ph, bg=C_PANEL, highlightthickness=1, highlightbackground=C_PRI).pack(side="left", padx=3)
+                        except Exception:
+                            tk.Label(att_row, text=f"🖼️ {aname[:28]}", fg=C_PRI, bg=C_PANEL, font=font_body_bold(8), padx=8, pady=4).pack(side="left", padx=3)
+                    else:
+                        tk.Label(att_row, text=f"📄 {aname[:28]}", fg=C_PRI, bg=C_PANEL, font=font_body_bold(8), padx=8, pady=4).pack(side="left", padx=3)
+
+            if body:
+                tk.Label(
+                    bubble, text=body, fg=C_TEXT, bg=C_CARD,
+                    font=font_body(10), justify="left", anchor="w", wraplength=520,
+                ).pack(anchor="w")
+
+            # Alt mini aksiyon çubuğu: saat · 📋 Kopyala · ✏️ Düzenle
+            u_acts = tk.Frame(bubble_outer, bg=C_BG)
+            u_acts.pack(anchor="e", pady=(2, 0))
+            tk.Label(u_acts, text=ts_str, fg=C_MID, bg=C_BG, font=font_body(7)).pack(side="left", padx=(0, 6))
+
+            def _copy_user(b=body, btn_ref=None):
+                try:
+                    self.root.clipboard_clear()
+                    self.root.clipboard_append(b)
+                    if btn_ref is not None:
+                        btn_ref.configure(text="✓", fg=C_GREEN)
+                        self.root.after(1200, lambda: btn_ref.configure(text="📋", fg=C_MID) if btn_ref.winfo_exists() else None)
+                except Exception:
+                    pass
+
+            u_cp = tk.Button(
+                u_acts, text="📋", fg=C_MID, bg=C_BG, activeforeground=C_PRI, activebackground=C_PANEL,
+                font=font_body(9), borderwidth=0, cursor="hand2", padx=4, pady=1,
+            )
+            u_cp.configure(command=lambda b=body, br=u_cp: _copy_user(b, br))
+            u_cp.pack(side="left", padx=1)
+
+            tk.Button(
+                u_acts, text="✏️", command=lambda b=body, mid=saved_id: self._begin_edit_message(b, mid),
+                fg=C_MID, bg=C_BG, activeforeground=C_PRI, activebackground=C_PANEL,
+                font=font_body(9), borderwidth=0, cursor="hand2", padx=4, pady=1,
+            ).pack(side="left", padx=1)
+
+            t.insert(tk.END, "\n")
+            t.window_create(tk.END, window=row, stretch=True)
+            t.insert(tk.END, "\n")
+
         elif tag == "ai":
             body = text.split(":", 1)[1].strip() if ":" in text else text
-            t.insert(tk.END, f"\n✦ V.O.R.I.O.N  ·  {time.strftime('%H:%M')}\n", "ai_lbl")
+            t.insert(tk.END, f"\n✦ V.O.R.I.O.N  ·  {ts_str}\n", "ai_lbl")
             self._insert_markdown_zen(t, body)
-            if len(body) > 24:
-                bar = tk.Frame(t, bg=C_BG)
-                for lbl, lvl in (
-                    ("🌱 Özüne İn", "simplify_10"),
-                    ("🔬 Derinlemesine", "technical"),
-                    ("⚡ Kısaca Özet", "executive"),
-                ):
-                    tk.Button(
-                        bar, text=lbl, command=lambda b=body, lv=lvl: self._rewrite_reply(b, lv),
-                        fg=C_SUBTEXT, bg=C_PANEL, activeforeground="#050608", activebackground=C_PRI,
-                        font=font_body(8), borderwidth=0, cursor="hand2",
-                        highlightthickness=1, highlightbackground=C_BORDER, padx=8, pady=2,
-                    ).pack(side="left", padx=(0, 5))
-                tk.Button(
-                    bar, text="🎧 Dinle", command=lambda b=body: self._play_audio_briefing(b, "VORION Yanıtı"),
-                    fg=C_PRI, bg=C_PANEL, activeforeground="#050608", activebackground=C_PRI,
-                    font=font_body_bold(8), borderwidth=0, cursor="hand2",
-                    highlightthickness=1, highlightbackground=C_PRI, padx=8, pady=2,
-                ).pack(side="left")
-                t.window_create(tk.END, window=bar)
-                t.insert(tk.END, "\n")
+
+            # Gemini tarzı yanıt aksiyon çubuğu: 👍 👎 ↻ 📋 🔊 •••
+            bar = tk.Frame(t, bg=C_BG, pady=4)
+            fb_state = {"val": feedback_init}
+
+            up_btn = tk.Button(
+                bar, text="👍",
+                fg=C_GREEN if feedback_init == "up" else C_SUBTEXT, bg=C_BG,
+                activeforeground=C_GREEN, activebackground=C_PANEL,
+                font=font_body(10), borderwidth=0, cursor="hand2", padx=6, pady=2,
+            )
+            dn_btn = tk.Button(
+                bar, text="👎",
+                fg=C_RED if feedback_init == "down" else C_SUBTEXT, bg=C_BG,
+                activeforeground=C_RED, activebackground=C_PANEL,
+                font=font_body(10), borderwidth=0, cursor="hand2", padx=6, pady=2,
+            )
+
+            def _toggle_fb(kind: str, mid=saved_id, ub=up_btn, db=dn_btn):
+                new_val = "" if fb_state["val"] == kind else kind
+                fb_state["val"] = new_val
+                ub.configure(fg=C_GREEN if new_val == "up" else C_SUBTEXT)
+                db.configure(fg=C_RED if new_val == "down" else C_SUBTEXT)
+                if mid and getattr(self, "_active_session_id", ""):
+                    try:
+                        from services import chat_sessions
+                        chat_sessions.set_feedback(self._active_session_id, mid, new_val)
+                    except Exception:
+                        pass
+
+            up_btn.configure(command=lambda: _toggle_fb("up"))
+            dn_btn.configure(command=lambda: _toggle_fb("down"))
+            up_btn.pack(side="left", padx=1)
+            dn_btn.pack(side="left", padx=1)
+
+            # ↻ Yeniden Üret
+            tk.Button(
+                bar, text="↻", command=self._regenerate_last_reply,
+                fg=C_SUBTEXT, bg=C_BG, activeforeground=C_PRI, activebackground=C_PANEL,
+                font=font_body_bold(11), borderwidth=0, cursor="hand2", padx=6, pady=2,
+            ).pack(side="left", padx=1)
+
+            # 📋 Kopyala
+            cp_btn = tk.Button(
+                bar, text="📋",
+                fg=C_SUBTEXT, bg=C_BG, activeforeground=C_PRI, activebackground=C_PANEL,
+                font=font_body(10), borderwidth=0, cursor="hand2", padx=6, pady=2,
+            )
+
+            def _copy_ai(b=body, br=cp_btn):
+                try:
+                    self.root.clipboard_clear()
+                    self.root.clipboard_append(b)
+                    br.configure(text="✓", fg=C_GREEN)
+                    self.root.after(1400, lambda: br.configure(text="📋", fg=C_SUBTEXT) if br.winfo_exists() else None)
+                except Exception:
+                    pass
+
+            cp_btn.configure(command=_copy_ai)
+            cp_btn.pack(side="left", padx=1)
+
+            # 🔊 Dinle
+            tk.Button(
+                bar, text="🔊", command=lambda b=body: self._play_audio_briefing(b, "VORION Yanıtı"),
+                fg=C_PRI, bg=C_BG, activeforeground=C_GOLD, activebackground=C_PANEL,
+                font=font_body(10), borderwidth=0, cursor="hand2", padx=6, pady=2,
+            ).pack(side="left", padx=1)
+
+            # ••• Daha Fazla (Özüne İn, Derinlemesine, Kısaca Özet, Not Defterine Ekle)
+            more_btn = tk.Button(
+                bar, text="•••",
+                fg=C_SUBTEXT, bg=C_BG, activeforeground=C_PRI, activebackground=C_PANEL,
+                font=font_body_bold(9), borderwidth=0, cursor="hand2", padx=6, pady=2,
+            )
+            more_btn.configure(command=lambda btn=more_btn, b=body: self._open_reply_more_menu(btn, b))
+            more_btn.pack(side="left", padx=2)
+
+            t.window_create(tk.END, window=bar)
+            t.insert(tk.END, "\n")
         elif tag == "err":
             t.insert(tk.END, f"⚠ {text}\n", "err")
         else:
@@ -5369,22 +5693,596 @@ class VorionUI:
         t.see(tk.END)
         t.configure(state="disabled")
 
+    def _get_zen_input_text(self) -> str:
+        raw = self._zen_entry.get("1.0", "end-1c")
+        if raw.strip() == getattr(self, "_zen_placeholder", ""):
+            return ""
+        return raw.strip()
+
+    def _set_zen_input_text(self, value: str):
+        self._zen_entry.delete("1.0", tk.END)
+        if value:
+            self._zen_entry.insert("1.0", value)
+            self._zen_entry.configure(fg=C_TEXT)
+        else:
+            self._zen_entry.insert("1.0", getattr(self, "_zen_placeholder", ""))
+            self._zen_entry.configure(fg=C_SUBTEXT)
+        self._auto_resize_zen_entry()
+
+    def _auto_resize_zen_entry(self, _e=None):
+        try:
+            txt = self._zen_entry.get("1.0", "end-1c")
+            lines = max(1, min(5, txt.count("\n") + 1 + len(txt) // 95))
+            if int(self._zen_entry.cget("height")) != lines:
+                self._zen_entry.configure(height=lines)
+        except Exception:
+            pass
+
     def _on_zen_focus_in(self, _e=None):
-        if self._zen_entry.get().startswith("V.O.R.I.O.N'a sor"):
-            self._zen_entry.delete(0, tk.END)
+        if self._zen_entry.get("1.0", "end-1c").strip() == getattr(self, "_zen_placeholder", ""):
+            self._zen_entry.delete("1.0", tk.END)
             self._zen_entry.configure(fg=C_TEXT)
 
     def _on_zen_focus_out(self, _e=None):
-        if not self._zen_entry.get().strip():
-            self._zen_entry.insert(0, "V.O.R.I.O.N'a sor, komut ver veya YouTube/Web linki yapıştır...")
+        if not self._zen_entry.get("1.0", "end-1c").strip():
+            self._zen_entry.insert("1.0", getattr(self, "_zen_placeholder", ""))
             self._zen_entry.configure(fg=C_SUBTEXT)
+            self._zen_entry.configure(height=1)
+
+    def _on_zen_return_key(self, event=None):
+        # Shift+Enter yeni satır ekler, Enter mesajı gönderir
+        if event is not None and (event.state & 0x0001):
+            return None
+        self._on_zen_submit()
+        return "break"
+
+    def _on_zen_paste(self, _event=None):
+        """Ctrl+V ile hem panodaki kopyalanmış metni hem de ekran görüntüsü/resmi doğrudan sohbete yapıştırır."""
+        self._on_zen_focus_in()
+        # 1. Panoda kopyalanmış resim veya dosya listesi var mı? (PIL ImageGrab)
+        try:
+            from PIL import ImageGrab
+            clip = ImageGrab.grabclipboard()
+            if isinstance(clip, Image.Image):
+                from paths import data_path
+                mdir = data_path("media")
+                mdir.mkdir(parents=True, exist_ok=True)
+                fp = mdir / f"pano_{int(time.time() * 1000)}.png"
+                clip.save(fp, format="PNG")
+                self._add_chat_attachment(str(fp))
+                return "break"
+            if isinstance(clip, list) and clip:
+                added = False
+                for p_str in clip:
+                    if isinstance(p_str, str) and Path(p_str).is_file():
+                        self._add_chat_attachment(p_str)
+                        added = True
+                if added:
+                    return "break"
+        except Exception:
+            pass
+        # 2. Normal metin yapıştırma (Google'dan vb. kopyalanan metin)
+        try:
+            clip_txt = self.root.clipboard_get()
+            if clip_txt:
+                try:
+                    self._zen_entry.delete("sel.first", "sel.last")
+                except tk.TclError:
+                    pass
+                self._zen_entry.insert(tk.INSERT, clip_txt)
+                self._zen_entry.configure(fg=C_TEXT)
+                self._auto_resize_zen_entry()
+                return "break"
+        except Exception:
+            pass
+        return None
+
+    def _attach_chat_files(self):
+        """Sohbete resim (PNG/JPG/WEBP), PDF, Word (.docx) veya metin dosyası ekler."""
+        paths = filedialog.askopenfilenames(
+            title="Sohbete Resim / PDF / Dosya Ekle",
+            filetypes=[
+                ("Desteklenen Dosyalar", "*.png *.jpg *.jpeg *.webp *.bmp *.pdf *.docx *.txt *.md *.csv *.json *.py"),
+                ("Görseller", "*.png *.jpg *.jpeg *.webp *.bmp"),
+                ("PDF & Belgeler", "*.pdf *.docx *.txt *.md"),
+                ("Tüm Dosyalar", "*.*"),
+            ],
+        )
+        for p in paths or []:
+            self._add_chat_attachment(p)
+        if paths:
+            self._focus_chat_input()
+
+    def _add_chat_attachment(self, file_path: str):
+        p = Path(file_path)
+        if not p.exists() or not p.is_file():
+            return
+        ext = p.suffix.lower()
+        kind = "image" if ext in (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif") else "file"
+        if any(a.get("path") == str(p) for a in self._pending_attachments):
+            return
+        self._pending_attachments.append({"path": str(p), "name": p.name, "kind": kind})
+        self._render_attach_strip()
+
+    def _remove_chat_attachment(self, path_str: str):
+        self._pending_attachments = [a for a in self._pending_attachments if a.get("path") != path_str]
+        self._render_attach_strip()
+
+    def _render_attach_strip(self):
+        strip = getattr(self, "_chat_attach_strip", None)
+        if strip is None:
+            return
+        for w in strip.winfo_children():
+            w.destroy()
+        if not self._pending_attachments:
+            strip.pack_forget()
+            return
+        strip.pack(fill="x", pady=(0, 4), before=self._zen_pill)
+        for att in self._pending_attachments:
+            ap = att["path"]
+            chip = tk.Frame(strip, bg=C_CARD, highlightbackground=C_PRI, highlightthickness=1, padx=8, pady=4)
+            chip.pack(side="left", padx=(0, 6))
+            if att["kind"] == "image":
+                try:
+                    im = Image.open(ap)
+                    im.thumbnail((36, 36), Image.Resampling.LANCZOS)
+                    ph = ImageTk.PhotoImage(im)
+                    self._zen_img_refs.append(ph)
+                    tk.Label(chip, image=ph, bg=C_CARD).pack(side="left", padx=(0, 6))
+                except Exception:
+                    pass
+            icon = "🖼️" if att["kind"] == "image" else "📄"
+            tk.Label(chip, text=f"{icon} {att['name'][:26]}", fg=C_TEXT, bg=C_CARD, font=font_body_bold(8)).pack(side="left")
+            tk.Button(
+                chip, text="✕", command=lambda p_s=ap: self._remove_chat_attachment(p_s),
+                fg=C_RED, bg=C_CARD, font=font_body_bold(8), borderwidth=0, cursor="hand2", padx=4,
+            ).pack(side="left", padx=(4, 0))
+
+    def _begin_edit_message(self, body: str, msg_id: str = ""):
+        self._editing_msg_id = msg_id or "__edit__"
+        self._set_zen_input_text(body)
+        self._zen_entry.focus_set()
+        self._zen_entry.mark_set(tk.INSERT, tk.END)
+        try:
+            self._chat_edit_bar.pack(fill="x", pady=(0, 4), before=self._zen_pill)
+        except Exception:
+            pass
+
+    def _cancel_edit_message(self):
+        self._editing_msg_id = None
+        try:
+            self._chat_edit_bar.pack_forget()
+        except Exception:
+            pass
+        self._set_zen_input_text("")
+
+    def _regenerate_last_reply(self):
+        prompt = (getattr(self, "_last_user_prompt", "") or "").strip()
+        if not prompt:
+            return
+        self.show_ai_activity("Yeniden üretiliyor...")
+        if self.on_text_command:
+            threading.Thread(
+                target=lambda: self._invoke_text_command(prompt, None, skip_user_echo=True),
+                daemon=True,
+            ).start()
+
+    def _invoke_text_command(self, text: str, attachments: list[dict] | None = None, skip_user_echo: bool = False):
+        if not self.on_text_command:
+            return
+        try:
+            self.on_text_command(text, attachments=attachments, skip_user_echo=skip_user_echo)
+        except TypeError:
+            self.on_text_command(text)
 
     def _on_zen_submit(self, _e=None):
-        text = self._zen_input_var.get().strip()
-        if not text or text.startswith("V.O.R.I.O.N'a sor"):
+        text = self._get_zen_input_text()
+        atts = list(self._pending_attachments)
+        if not text and not atts:
             return
-        self._zen_input_var.set("")
-        self._handle_submitted_text(text)
+        if self._editing_msg_id:
+            if self._editing_msg_id != "__edit__" and getattr(self, "_active_session_id", ""):
+                try:
+                    from services import chat_sessions
+                    chat_sessions.update_message(self._active_session_id, self._editing_msg_id, text)
+                except Exception:
+                    pass
+            self._editing_msg_id = None
+            try:
+                self._chat_edit_bar.pack_forget()
+            except Exception:
+                pass
+        self._pending_attachments.clear()
+        self._render_attach_strip()
+        self._set_zen_input_text("")
+        self._handle_submitted_text(text, attachments=atts)
+
+    # ── Dinamik V.O.R.I.O.N İşlem Sembolü (Yörünge Çekirdeği Animasyonu) ─────
+    def show_ai_activity(self, label: str = "Düşünüyor..."):
+        def _apply():
+            if not hasattr(self, "_ai_activity_frame"):
+                return
+            self._ai_activity_lbl.configure(text=f"V.O.R.I.O.N · {label}")
+            if not self._ai_activity_active:
+                self._ai_activity_active = True
+                try:
+                    self._ai_activity_frame.pack(fill="x", pady=(0, 4), before=self._zen_pill)
+                except Exception:
+                    self._ai_activity_frame.pack(fill="x", pady=(0, 4))
+                self._tick_ai_activity()
+        self._safe_ui(_apply)
+
+    def hide_ai_activity(self):
+        def _apply():
+            self._ai_activity_active = False
+            if self._ai_activity_after_id:
+                try:
+                    self.root.after_cancel(self._ai_activity_after_id)
+                except Exception:
+                    pass
+                self._ai_activity_after_id = None
+            if hasattr(self, "_ai_activity_frame"):
+                try:
+                    self._ai_activity_frame.pack_forget()
+                except Exception:
+                    pass
+        self._safe_ui(_apply)
+
+    def _tick_ai_activity(self):
+        if not self._ai_activity_active or not hasattr(self, "_ai_activity_canvas"):
+            return
+        try:
+            c = self._ai_activity_canvas
+            if not c.winfo_exists():
+                return
+            c.delete("all")
+            a = self._ai_activity_angle
+            self._ai_activity_angle = (a + 14.0) % 360.0
+            # Dış altın yörünge yayı + iç ters dönen parıltı + nabız atan merkez elmas (✦)
+            c.create_arc(3, 3, 27, 27, start=a, extent=125, style="arc", outline=C_PRI, width=2.2)
+            c.create_arc(7, 7, 23, 23, start=(-a * 1.4) % 360, extent=110, style="arc", outline=C_GOLD, width=1.6)
+            pulse = 2.6 + 1.2 * math.sin(math.radians(a * 2.0))
+            cx, cy = 15.0, 15.0
+            c.create_polygon(
+                cx, cy - pulse - 1.5, cx + pulse, cy, cx, cy + pulse + 1.5, cx - pulse, cy,
+                fill=C_PRI, outline="",
+            )
+            self._ai_activity_after_id = self.root.after(45, self._tick_ai_activity)
+        except Exception:
+            self._ai_activity_active = False
+
+    # ── Sol Kenar Çubuğu & Geçmiş Sohbet Yönetimi ────────────────────────────
+    def _init_chat_sessions_ui(self):
+        try:
+            from services import chat_sessions
+            sessions = chat_sessions.list_sessions()
+            if sessions:
+                self._active_session_id = sessions[0]["id"]
+            else:
+                s = chat_sessions.create_session("Yeni Sohbet")
+                self._active_session_id = s["id"]
+            self._refresh_chat_sidebar()
+        except Exception:
+            pass
+
+    def _toggle_chat_sidebar(self):
+        if not hasattr(self, "_chat_sidebar"):
+            return
+        if self._chat_sidebar_visible:
+            self._chat_sidebar.pack_forget()
+            self._chat_sidebar_visible = False
+        else:
+            self._chat_sidebar.pack(side="left", fill="y", before=self._zen_col.master)
+            self._chat_sidebar_visible = True
+
+    def _refresh_chat_sidebar(self):
+        inner = getattr(self, "_sb_sessions_inner", None)
+        if inner is None:
+            return
+        try:
+            if not inner.winfo_exists():
+                return
+            from services import chat_sessions
+            q = self._sb_search_var.get() if hasattr(self, "_sb_search_var") else ""
+            sessions = chat_sessions.list_sessions(query=q)
+            for w in inner.winfo_children():
+                w.destroy()
+            if not sessions:
+                tk.Label(inner, text="Henüz sohbet yok.", fg=C_MID, bg=C_PANEL, font=font_body(8), pady=12).pack(fill="x")
+                return
+            for s in sessions[:35]:
+                sid = s["id"]
+                active = (sid == self._active_session_id)
+                pin_prefix = "📌 " if s.get("pinned") else ""
+                title = f"{pin_prefix}{s.get('title') or 'Yeni Sohbet'}"
+                if len(title) > 28:
+                    title = title[:27] + "…"
+                btn = tk.Button(
+                    inner, text=title, anchor="w",
+                    command=lambda s_id=sid: self._load_chat_session(s_id),
+                    fg=C_PRI if active else C_TEXT,
+                    bg=C_CARD if active else C_PANEL,
+                    activeforeground=C_PRI, activebackground=C_HOVER,
+                    font=font_body_bold(8) if active else font_body(8),
+                    borderwidth=0, cursor="hand2", padx=10, pady=6,
+                )
+                btn.pack(fill="x", pady=1, padx=2)
+        except Exception:
+            pass
+
+    def _new_chat_session(self):
+        try:
+            from services import chat_sessions
+            s = chat_sessions.create_session("Yeni Sohbet")
+            self._active_session_id = s["id"]
+            self._last_user_prompt = ""
+            self._pending_attachments.clear()
+            self._render_attach_strip()
+            self._clear_log()
+            self._refresh_chat_sidebar()
+            self._focus_chat_input()
+        except Exception:
+            pass
+
+    def _load_chat_session(self, session_id: str):
+        try:
+            from services import chat_sessions
+            sess = chat_sessions.get_session(session_id)
+            if not sess:
+                return
+            self._active_session_id = session_id
+            self._clear_log()
+            for m in sess.get("messages") or []:
+                role = m.get("role", "sys")
+                prefix = "Siz: " if role == "you" else ("VORION: " if role == "ai" else "SYS: ")
+                self._append_zen_message(
+                    prefix + str(m.get("text") or ""),
+                    role,
+                    attachments=m.get("attachments"),
+                    msg_id=str(m.get("id") or ""),
+                    persist=False,
+                    ts_override=str(m.get("ts") or ""),
+                    feedback_init=str(m.get("feedback") or ""),
+                )
+            self._refresh_chat_sidebar()
+        except Exception:
+            pass
+
+    def _open_chat_three_dots_menu(self, anchor_btn: tk.Widget):
+        """Sağ üstteki ⋮ üç nokta menüsü (Gemini tarzı: Paylaş, Sabitle, Yeniden Adlandır, PDF İndir, Not Defterine Ekle, Sil)."""
+        if self._three_dots_popup and self._three_dots_popup.winfo_exists():
+            self._three_dots_popup.destroy()
+            self._three_dots_popup = None
+            return
+        pop = tk.Toplevel(self.root)
+        pop.overrideredirect(True)
+        pop.configure(bg=C_BORDER)
+        self._three_dots_popup = pop
+        box = tk.Frame(pop, bg=C_PANEL, padx=6, pady=6)
+        box.pack(padx=1, pady=1)
+
+        def _close():
+            if pop.winfo_exists():
+                pop.destroy()
+            self._three_dots_popup = None
+
+        def _row(txt, cmd, danger=False):
+            tk.Button(
+                box, text=txt, command=lambda: (_close(), cmd()), anchor="w",
+                fg=C_RED if danger else C_TEXT, bg=C_PANEL,
+                activeforeground="#050608" if not danger else "#FFFFFF",
+                activebackground=C_RED if danger else C_PRI,
+                font=font_body_bold(9), borderwidth=0, cursor="hand2", padx=12, pady=7, width=24,
+            ).pack(fill="x", pady=1)
+
+        _row("📤   Sohbeti paylaş / kopyala", self._copy_active_chat_markdown)
+        _row("📌   Sabitle / Kaldır", self._toggle_pin_active_chat)
+        _row("✏️   Yeniden adlandır", self._rename_active_chat_modal)
+        _row("📄   PDF dosyasını indir", self._export_active_chat_pdf)
+        _row("📝   Not defterine ekle", self._save_active_chat_to_notes)
+        tk.Frame(box, bg=C_DIVIDER, height=1).pack(fill="x", pady=4)
+        _row("🗑️   Sohbeti sil", self._delete_active_chat, danger=True)
+
+        pop.update_idletasks()
+        pw, ph = pop.winfo_reqwidth(), pop.winfo_reqheight()
+        x = max(12, anchor_btn.winfo_rootx() + anchor_btn.winfo_width() - pw)
+        y = anchor_btn.winfo_rooty() + anchor_btn.winfo_height() + 6
+        pop.geometry(f"{pw}x{ph}+{x}+{y}")
+        pop.bind("<FocusOut>", lambda _e: _close())
+        pop.bind("<Escape>", lambda _e: _close())
+        pop.focus_force()
+
+    def _open_reply_more_menu(self, anchor_btn: tk.Widget, reply_body: str):
+        pop = tk.Toplevel(self.root)
+        pop.overrideredirect(True)
+        pop.configure(bg=C_BORDER)
+        box = tk.Frame(pop, bg=C_PANEL, padx=6, pady=6)
+        box.pack(padx=1, pady=1)
+
+        def _close():
+            if pop.winfo_exists():
+                pop.destroy()
+
+        def _item(txt, fn):
+            tk.Button(
+                box, text=txt, command=lambda: (_close(), fn()), anchor="w",
+                fg=C_TEXT, bg=C_PANEL, activeforeground="#050608", activebackground=C_PRI,
+                font=font_body_bold(8), borderwidth=0, cursor="hand2", padx=10, pady=6, width=22,
+            ).pack(fill="x", pady=1)
+
+        _item("🌱  Özüne İn (Basitleştir)", lambda: self._rewrite_reply(reply_body, "simplify_10"))
+        _item("🔬  Derinlemesine Açıkla", lambda: self._rewrite_reply(reply_body, "technical"))
+        _item("⚡  Kısaca Özetle", lambda: self._rewrite_reply(reply_body, "executive"))
+        _item("📝  Not Defterine Ekle", lambda: self._save_text_to_notes("VORION Yanıtı", reply_body))
+
+        pop.update_idletasks()
+        pw, ph = pop.winfo_reqwidth(), pop.winfo_reqheight()
+        x = anchor_btn.winfo_rootx()
+        y = max(16, anchor_btn.winfo_rooty() - ph - 6)
+        pop.geometry(f"{pw}x{ph}+{x}+{y}")
+        pop.bind("<FocusOut>", lambda _e: _close())
+        pop.bind("<Escape>", lambda _e: _close())
+        pop.focus_force()
+
+    def _copy_active_chat_markdown(self):
+        try:
+            from services import chat_sessions
+            sess = chat_sessions.get_session(self._active_session_id)
+            if not sess:
+                return
+            md = chat_sessions.format_session_markdown(sess)
+            self.root.clipboard_clear()
+            self.root.clipboard_append(md)
+            self.write_log("SYS: 📤 Sohbet metni panoya kopyalandı.")
+        except Exception:
+            pass
+
+    def _toggle_pin_active_chat(self):
+        try:
+            from services import chat_sessions
+            pinned = chat_sessions.toggle_pin(self._active_session_id)
+            self._refresh_chat_sidebar()
+            self.write_log(f"SYS: 📌 Sohbet {'sabitlendi' if pinned else 'sabitlemesi kaldırıldı'}.")
+        except Exception:
+            pass
+
+    def _rename_active_chat_modal(self):
+        try:
+            from services import chat_sessions
+            sess = chat_sessions.get_session(self._active_session_id)
+            if not sess:
+                return
+            win = tk.Toplevel(self.root)
+            self._apply_window_icon(win)
+            win.title("Sohbeti Yeniden Adlandır")
+            win.configure(bg=C_BG)
+            win.geometry("400x150")
+            win.transient(self.root)
+            pad = tk.Frame(win, bg=C_BG, padx=18, pady=16)
+            pad.pack(fill="both", expand=True)
+            tk.Label(pad, text="Yeni sohbet başlığı:", fg=C_PRI, bg=C_BG, font=font_body_bold(9)).pack(anchor="w")
+            v = tk.StringVar(value=str(sess.get("title") or ""))
+            ent = tk.Entry(pad, textvariable=v, fg=C_TEXT, bg=C_PANEL, insertbackground=C_PRI, font=font_body(10), borderwidth=0, highlightthickness=1, highlightbackground=C_BORDER)
+            ent.pack(fill="x", pady=10, ipady=6)
+            ent.focus_set()
+
+            def _save(_e=None):
+                chat_sessions.rename_session(self._active_session_id, v.get())
+                self._refresh_chat_sidebar()
+                win.destroy()
+
+            ent.bind("<Return>", _save)
+            tk.Button(pad, text="Kaydet", command=_save, fg="#050608", bg=C_PRI, font=font_body_bold(9), borderwidth=0, cursor="hand2", padx=16, pady=6).pack(side="right")
+        except Exception:
+            pass
+
+    def _export_active_chat_pdf(self):
+        try:
+            from services import chat_sessions, doc_exporter
+            sess = chat_sessions.get_session(self._active_session_id)
+            if not sess:
+                return
+            md = chat_sessions.format_session_markdown(sess)
+            res = doc_exporter.export_document(md, fmt="pdf", title=sess.get("title") or "VORION_Sohbet")
+            if res.get("ok"):
+                self.write_log(f"SYS: 📄 Sohbet PDF olarak indirildi: {res.get('path')}")
+            else:
+                self.write_log(f"ERR: PDF aktarma hatası: {res.get('error', '')}")
+        except Exception as exc:
+            self.write_log(f"ERR: PDF aktarma hatası: {exc}")
+
+    def _save_text_to_notes(self, title: str, body: str):
+        try:
+            from paths import data_path
+            ndir = data_path("notes")
+            ndir.mkdir(parents=True, exist_ok=True)
+            safe = "".join(ch if ch.isalnum() or ch in " -_" else "_" for ch in (title or "not"))[:40].strip() or "not"
+            fp = ndir / f"{safe}_{int(time.time())}.md"
+            fp.write_text(f"# {title}\n\n{body}\n", encoding="utf-8")
+            self.write_log(f"SYS: 📝 Not defterine kaydedildi: {fp.name}")
+        except Exception as exc:
+            self.write_log(f"ERR: Not kaydedilemedi: {exc}")
+
+    def _save_active_chat_to_notes(self):
+        try:
+            from services import chat_sessions
+            sess = chat_sessions.get_session(self._active_session_id)
+            if not sess:
+                return
+            md = chat_sessions.format_session_markdown(sess)
+            self._save_text_to_notes(sess.get("title") or "VORION Sohbeti", md)
+        except Exception:
+            pass
+
+    def _delete_active_chat(self):
+        try:
+            from services import chat_sessions
+            chat_sessions.delete_session(self._active_session_id)
+            sessions = chat_sessions.list_sessions()
+            if sessions:
+                self._load_chat_session(sessions[0]["id"])
+            else:
+                self._new_chat_session()
+        except Exception:
+            pass
+
+    def _open_images_gallery_modal(self):
+        """Sohbete eklenen ve üretilen tüm görselleri yumuşak kartlarla gösterir."""
+        win = tk.Toplevel(self.root)
+        self._apply_window_icon(win)
+        win.title("V.O.R.I.O.N — Resimler Galerisi")
+        win.configure(bg=C_BG)
+        win.geometry("680x500")
+        win.transient(self.root)
+        pad = tk.Frame(win, bg=C_BG, padx=18, pady=14)
+        pad.pack(fill="both", expand=True)
+
+        hdr = tk.Frame(pad, bg=C_BG)
+        hdr.pack(fill="x", pady=(0, 10))
+        tk.Label(hdr, text="🖼️  Resimler", fg=C_PRI, bg=C_BG, font=font_display(14)).pack(side="left")
+        tk.Button(
+            hdr, text="➕ Sohbete Resim Ekle", command=lambda: (win.destroy(), self._attach_chat_files()),
+            fg="#050608", bg=C_PRI, font=font_body_bold(8), borderwidth=0, cursor="hand2", padx=12, pady=5,
+        ).pack(side="right")
+
+        from services import chat_sessions
+        imgs = chat_sessions.list_gallery_images(limit=36)
+        if not imgs:
+            tk.Label(
+                pad, text="Henüz sohbete eklenmiş veya üretilmiş görsel yok.\nSohbette 📎 butonuna basabilir veya Ctrl+V ile ekran görüntüsü yapıştırabilirsin.",
+                fg=C_SUBTEXT, bg=C_BG, font=font_body(10), pady=40, justify="center",
+            ).pack(fill="both", expand=True)
+            return
+
+        canvas = tk.Canvas(pad, bg=C_BG, highlightthickness=0)
+        sb = tk.Scrollbar(pad, orient="vertical", command=canvas.yview)
+        grid_f = tk.Frame(canvas, bg=C_BG)
+        grid_f.bind("<Configure>", lambda _e: canvas.configure(scrollregion=canvas.bbox("all")))
+        canvas.create_window((0, 0), window=grid_f, anchor="nw")
+        canvas.configure(yscrollcommand=sb.set)
+        canvas.pack(side="left", fill="both", expand=True)
+        sb.pack(side="right", fill="y")
+
+        win._gal_refs = []  # type: ignore[attr-defined]
+        for idx, item in enumerate(imgs):
+            r, col = divmod(idx, 3)
+            card = tk.Frame(grid_f, bg=C_CARD, highlightbackground=C_BORDER, highlightthickness=1, padx=8, pady=8)
+            card.grid(row=r, column=col, padx=6, pady=6, sticky="nsew")
+            try:
+                im = Image.open(item["path"])
+                im.thumbnail((175, 125), Image.Resampling.LANCZOS)
+                ph = ImageTk.PhotoImage(im)
+                win._gal_refs.append(ph)  # type: ignore[attr-defined]
+                lbl = tk.Label(card, image=ph, bg=C_PANEL, cursor="hand2")
+                lbl.pack()
+                lbl.bind("<Button-1>", lambda _e, p=item["path"]: os.startfile(p) if sys.platform.startswith("win") else None)
+            except Exception:
+                tk.Label(card, text="🖼️", fg=C_PRI, bg=C_PANEL, font=font_display(20), width=12, height=4).pack()
+            tk.Label(card, text=item["name"][:22], fg=C_TEXT, bg=C_CARD, font=font_body_bold(8)).pack(pady=(6, 0))
+            tk.Button(
+                card, text="Sohbete Ekle", command=lambda p=item["path"]: (self._add_chat_attachment(p), win.destroy()),
+                fg=C_PRI, bg=C_PANEL, font=font_body_bold(7), borderwidth=0, cursor="hand2", padx=8, pady=3,
+            ).pack(pady=(4, 0))
 
     def _focus_chat_input(self):
         try:
@@ -5465,17 +6363,30 @@ class VorionUI:
             threading.Thread(target=_ask_once, daemon=True).start()
             return
 
-    def _handle_submitted_text(self, text: str):
+    def _handle_submitted_text(self, text: str, attachments: list | None = None):
         if self.paused:
             self.write_log("SYS: VORION duraklatılmış durumda.")
             return
-        if text.lower() in ("sus", "dur", "stop", "sessiz", "kes"):
+        if text.lower() in ("sus", "dur", "stop", "sessiz", "kes") and not attachments:
             self._stop_speaking_click()
             return
         # Araç seçimi sonrası sohbetten gelen cevabı işle (beyaz pop-up yok!)
-        if self._pending_chat_tool:
+        if self._pending_chat_tool and not attachments:
             self.write_log(f"Siz: {text}")
             self._handle_pending_chat_tool(self._pending_chat_tool, text)
+            return
+        # Ekli dosya/resim varsa kullanıcı balonunu önizlemeli olarak hemen çiz ve multimodal analize gönder
+        if attachments:
+            shown_txt = text or ", ".join(a.get("name", "dosya") for a in attachments)
+            if hasattr(self, "_zen_chat_text"):
+                self._append_zen_message(f"Siz: {shown_txt}", "you", attachments=attachments)
+            has_img = any(a.get("kind") == "image" for a in attachments)
+            self.show_ai_activity("Görsel analiz ediliyor..." if has_img else "Belge okunuyor...")
+            if self.on_text_command:
+                threading.Thread(
+                    target=lambda: self._invoke_text_command(text, attachments, skip_user_echo=True),
+                    daemon=True,
+                ).start()
             return
         # Sohbet metninde YouTube linki varsa hafızada tut
         try:
@@ -5492,7 +6403,8 @@ class VorionUI:
         except Exception:
             pass
         if self.on_text_command:
-            threading.Thread(target=self.on_text_command, args=(text,), daemon=True).start()
+            self.show_ai_activity("Düşünüyor...")
+            threading.Thread(target=lambda: self._invoke_text_command(text, None, skip_user_echo=False), daemon=True).start()
         else:
             self.write_log(f"Siz: {text}")
 
@@ -5758,7 +6670,9 @@ class VorionUI:
                 tk.Label(row, text=badge, fg=C_PRI, bg=C_CARD, font=font_body_bold(7), padx=6, pady=2).pack(side="right", padx=6)
 
         _sec("Yükle & Ekle")
-        _item("📄  Dosya yükleyin (PDF / Resim / Not)", lambda: (self._switch_nav("study"), self._study_upload_dialog()))
+        _item("📎  Sohbete Resim / PDF / Dosya Ekle", self._attach_chat_files)
+        _item("🖼️  Resimler Galerisinden Seç", self._open_images_gallery_modal)
+        _item("🎓  Ders Stüdyosuna Yükle (Özet/Quiz)", lambda: (self._switch_nav("study"), self._study_upload_dialog()))
         _item("☁  Drive'dan ekle", self._open_drive_info)
         _item("▶  YouTube linki analiz et / indir", lambda: self._prompt_url_dialog("youtube"))
         _item("🌐  Web / Makale linki analiz et", lambda: self._prompt_url_dialog("web"))
