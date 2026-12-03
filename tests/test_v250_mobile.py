@@ -51,7 +51,7 @@ class TestVorionV250Mobile(unittest.TestCase):
         ):
             self.assertIn(token, js, f"Eksik vorion_modules.js öğesi: {token}")
 
-        self.assertIn("vorion-pwa-v3.6", sw)
+        self.assertIn("vorion-pwa-v3.7", sw)
 
         # 3. Android & Docs birebir byte senkronizasyonu
         self.assertEqual(html, Path("android_app/app/src/main/assets/index.html").read_text(encoding="utf-8"))

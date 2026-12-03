@@ -43,8 +43,8 @@ class TestVorionV35Upgrades(unittest.TestCase):
 
     def test_auto_updater_version_and_current_version_export(self):
         from core import auto_updater
-        self.assertEqual(auto_updater.APP_VERSION, "3.6")
-        self.assertEqual(auto_updater.CURRENT_VERSION, "3.6")
+        self.assertEqual(auto_updater.APP_VERSION, "3.7")
+        self.assertEqual(auto_updater.CURRENT_VERSION, "3.7")
         self.assertTrue(auto_updater.IS_DEMO)
 
     def test_tailscale_helpers_and_wol_validation(self):
@@ -107,17 +107,19 @@ class TestVorionV35Upgrades(unittest.TestCase):
             'id="wolBroadcastInput"',
             'id="wolRelayInput"',
             'function addChat(',
-            "const VORION_APP_VERSION = '3.6'",
+            "const VORION_APP_VERSION = '3.7'",
             'id="updatePromptModal"',
             'function confirmMobileSelfUpdate(',
             'function checkPostUpdateWhatsNew(',
             'window.__onApkUpdateProgress',
             '/api/ai_chat',
+            'async function discoverServerUrls(',
+            'width: 81px;',
         ):
             self.assertIn(token, html, f"mobile_ui/index.html eksik: {token}")
 
         # vorion_modules.js eksik fonksiyonlar giderilmiş olmalı
-        for token in ("function isPcOnline()", "function getApiUrl(", "function getAuthToken()", "callStandaloneVision", "APP_VERSION: '3.6'", "releases?per_page=10"):
+        for token in ("function isPcOnline()", "function getApiUrl(", "function getAuthToken()", "callStandaloneVision", "APP_VERSION: '3.7'", "releases?per_page=10"):
             self.assertIn(token, js, f"vorion_modules.js eksik: {token}")
 
         # 3 kopyanın birebir eşleşmesi
@@ -160,7 +162,7 @@ class TestVorionV35Upgrades(unittest.TestCase):
 
         notes = (ROOT / ".github/release_notes.md").read_text(encoding="utf-8")
         self.assertIn("tam sürümü henüz çıkmamıştır", notes)
-        self.assertIn("v3.6", notes)
+        self.assertIn("v3.7", notes)
         self.assertIn("Demo", notes)
 
     def test_v36_reply_pipeline_auto_update_and_post_update_diff(self):
@@ -202,16 +204,16 @@ class TestVorionV35Upgrades(unittest.TestCase):
         with mock.patch("app_config.get_app_config_value", side_effect=_fake_get), \
              mock.patch("app_config.save_app_config", side_effect=_fake_save):
             auto_updater.record_pending_update_summary(
-                "3.5",
                 "3.6",
+                "3.7",
                 "- Soru-cevap motoru güçlendirildi.\n- Otomatik güncelleme eklendi.\n",
             )
             diff = auto_updater.consume_post_update_diff()
             self.assertIsNotNone(diff)
-            self.assertEqual(diff["from_version"], "3.5")
-            self.assertEqual(diff["to_version"], "3.6")
+            self.assertEqual(diff["from_version"], "3.6")
+            self.assertEqual(diff["to_version"], "3.7")
             self.assertTrue(any("Soru-cevap" in b for b in diff["bullets"]))
-            self.assertIn("3.5", diff["spoken_summary"])
+            self.assertIn("3.6", diff["spoken_summary"])
             # İkinci çağrıda tekrar gösterilmemeli
             self.assertIsNone(auto_updater.consume_post_update_diff())
 
@@ -231,6 +233,86 @@ class TestVorionV35Upgrades(unittest.TestCase):
         self.assertIn("__onApkUpdateProgress", ma)
         sv = (ROOT / "android_app/app/src/main/java/com/vorionrobotics/vorion/SecureVault.java").read_text(encoding="utf-8")
         self.assertIn('body.remove("tools")', sv)
+
+    def test_v37_calendar_university_mascot_weather_voices_and_crash_shield(self):
+        import datetime
+        import tempfile
+        from unittest import mock
+
+        # 1. Google Calendar + Üniversite Ders Programı + Sınav Haftaları + Günlük Özet davranış testi
+        from services import calendar_service, morning_brief
+        with tempfile.TemporaryDirectory() as td:
+            tmp_sched = Path(td) / "academic_schedule.json"
+            with mock.patch.object(calendar_service, "SCHEDULE_PATH", tmp_sched), \
+                 mock.patch.object(calendar_service, "google_create_event", return_value=(False, "")), \
+                 mock.patch("app_config.save_app_config"), \
+                 mock.patch("app_config.get_app_config_value", return_value=[]):
+                p = calendar_service.set_university_profile("Dokuz Eylül Üniversitesi", "Makine Mühendisliği", "2. Sınıf")
+                self.assertTrue(p["ok"])
+                c = calendar_service.add_weekly_course("Mukavemet", "Pazartesi", "10:00", "12:00", room="M-204")
+                self.assertTrue(c["ok"])
+                ex = calendar_service.add_exam_week("Güz Vize Haftası", "2026-12-14", "2026-12-20")
+                self.assertTrue(ex["ok"])
+
+                # 2026-12-07 bir Pazartesi günü
+                monday = datetime.date(2026, 12, 7)
+                sched = calendar_service.get_today_schedule_summary(today=monday, include_google=False)
+                self.assertEqual(sched["day_name"], "Pazartesi")
+                self.assertTrue(any("Mukavemet" in x and "M-204" in x for x in sched["course_lines"]))
+                self.assertTrue(any("Güz Vize Haftası" in x for x in sched["exam_lines"]))
+
+                brief = morning_brief.build_morning_brief(today=monday)
+                self.assertTrue(brief["ok"])
+                self.assertIn("Mukavemet", brief["text"])
+                self.assertIn("M-204", brief["text"])
+                self.assertIn("Güz Vize Haftası", brief["text"])
+
+        # 2. Maskot %25 küçültme + modern gövde + aynı yüz korunması
+        mascot_src = (ROOT / "mascot_overlay.py").read_text(encoding="utf-8")
+        ast.parse(mascot_src)
+        for token in (
+            "MASCOT_SCALE = 0.75",
+            "width: int = 165",
+            "height: int = 225",
+            "_draw_articulated_arm",
+            "_draw_modern_torso",
+            "_draw_modern_legs_and_thrusters",
+            "BRAIN_CIRCLES",
+            "TRACES",
+        ):
+            self.assertIn(token, mascot_src, f"mascot_overlay.py eksik: {token}")
+
+        # 3. 81 il hava durumu, "Konum" temizliği, Türkçe ses profilleri, ESC çökme düzeltmesi & rehberler
+        ui_src = (ROOT / "ui.py").read_text(encoding="utf-8")
+        ast.parse(ui_src)
+        self.assertNotIn("HAVA DURUMU KONUMU", ui_src)
+        for token in (
+            "VOICE_DISPLAY_TR",
+            '"Kerem"', '"Emre"', '"Selin"', '"Defne"', '"Demir"', '"Ece"', '"Kaan"', '"Deniz"',
+            "def _open_city_picker_modal(",
+            "def _open_tailscale_guide_modal(",
+            "def _open_all_apis_guide_modal(",
+            "def _open_university_schedule_modal(",
+            "def _safe_ui(",
+            "Adana", "Zonguldak", "Trabzon", "Gaziantep",
+        ):
+            self.assertIn(token, ui_src, f"ui.py v3.7 eksik: {token}")
+        # _esc_action kesinlikle _shutdown çağırmamalı
+        import re as _re
+        esc_m = _re.search(r"def _esc_action\(self\):[\s\S]*?(?=\n    # ── Interactions)", ui_src)
+        self.assertIsNotNone(esc_m)
+        self.assertNotIn("self._shutdown()", esc_m.group(0))
+
+        # 4. remote_server.py çoklu-aday QR, Tailscale CLI ve Güvenlik Duvarı yardımcıları
+        rs_src = (ROOT / "remote_server.py").read_text(encoding="utf-8")
+        ast.parse(rs_src)
+        for token in ("def get_candidate_urls(", "def connect_tailscale_pc(", "def ensure_windows_firewall_rule(", '"candidates": candidates'):
+            self.assertIn(token, rs_src)
+
+        # 5. drive_service.py Google Calendar + Drive paralel OAuth scope
+        ds_src = (ROOT / "services/drive_service.py").read_text(encoding="utf-8")
+        ast.parse(ds_src)
+        self.assertIn("https://www.googleapis.com/auth/calendar", ds_src)
 
 
 if __name__ == "__main__":

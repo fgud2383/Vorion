@@ -2,6 +2,14 @@
 
 > ⚠️ **Not:** V.O.R.I.O.N'un tam sürümü henüz yayınlanmamıştır. Aşağıda listelenen tüm sürümler geliştirme aşamasındaki **Demo / Önizleme** sürümleridir.
 
+## [v3.7 "Argon" (Demo)] — 2026-12-03 (Kapanma Düzeltmesi, Çoklu-Adres QR & Tailscale, Google Takvim + Üniversite Ders Programı, Modern %25 Küçük Maskot, 81 İl Hava Durumu & Türkçe Ses Profilleri)
+- **Kendi Kendine Kapanma Düzeltmeleri:** `ESC` tuşunun uygulamayı kapatması kaldırıldı; thread-safe UI kuyruğu (`_safe_ui`), global çökme yakalayıcı (`vorion_crash.log`), dayanıklı PyAudio ve canlı oturum yeniden başlatma eklendi.
+- **QR & Telefon Bağlantı Düzeltmeleri:** QR kod ve `ntfy` keşfi artık Cloudflare HTTPS Tüneli + Tailscale + Wi-Fi LAN adaylarının tamamını içerir; telefon erişilebilen ilk yoldan bağlanır ve ağ değişiminde otomatik geçiş yapar. Uzaktan erişim PC açılışında otomatik başlar; tek tık `⚡ Tailscale Bağla`, `🛡 Port 8765 İzni` ve Tailscale kurulum rehberi eklendi.
+- **Google Takvim Paralel Senkronizasyon & Üniversite Asistanı (`services/calendar_service.py`):** Google Drive + Calendar OAuth2 paralel çalışır; üniversite/bölüm profili, haftalık tekrarlayan dersler + derslik/sınıf bilgisi ve sınav haftaları Günlük Özete entegre edildi.
+- **Hava Durumu (81 İl + Serbest Şehir) & Sadeleştirme:** Sağdaki mükerrer şehir kutusu ve "Konum" yazısı kaldırıldı; şehir sadece sol tarafta görünür ve tıklanınca 81 il + herhangi bir şehir seçilebilir.
+- **Modern Vori Maskotu (%25 Daha Küçük):** Orijinal yüz korundu; katmanlı zırhlı gövde, 2 segmentli yaylı eklemli kollar, dönen reaktör ve hover iticileriyle PC (`165x225`) ve Mobil (`81x96`) maskot güncellendi.
+- **Türkçe Ses Profilleri & API Rehberi:** Ses profilleri *Kerem, Emre, Selin, Defne, Demir, Ece, Kaan, Deniz* olarak güncellendi; Gelişmiş Ayarlar'a tüm harici API'ler + Google OAuth + Ollama için adım adım rehber eklendi.
+
 ## [v3.6 "Xenon" (Demo)] — 2026-12-03 (Kesintisiz Soru-Cevap Motoru, GitHub Otomatik Güncelleme Bildirimi & Güncelleme Sonrası Farklılık Özeti)
 - **Kesintisiz Soru-Cevap & Sesli Yanıt Motoru (PC + Mobil):**
   - `main.py` içinde ses bitiminde trailing sessizlik + `audio_stream_end=True` gönderimi eklendi; *"Günaydın"* ve tüm sesli soruların Gemini Live tarafından anında algılanması sağlandı.

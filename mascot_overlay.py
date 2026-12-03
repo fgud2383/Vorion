@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """
-VORI - Vorion Robotics Masaüstü Maskotu (Tkinter Overlay)
-Yarısı beyin, yarısı devre kartı olan robot. Ekranın sağ alt köşesinde şeffaf
-arka planla yaşar.
+VORI - Vorion Robotics Masaüstü Maskotu (Tkinter Overlay · v3.7 Modern Gövde)
+Yarısı beyin, yarısı devre kartı olan yüz korunur; katmanlı modern robotik gövde,
+eklemli kollar/bacaklar, itici hover ayakları ve akıcı yaylı animasyonlarla
+%25 daha kompakt boyutta (165x225) sağ alt köşede yaşar.
 
     MascotOverlay(root, on_click=...)
     .set_state(state, message="")   # thread-safe
@@ -24,14 +25,19 @@ TRANSPARENT_KEY = "#010101"
 
 # Marka paleti (Vorion)
 ORANGE = "#F5A11C"
+ORANGE_SOFT = "#FFB84D"
+ORANGE_DARK = "#8C5408"
 GRAY = "#4A4A4A"
 WHITE = "#FFFFFF"
 DARK = "#0B0B0B"
-BODY = "#151515"
-LIMB = "#2A2A2A"
+BODY = "#161B24"
+BODY_INNER = "#0E121A"
+BODY_HIGHLIGHT = "#283142"
+LIMB = "#252C38"
+LIMB_HI = "#3A4456"
 CIRCUIT_BG = "#1A1208"
 
-# Beyin yarısını oluşturan daireler (x, y, r) — tasarım koordinatları
+# Beyin yarısını oluşturan daireler (x, y, r) — yüz aynı kalır!
 BRAIN_CIRCLES = [
     (66, 52, 20), (48, 76, 20), (46, 104, 18), (68, 122, 20),
     (88, 44, 16), (88, 126, 16), (62, 88, 24),
@@ -46,7 +52,7 @@ BRAIN_FOLDS = [
 BRAIN_DOTS = [(72, 66), (52, 92), (80, 112), (60, 58)]
 BRAIN_SCALE = 0.75
 
-# Devre yolları (sağ yarı)
+# Devre yolları (sağ yarı — yüz aynı kalır!)
 TRACES = [
     [(104, 50), (124, 50), (124, 60), (134, 60)],
     [(104, 60), (116, 60)],
@@ -56,11 +62,12 @@ TRACES = [
 ]
 TRACE_DOTS = [(104, 50), (104, 60), (134, 60), (104, 120), (104, 112), (132, 112)]
 
-HAPPY_SECONDS = 1.2
+HAPPY_SECONDS = 1.25
+MASCOT_SCALE = 0.75  # Önceki boyuta göre %25 daha kompakt (220x300 -> 165x225)
 
 
 class MascotOverlay:
-    """Sağ alt köşede duran, sürüklenebilir, durum tabanlı vektörel maskot (Vori)."""
+    """Sağ alt köşede duran, sürüklenebilir, %25 daha kompakt, modern gövdeli maskot (Vori)."""
 
     STATE_COLORS = {
         "INITIALISING": "#F59E0B",
@@ -78,13 +85,14 @@ class MascotOverlay:
         self,
         root: tk.Tk,
         on_click: Optional[Callable[[], None]] = None,
-        width: int = 220,
-        height: int = 300,
+        width: int = 165,
+        height: int = 225,
     ):
         self.root = root
         self.on_click = on_click
-        self.width = width
-        self.height = height
+        self.width = int(width)
+        self.height = int(height)
+        self.scale = MASCOT_SCALE * (self.width / 165.0)
 
         self.state = "INITIALISING"
         self.phase = 0.0
@@ -98,12 +106,17 @@ class MascotOverlay:
         self._closed = False
         self._happy_until = 0.0
         self._fy = 0.0
-        self._ox = width / 2
-        self._oy = 62
+        self._head_dy = 0.0
+        self._ox = self.width / 2.0
+        self._oy = 46.0 * (self.height / 225.0)
         self._session_start = time.monotonic()
         self._last_break_remind = self._session_start
-        self._pointer_dx = 0.0
-        self._pointer_dy = 0.0
+
+        # Yumuşak yaylı (spring-damped) eklem açıları
+        self._cur_sh_l = 8.0
+        self._cur_sh_r = -8.0
+        self._cur_el_l = -18.0
+        self._cur_el_r = 18.0
 
         self.win = tk.Toplevel(root)
         self.win.overrideredirect(True)
@@ -116,8 +129,8 @@ class MascotOverlay:
 
         screen_w = self.win.winfo_screenwidth()
         screen_h = self.win.winfo_screenheight()
-        pos_x = max(0, screen_w - self.width - 24)
-        pos_y = max(0, screen_h - self.height - 64)
+        pos_x = max(0, screen_w - self.width - 20)
+        pos_y = max(0, screen_h - self.height - 58)
         self.win.geometry(f"{self.width}x{self.height}+{pos_x}+{pos_y}")
 
         self.canvas = tk.Canvas(
@@ -149,8 +162,8 @@ class MascotOverlay:
         if self._closed or not text:
             return
         short_text = str(text).strip()
-        if len(short_text) > 95:
-            short_text = short_text[:92] + "..."
+        if len(short_text) > 85:
+            short_text = short_text[:82] + "..."
         try:
             self.root.after(0, lambda: self._apply_say(short_text, duration_ms))
         except Exception:
@@ -179,7 +192,10 @@ class MascotOverlay:
                 self.win.after_cancel(self._bubble_after_id)
             except Exception:
                 pass
-        self._bubble_after_id = self.win.after(duration_ms, self._clear_bubble)
+        try:
+            self._bubble_after_id = self.win.after(duration_ms, self._clear_bubble)
+        except Exception:
+            self._bubble_after_id = None
 
     def _clear_bubble(self):
         self._bubble_text = ""
@@ -208,24 +224,26 @@ class MascotOverlay:
                 except Exception:
                     pass
 
-    def _p(self, x: float, y: float):
-        return self._ox + (x - 100), self._oy + y + self._fy
+    def _p(self, x: float, y: float, extra_dy: float = 0.0):
+        s = self.scale
+        return self._ox + (x - 100.0) * s, self._oy + (y + self._fy + extra_dy) * s
 
-    def _flat(self, pts):
+    def _flat(self, pts, extra_dy: float = 0.0):
         out = []
         for x, y in pts:
-            px, py = self._p(x, y)
+            px, py = self._p(x, y, extra_dy=extra_dy)
             out += [px, py]
         return out
 
-    def _circle(self, x, y, r, **kw):
-        px, py = self._p(x, y)
-        return self.canvas.create_oval(px - r, py - r, px + r, py + r, **kw)
+    def _circle(self, x, y, r, extra_dy: float = 0.0, **kw):
+        px, py = self._p(x, y, extra_dy=extra_dy)
+        sr = max(0.8, r * self.scale)
+        return self.canvas.create_oval(px - sr, py - sr, px + sr, py + sr, **kw)
 
-    def _rrect(self, x1, y1, x2, y2, r, **kwargs):
-        a, b = self._p(x1, y1)
-        c, d = self._p(x2, y2)
-        return self._draw_rounded_rect(a, b, c, d, r, **kwargs)
+    def _rrect(self, x1, y1, x2, y2, r, extra_dy: float = 0.0, **kwargs):
+        a, b = self._p(x1, y1, extra_dy=extra_dy)
+        c, d = self._p(x2, y2, extra_dy=extra_dy)
+        return self._draw_rounded_rect(a, b, c, d, r * self.scale, **kwargs)
 
     def _draw_rounded_rect(self, x1, y1, x2, y2, r, **kwargs):
         r = max(0.0, min(r, (x2 - x1) / 2, (y2 - y1) / 2))
@@ -243,122 +261,272 @@ class MascotOverlay:
     def _animate(self):
         if self._closed:
             return
-        self.phase += 0.12
-        self.blink_counter += 1
-        if self.blink_counter > 105:
-            self.is_blinking = True
-        if self.blink_counter > 110:
-            self.is_blinking = False
-            self.blink_counter = 0
-        self._render()
-        self.win.after(33, self._animate)
+        try:
+            if not self.win.winfo_exists():
+                self._closed = True
+                return
+            self.phase += 0.115
+            self.blink_counter += 1
+            if self.blink_counter > 108:
+                self.is_blinking = True
+            if self.blink_counter > 113:
+                self.is_blinking = False
+                self.blink_counter = 0
+            self._render()
+            self.win.after(32, self._animate)
+        except Exception:
+            if not self._closed:
+                try:
+                    self.win.after(60, self._animate)
+                except Exception:
+                    pass
 
-    def _arm_angles(self, happy: bool):
+    def _target_arm_pose(self, happy: bool):
+        """Duruma göre omuz ve dirsek hedef açıları (sol/sağ) döndürür."""
         ph = self.phase
         if happy:
-            return 150 + 10 * math.sin(ph * 8), -150 - 10 * math.sin(ph * 8)
+            w = 18 * math.sin(ph * 6.5)
+            return 142 + w, -142 - w, 22, -22
         st = self.state
         if st == "INITIALISING":
-            return 125 + 20 * math.sin(ph * 5), -4 - 4 * math.sin(ph * 0.8)
+            return 118 + 22 * math.sin(ph * 4.5), -14 - 5 * math.sin(ph * 0.9), 26, 20
         if st == "LISTENING":
-            return 120 + 3 * math.sin(ph * 1.2), -6 - 4 * math.sin(ph * 0.8 + 1)
+            return 108 + 5 * math.sin(ph * 1.4), -12 - 5 * math.sin(ph * 1.1 + 1.0), 34, 18
         if st == "THINKING":
-            return 4 + 3 * math.sin(ph * 0.8), -150 + 3 * math.sin(ph * 1.5)
+            return 10 + 4 * math.sin(ph * 0.8), -132 + 6 * math.sin(ph * 1.6), -22, -42
         if st == "SPEAKING":
-            return 25 + 22 * math.sin(ph * 2.0), -25 + 22 * math.sin(ph * 2.0 + 1.6)
+            g = 24 * math.sin(ph * 2.3)
+            return 34 + g, -34 + 24 * math.sin(ph * 2.3 + 1.5), -32 + g * 0.4, 32 - g * 0.4
         if st == "ERROR":
-            return 45 + 4 * math.sin(ph * 3), -45 - 4 * math.sin(ph * 3)
-        return 4 + 5 * math.sin(ph * 0.8), -4 - 5 * math.sin(ph * 0.8 + 1)
+            sh = 6 * math.sin(ph * 4.2)
+            return 48 + sh, -48 - sh, -28, 28
+        # IDLE — doğal hafif nefes ve el sallanması
+        return 10 + 5 * math.sin(ph * 0.75), -10 - 5 * math.sin(ph * 0.75 + 0.9), -18 - 4 * math.sin(ph * 0.75), 18 + 4 * math.sin(ph * 0.75 + 0.9)
 
-    def _arm(self, sx, sy, base, deg, limb_color, hand_color):
-        a = math.radians(deg)
-        ca, sa = math.cos(a), math.sin(a)
-        bx, by = base
-        dx, dy = bx * ca - by * sa, bx * sa + by * ca
-        x1, y1 = self._p(sx, sy)
-        x2, y2 = self._p(sx + dx, sy + dy)
-        self.canvas.create_line(x1, y1, x2, y2, fill=limb_color, width=9, capstyle="round")
-        hx, hy = self._p(sx + dx * 1.06, sy + dy * 1.06)
-        self.canvas.create_oval(hx - 8, hy - 8, hx + 8, hy + 8, fill=hand_color, outline="")
+    def _draw_articulated_arm(self, sx, sy, side: int, sh_deg: float, el_deg: float, accent: str):
+        """Gerçekçi 2 segmentli robotik kol (omuz pauldronu + üst kol + dirsek eklemi + ön kol + ışıklı bilek + el)."""
+        c = self.canvas
+        s = self.scale
+        # Omuz zırhı (pauldron)
+        self._circle(sx, sy, 8.2, fill=BODY_HIGHLIGHT, outline=ORANGE, width=max(1.2, 1.8 * s))
+        self._circle(sx, sy, 3.6, fill=LIMB, outline="")
+
+        # Üst kol vektörü
+        a1 = math.radians(sh_deg)
+        u_bx, u_by = side * 12.0, 18.0
+        ux = u_bx * math.cos(a1) - u_by * math.sin(a1)
+        uy = u_bx * math.sin(a1) + u_by * math.cos(a1)
+        ex, ey = sx + ux, sy + uy
+
+        # Ön kol vektörü (omuz + dirsek açısı)
+        a2 = math.radians(sh_deg + el_deg)
+        f_bx, f_by = side * 9.0, 17.0
+        fx = f_bx * math.cos(a2) - f_by * math.sin(a2)
+        fy = f_bx * math.sin(a2) + f_by * math.cos(a2)
+        wx, wy = ex + fx, ey + fy
+
+        p_sh = self._p(sx, sy)
+        p_el = self._p(ex, ey)
+        p_wr = self._p(wx, wy)
+
+        # Üst kol (gölgeli katman + metalik parıltı)
+        c.create_line(*p_sh, *p_el, fill=LIMB, width=max(5.5, 8.5 * s), capstyle="round")
+        c.create_line(*p_sh, *p_el, fill=LIMB_HI, width=max(2.2, 3.2 * s), capstyle="round")
+
+        # Dirsek servo eklemi
+        self._circle(ex, ey, 5.2, fill=BODY, outline=ORANGE if side > 0 else "#94A3B8", width=max(1.0, 1.5 * s))
+        self._circle(ex, ey, 2.0, fill=accent if side > 0 else WHITE, outline="")
+
+        # Ön kol
+        c.create_line(*p_el, *p_wr, fill=BODY_HIGHLIGHT if side < 0 else "#3B2B15", width=max(4.8, 7.2 * s), capstyle="round")
+        c.create_line(*p_el, *p_wr, fill="#7C8798" if side < 0 else ORANGE, width=max(1.8, 2.6 * s), capstyle="round")
+
+        # Işıklı bilek halkası & modern robotik el
+        hx, hy = ex + fx * 1.12, ey + fy * 1.12
+        self._circle(wx, wy, 4.2, fill=BODY, outline=accent, width=max(1.0, 1.4 * s))
+        hand_fill = WHITE if side < 0 else ORANGE_SOFT
+        self._circle(hx, hy, 5.8, fill=hand_fill, outline=BODY, width=max(1.0, 1.4 * s))
+        self._circle(hx - side * 1.2, hy - 1.2, 1.8, fill=WHITE, outline="")
+
+    def _draw_modern_legs_and_thrusters(self, accent: str, lift: float):
+        """Eklemli modern robotik bacaklar + hover-thruster itici alevi."""
+        c = self.canvas
+        s = self.scale
+        sway = math.sin(self.phase * 0.75) * 1.6
+        thrust = 1.0 + 0.35 * math.sin(self.phase * 5.2) + (0.45 if self.state in ("SPEAKING", "THINKING") or lift > 2 else 0.0)
+
+        for idx, lx in enumerate((83.5, 116.5)):
+            sign = -1 if idx == 0 else 1
+            hip_x, hip_y = lx, 191.0
+            knee_x, knee_y = lx + sign * 1.5 + sway * 0.4, 203.0
+            foot_x, foot_y = lx + sign * 2.0 + sway * 0.6, 214.0
+
+            # Hover itici plazma alevi (botların altında yumuşak parıltı)
+            flame_len = 8.5 * thrust
+            p_f1 = self._p(foot_x - 5.5, foot_y + 4)
+            p_f2 = self._p(foot_x + 5.5, foot_y + 4)
+            p_tip = self._p(foot_x, foot_y + 4 + flame_len)
+            c.create_polygon(*p_f1, *p_f2, *p_tip, fill=accent, outline="", smooth=True)
+            p_in1 = self._p(foot_x - 2.6, foot_y + 4)
+            p_in2 = self._p(foot_x + 2.6, foot_y + 4)
+            p_itip = self._p(foot_x, foot_y + 4 + flame_len * 0.55)
+            c.create_polygon(*p_in1, *p_in2, *p_itip, fill=WHITE, outline="", smooth=True)
+
+            # Üst & alt bacak segmentleri
+            p_hip = self._p(hip_x, hip_y)
+            p_kn = self._p(knee_x, knee_y)
+            p_ft = self._p(foot_x, foot_y)
+            c.create_line(*p_hip, *p_kn, fill=LIMB, width=max(5.5, 8.2 * s), capstyle="round")
+            c.create_line(*p_kn, *p_ft, fill=BODY_HIGHLIGHT, width=max(5.0, 7.2 * s), capstyle="round")
+            # Diz eklemi
+            self._circle(knee_x, knee_y, 4.2, fill=BODY, outline=ORANGE, width=max(1.0, 1.4 * s))
+            # Modern hover bot
+            self._rrect(foot_x - 9.5, foot_y - 3, foot_x + 9.5, foot_y + 5.5, 4.5, fill=BODY_HIGHLIGHT, outline=ORANGE, width=max(1.1, 1.6 * s))
+            self._rrect(foot_x - 6.5, foot_y + 2.2, foot_x + 6.5, foot_y + 5.0, 2.0, fill=accent, outline="")
+
+    def _draw_modern_torso(self, accent: str, breath: float):
+        """Katmanlı, zırhlı, ışıklı reaktör çekirdekli modern robotik gövde."""
+        c = self.canvas
+        s = self.scale
+
+        # Bel eklemi (pelvis servo)
+        self._rrect(80, 183, 120, 195, 7, fill=LIMB, outline=ORANGE_DARK, width=max(1.0, 1.5 * s))
+        self._rrect(92, 186, 108, 192, 3, fill=accent, outline="")
+
+        # Ana gövde dış zırhı (omuzları geniş, beli daralan modern siluet)
+        torso_pts = [
+            (72, 141 - breath * 0.4),
+            (128, 141 - breath * 0.4),
+            (132, 157),
+            (124, 185),
+            (76, 185),
+            (68, 157),
+        ]
+        c.create_polygon(*self._flat(torso_pts), fill=BODY, outline=ORANGE, width=max(1.6, 2.4 * s), smooth=True)
+
+        # Üst göğüs metalik parıltı katmanı
+        chest_pts = [
+            (77, 144 - breath * 0.3),
+            (123, 144 - breath * 0.3),
+            (125, 160),
+            (117, 174),
+            (83, 174),
+            (75, 160),
+        ]
+        c.create_polygon(*self._flat(chest_pts), fill=BODY_INNER, outline=BODY_HIGHLIGHT, width=max(1.0, 1.4 * s), smooth=True)
+
+        # Yan havalandırma çizgileri (modern robotik kaburga detayı)
+        for vy in (166, 172, 178):
+            c.create_line(*self._flat([(74, vy), (84, vy)]), fill=ORANGE_DARK, width=max(1.1, 1.6 * s), capstyle="round")
+            c.create_line(*self._flat([(116, vy), (126, vy)]), fill=ORANGE_DARK, width=max(1.1, 1.6 * s), capstyle="round")
+
+        # Göğüs Reaktör Çekirdeği (dönen halka + nabızlı ışık)
+        speed = 5.5 if self.state in ("THINKING", "SPEAKING") else 2.4
+        core_r = 10.2 + math.sin(self.phase * speed) * 1.6
+        self._circle(100, 159, 13.5, fill=DARK, outline=BODY_HIGHLIGHT, width=max(1.0, 1.5 * s))
+        px, py = self._p(100, 159)
+        arc_r = 12.0 * s
+        ang_deg = (self.phase * (55 if self.state == "THINKING" else 22)) % 360
+        c.create_arc(px - arc_r, py - arc_r, px + arc_r, py + arc_r, start=ang_deg, extent=110, outline=accent, width=max(1.3, 2.0 * s), style="arc")
+        c.create_arc(px - arc_r, py - arc_r, px + arc_r, py + arc_r, start=(ang_deg + 180) % 360, extent=80, outline=ORANGE_SOFT, width=max(1.0, 1.4 * s), style="arc")
+        self._circle(100, 159, core_r * 0.72, fill=accent, outline="")
+        self._circle(100, 159, 3.6, fill=WHITE, outline="")
+
+        # Konuşurken göğüste canlı ekolayzer çubukları
+        if self.state == "SPEAKING":
+            for i, bx in enumerate((80, 84, 116, 120)):
+                bh = 3.0 + abs(math.sin(self.phase * 4.2 + i * 1.1)) * 7.5
+                c.create_line(*self._flat([(bx, 159 - bh), (bx, 159 + bh)]), fill=accent, width=max(1.4, 2.0 * s), capstyle="round")
+
+        # Boyun servo halkası (yaka detayı)
+        self._rrect(88, 127, 112, 142, 5, fill=LIMB, outline=ORANGE, width=max(1.2, 1.8 * s))
+        c.create_line(*self._flat([(91, 134), (109, 134)]), fill=BODY_HIGHLIGHT, width=max(1.2, 1.8 * s), capstyle="round")
 
     def _render(self):
         c = self.canvas
         c.delete("all")
+        s = self.scale
 
         now = time.monotonic()
         happy = now < self._happy_until
         if happy:
             p = 1 - (self._happy_until - now) / HAPPY_SECONDS
-            lift = abs(math.sin(p * math.pi * 2)) * 30
+            lift = abs(math.sin(p * math.pi * 2)) * 26.0
             self._fy = -lift
         else:
             lift = 0.0
-            self._fy = math.sin(self.phase * 0.7) * 4.0
+            self._fy = math.sin(self.phase * 0.72) * 4.5
+
+        # Nefes alma ve hafif gecikmeli kafa salınımı (canlı Pixar/robotik his)
+        breath = math.sin(self.phase * 1.35) * 1.4
+        self._head_dy = math.sin(self.phase * 0.72 - 0.55) * 1.6
+
+        # Yaylı (smooth lerp) kol eklemi geçişi
+        t_sh_l, t_sh_r, t_el_l, t_el_r = self._target_arm_pose(happy)
+        self._cur_sh_l += (t_sh_l - self._cur_sh_l) * 0.22
+        self._cur_sh_r += (t_sh_r - self._cur_sh_r) * 0.22
+        self._cur_el_l += (t_el_l - self._cur_el_l) * 0.22
+        self._cur_el_r += (t_el_r - self._cur_el_r) * 0.22
 
         accent = self.STATE_COLORS.get(self.state, ORANGE)
         cx = self._ox
 
+        # Konuşma balonu (kompakt %25 küçük pencereye uyumlu)
         if self._bubble_text:
             self._draw_rounded_rect(
-                8, 4, self.width - 8, 68, 14,
-                fill="#12161E", outline=accent, width=2,
+                6, 3, self.width - 6, 52, 11,
+                fill="#12161E", outline=accent, width=1.6,
             )
             c.create_text(
-                cx, 36, text=self._bubble_text, fill=accent,
-                width=self.width - 36, font=("Segoe UI", 9, "bold"), justify="center",
+                cx, 27, text=self._bubble_text, fill=accent,
+                width=self.width - 22, font=("Segoe UI", 8, "bold"), justify="center",
             )
 
-        shadow_r = 38 - lift * 0.45 - self._fy * 0.4
-        sy = self._oy + 224
-        c.create_oval(cx - shadow_r, sy - 6, cx + shadow_r, sy + 6, fill="#1A1D24", outline="")
+        # Dinamik zemin gölgesi
+        shadow_r = max(14.0, (36.0 - lift * 0.45 - self._fy * 0.4) * s)
+        sy = self._oy + 228.0 * s
+        c.create_oval(cx - shadow_r, sy - 4.5 * s, cx + shadow_r, sy + 4.5 * s, fill="#161A22", outline="")
 
+        # Dinleme / Düşünme / Başlatma durum halkası
         if self.state in ("LISTENING", "THINKING", "INITIALISING"):
-            pulse = (math.sin(self.phase * 2.2) + 1) / 2
-            ring_r = 64 + pulse * 8
-            hx, hy = self._p(100, 84)
-            c.create_oval(hx - ring_r, hy - ring_r, hx + ring_r, hy + ring_r,
-                          outline=accent, width=2)
+            pulse = (math.sin(self.phase * 2.3) + 1.0) / 2.0
+            ring_r = (62.0 + pulse * 8.0) * s
+            hx, hy = self._p(100, 84, extra_dy=self._head_dy)
+            c.create_oval(hx - ring_r, hy - ring_r, hx + ring_r, hy + ring_r, outline=accent, width=max(1.2, 1.8 * s))
 
-        for lx in (82, 104):
-            self._rrect(lx, 190, lx + 14, 212, 5, fill=LIMB, outline=ORANGE, width=2)
-        self._rrect(77, 207, 101, 217, 5, fill=ORANGE, outline="")
-        self._rrect(99, 207, 123, 217, 5, fill=ORANGE, outline="")
+        # 1. Modern Hover Bacaklar + İtici Alevi
+        self._draw_modern_legs_and_thrusters(accent, lift)
 
-        self._rrect(70, 140, 130, 195, 16, fill=BODY, outline=ORANGE, width=3)
-        c.create_line(*self._flat([(78, 178), (92, 178)]), fill=ORANGE, width=2, capstyle="round")
-        c.create_line(*self._flat([(108, 178), (122, 178)]), fill=ORANGE, width=2, capstyle="round")
-        c.create_line(*self._flat([(100, 184), (100, 192)]), fill=ORANGE, width=2, capstyle="round")
-        speed = 6.0 if self.state in ("THINKING", "SPEAKING") else 2.6
-        core_r = 8 + math.sin(self.phase * speed) * 1.8
-        self._circle(100, 162, core_r, fill=accent, outline="")
-        self._circle(100, 162, 3.5, fill=WHITE, outline="")
+        # 2. Katmanlı Modern Gövde + Reaktör Çekirdeği
+        self._draw_modern_torso(accent, breath)
 
-        self._rrect(90, 128, 110, 142, 4, fill=LIMB, outline=ORANGE, width=2)
-
+        # 3. KAFA & YÜZ (ORİJİNAL YÜZ BİREBİR KORUNUR!)
+        hdy = self._head_dy
         for (x, y, r) in BRAIN_CIRCLES:
             bx, by = self._bt(x, y)
-            self._circle(bx, by, r * BRAIN_SCALE + 3.4, fill=WHITE, outline="")
+            self._circle(bx, by, r * BRAIN_SCALE + 3.4, extra_dy=hdy, fill=WHITE, outline="")
         for (x, y, r) in BRAIN_CIRCLES:
             bx, by = self._bt(x, y)
-            self._circle(bx, by, r * BRAIN_SCALE, fill=GRAY, outline="")
+            self._circle(bx, by, r * BRAIN_SCALE, extra_dy=hdy, fill=GRAY, outline="")
         for fold in BRAIN_FOLDS:
             pts = [self._bt(x, y) for x, y in fold]
-            c.create_line(*self._flat(pts), fill=WHITE, width=1.6, smooth=True, capstyle="round")
+            c.create_line(*self._flat(pts, extra_dy=hdy), fill=WHITE, width=max(1.1, 1.6 * s), smooth=True, capstyle="round")
         for (x, y) in BRAIN_DOTS:
             bx, by = self._bt(x, y)
-            self._circle(bx, by, 1.2, fill="#D9D9D9", outline="")
+            self._circle(bx, by, 1.2, extra_dy=hdy, fill="#D9D9D9", outline="")
 
-        a1x, a1y = self._p(53, 37)
-        a2x, a2y = self._p(147, 131)
+        a1x, a1y = self._p(53, 37, extra_dy=hdy)
+        a2x, a2y = self._p(147, 131, extra_dy=hdy)
         c.create_arc(a1x, a1y, a2x, a2y, start=-90, extent=180, style="pieslice",
-                     fill=CIRCUIT_BG, outline=ORANGE, width=3)
+                     fill=CIRCUIT_BG, outline=ORANGE, width=max(1.8, 3.0 * s))
         for trace in TRACES:
-            c.create_line(*self._flat(trace), fill=ORANGE, width=2, capstyle="round", joinstyle="round")
+            c.create_line(*self._flat(trace, extra_dy=hdy), fill=ORANGE, width=max(1.3, 2.0 * s), capstyle="round", joinstyle="round")
         for (x, y) in TRACE_DOTS:
-            self._circle(x, y, 2.4, fill=ORANGE, outline="")
-        self._rrect(139, 80, 145, 96, 2, fill=ORANGE, outline="")
+            self._circle(x, y, 2.4, extra_dy=hdy, fill=ORANGE, outline="")
+        self._rrect(139, 80, 145, 96, 2, extra_dy=hdy, fill=ORANGE, outline="")
 
-        self._rrect(58, 70, 138, 112, 20, fill=DARK, outline=ORANGE, width=2.5)
+        # Vizör
+        self._rrect(58, 70, 138, 112, 20, extra_dy=hdy, fill=DARK, outline=ORANGE, width=max(1.6, 2.5 * s))
 
         e = 0.1 if self.is_blinking else 1.0
         if happy:
@@ -368,56 +536,55 @@ class MascotOverlay:
         elif self.state == "ERROR":
             px, py = 0.0, 1.0
         else:
-            # Fare imlecini yumuşak şekilde gözlerle takip et
             try:
                 mx, my = self.win.winfo_pointerxy()
-                cx = self.win.winfo_rootx() + self.width / 2
-                cy = self.win.winfo_rooty() + 120
-                dx, dy = mx - cx, my - cy
+                wcx = self.win.winfo_rootx() + self.width / 2
+                wcy = self.win.winfo_rooty() + int(90 * s)
+                dx, dy = mx - wcx, my - wcy
                 dist = math.hypot(dx, dy) or 1.0
                 px = max(-3.5, min(3.5, (dx / dist) * 3.2))
                 py = max(-2.5, min(2.5, (dy / dist) * 2.2))
             except Exception:
                 px, py = math.sin(self.phase * 0.5) * 1.5, 0.0
 
-        # 50 dakika kesintisiz oturumda su/mola hatırlatması (Oyun Modunda sessiz)
+        # 50 dakika kesintisiz oturumda su/mola hatırlatması
         now_m = time.monotonic()
         if self.state not in ("GAMING", "ERROR") and (now_m - self._last_break_remind) >= 3000.0:
             self._last_break_remind = now_m
             self.say("💧 50 dakikadır ekrandasın — biraz su içip gözlerini dinlendir!", duration_ms=6500)
 
-        lx1, ly1 = self._p(70, 91 - 12 * e)
-        lx2, ly2 = self._p(94, 91 + 12 * e)
+        lx1, ly1 = self._p(70, 91 - 12 * e, extra_dy=hdy)
+        lx2, ly2 = self._p(94, 91 + 12 * e, extra_dy=hdy)
         c.create_oval(lx1, ly1, lx2, ly2, fill=WHITE, outline="")
         eye_color = accent if self.state != "IDLE" else ORANGE
-        self._rrect(108, 91 - 12 * e, 132, 91 + 12 * e, 7 * e, fill=eye_color, outline="")
+        self._rrect(108, 91 - 12 * e, 132, 91 + 12 * e, 7 * e, extra_dy=hdy, fill=eye_color, outline="")
         if e > 0.4:
-            self._circle(83 + px, 91 + py, 6 * e, fill=DARK, outline="")
-            self._rrect(115 + px, 86 + py * 0.5, 125 + px, 96 + py * 0.5, 3, fill=DARK, outline="")
-            self._circle(85 + px, 88 + py, 2, fill=WHITE, outline="")
+            self._circle(83 + px, 91 + py, 6 * e, extra_dy=hdy, fill=DARK, outline="")
+            self._rrect(115 + px, 86 + py * 0.5, 125 + px, 96 + py * 0.5, 3, extra_dy=hdy, fill=DARK, outline="")
+            self._circle(85 + px, 88 + py, 2, extra_dy=hdy, fill=WHITE, outline="")
 
         if self.state == "SPEAKING":
             bar_h = 3 + abs(math.sin(self.phase * 3.2)) * 8
-            self._rrect(94, 106 - bar_h / 2, 108, 106 + bar_h / 2, 3, fill=accent, outline="")
+            self._rrect(94, 106 - bar_h / 2, 108, 106 + bar_h / 2, 3, extra_dy=hdy, fill=accent, outline="")
         elif self.state == "ERROR":
-            c.create_line(*self._flat([(92, 108), (101, 104), (110, 108)]),
-                          fill=accent, width=2.5, smooth=True, capstyle="round")
+            c.create_line(*self._flat([(92, 108), (101, 104), (110, 108)], extra_dy=hdy),
+                          fill=accent, width=max(1.6, 2.5 * s), smooth=True, capstyle="round")
         else:
-            c.create_line(*self._flat([(92, 104), (101, 108), (110, 104)]),
-                          fill=ORANGE, width=2.5, smooth=True, capstyle="round")
+            c.create_line(*self._flat([(92, 104), (101, 108), (110, 104)], extra_dy=hdy),
+                          fill=ORANGE, width=max(1.6, 2.5 * s), smooth=True, capstyle="round")
 
         if happy:
-            self._circle(68, 103, 3.5, fill=ORANGE, outline="")
-            self._circle(134 - 4, 103, 3.5, fill=ORANGE, outline="")
+            self._circle(68, 103, 3.5, extra_dy=hdy, fill=ORANGE, outline="")
+            self._circle(130, 103, 3.5, extra_dy=hdy, fill=ORANGE, outline="")
 
-        ang_l, ang_r = self._arm_angles(happy)
-        self._arm(72, 150, (-24, 26), ang_l, "#8A8A8A", WHITE)
-        self._arm(128, 150, (24, 26), ang_r, ORANGE, ORANGE)
+        # 4. Eklemli 2-Segmentli Modern Kollar (ön katman)
+        self._draw_articulated_arm(69, 148, -1, self._cur_sh_l, self._cur_el_l, accent)
+        self._draw_articulated_arm(131, 148, 1, self._cur_sh_r, self._cur_el_r, accent)
 
         if self.state == "THINKING":
-            for i, (x, y, r) in enumerate([(158, 40, 3), (168, 30, 4), (180, 18, 5)]):
+            for i, (x, y, r) in enumerate([(154, 42, 3), (164, 31, 4), (175, 20, 5)]):
                 lit = math.sin(self.phase * 2.5 - i * 0.9) > 0
-                self._circle(x, y, r, fill=accent if lit else "#3A2A55", outline="")
+                self._circle(x, y, r, extra_dy=hdy, fill=accent if lit else "#3A2A55", outline="")
 
 
 if __name__ == "__main__":

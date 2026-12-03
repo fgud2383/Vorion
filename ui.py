@@ -11,6 +11,7 @@ import json
 import math
 import os
 import platform
+import queue
 import random
 import subprocess as _sp
 import sys
@@ -136,8 +137,34 @@ TR_MONTHS = (
     "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık",
 )
 
-WEATHER_CITIES = ("İzmir", "İstanbul", "Ankara", "Antalya", "Bursa", "Eskişehir")
+WEATHER_CITIES = (
+    "Adana", "Adıyaman", "Afyonkarahisar", "Ağrı", "Aksaray", "Amasya", "Ankara",
+    "Antalya", "Ardahan", "Artvin", "Aydın", "Balıkesir", "Bartın", "Batman",
+    "Bayburt", "Bilecik", "Bingöl", "Bitlis", "Bolu", "Burdur", "Bursa",
+    "Çanakkale", "Çankırı", "Çorum", "Denizli", "Diyarbakır", "Düzce", "Edirne",
+    "Elazığ", "Erzincan", "Erzurum", "Eskişehir", "Gaziantep", "Giresun", "Gümüşhane",
+    "Hakkari", "Hatay", "Iğdır", "Isparta", "İstanbul", "İzmir", "Kahramanmaraş",
+    "Karabük", "Karaman", "Kars", "Kastamonu", "Kayseri", "Kırıkkale", "Kırklareli",
+    "Kırşehir", "Kilis", "Kocaeli", "Konya", "Kütahya", "Malatya", "Manisa",
+    "Mardin", "Mersin", "Muğla", "Muş", "Nevşehir", "Niğde", "Ordu", "Osmaniye",
+    "Rize", "Sakarya", "Samsun", "Siirt", "Sinop", "Sivas", "Şanlıurfa", "Şırnak",
+    "Tekirdağ", "Tokat", "Trabzon", "Tunceli", "Uşak", "Van", "Yalova", "Yozgat", "Zonguldak",
+)
 VOICES = ["Charon", "Puck", "Aoede", "Kore", "Fenrir", "Leda", "Orus", "Zephyr"]
+VOICE_DISPLAY_TR = {
+    "Charon": "Kerem",
+    "Puck":   "Emre",
+    "Aoede":  "Selin",
+    "Kore":   "Defne",
+    "Fenrir": "Demir",
+    "Leda":   "Ece",
+    "Orus":   "Kaan",
+    "Zephyr": "Deniz",
+}
+
+
+def voice_display_name(voice_id: str) -> str:
+    return VOICE_DISPLAY_TR.get(str(voice_id or "").strip(), str(voice_id or "Kerem"))
 
 QUICK_PROMPTS = [
     ("Sistem bilgisi",     "Sistem durumumu özetle: CPU, RAM, disk ve pil."),
@@ -531,6 +558,20 @@ class VorionUI:
     def __init__(self):
         _enable_windows_dpi_awareness()
         self.root = tk.Tk()
+        self._ui_queue: queue.Queue = queue.Queue()
+        self._shutting_down = False
+
+        def _tk_exc_handler(exc, val, tb):
+            try:
+                import traceback as _tb
+                log_file = data_path("logs", "vorion_crash.log")
+                log_file.parent.mkdir(parents=True, exist_ok=True)
+                with open(log_file, "a", encoding="utf-8", errors="replace") as f:
+                    f.write(f"\n[{time.strftime('%Y-%m-%d %H:%M:%S')}] TK_CALLBACK\n")
+                    f.write("".join(_tb.format_exception(exc, val, tb)))
+            except Exception:
+                pass
+        self.root.report_callback_exception = _tk_exc_handler
         self.root.withdraw()
         self.root.title("V.O.R.I.O.N")
         try:
@@ -1277,7 +1318,7 @@ class VorionUI:
         self._state_main_lbl = tk.Label(state_row, text="Bağlanıyor", fg=C_GOLD, bg=C_PANEL, font=font_display(13))
         self._state_main_lbl.pack(side="left")
         tk.Label(state_row, text="  ·  ", fg=C_MID, bg=C_PANEL, font=font_body(9)).pack(side="left")
-        self._voice_badge_lbl = tk.Label(state_row, text=f"Ses: {self._current_voice}", fg=C_SUBTEXT, bg=C_PANEL, font=font_body(9))
+        self._voice_badge_lbl = tk.Label(state_row, text=f"Ses: {voice_display_name(self._current_voice)}", fg=C_SUBTEXT, bg=C_PANEL, font=font_body(9))
         self._voice_badge_lbl.pack(side="left")
 
         self._state_desc_lbl = tk.Label(
@@ -1287,7 +1328,7 @@ class VorionUI:
         self._state_desc_lbl.pack(pady=(4, 0))
 
         # ── RIGHT COLUMN CARDS (ortak parent: grid -> sola/sağa serbest taşınır!) ─
-        # 1. Weather Card
+        # 1. Weather Card (Şehir adı yalnızca sol tarafta; sağda sade şehir seçici ve yenile)
         self._card_weather, w_in = self._make_card(grid, padx=14, pady=10)
         self._attach_widget_order_bar(w_in, "weather", "Hava Durumu")
         w_top = tk.Frame(w_in, bg=C_CARD)
@@ -1296,21 +1337,24 @@ class VorionUI:
         self._w_temp_lbl.pack(side="left", padx=(0, 10))
         w_mid = tk.Frame(w_top, bg=C_CARD)
         w_mid.pack(side="left", fill="x", expand=True)
-        self._w_city_lbl = tk.Label(w_mid, text=self._weather_card["city"], fg=C_PRI, bg=C_CARD, font=font_display(11), anchor="w")
+        self._w_city_lbl = tk.Label(
+            w_mid, text=self._weather_card["city"], fg=C_PRI, bg=C_CARD,
+            font=font_display(11), anchor="w", cursor="hand2",
+        )
         self._w_city_lbl.pack(fill="x")
+        self._w_city_lbl.bind("<Button-1>", lambda _e: self._open_city_picker_modal())
         self._w_cond_lbl = tk.Label(w_mid, text=self._weather_card["condition"], fg=C_SUBTEXT, bg=C_CARD, font=font_body(8), anchor="w")
         self._w_cond_lbl.pack(fill="x")
 
         w_ctrl = tk.Frame(w_top, bg=C_CARD)
         w_ctrl.pack(side="right")
-        self._city_var = tk.StringVar(value=self._weather_card["city"] if self._weather_card["city"] in WEATHER_CITIES else WEATHER_CITIES[0])
-        city_menu = tk.OptionMenu(w_ctrl, self._city_var, *WEATHER_CITIES, command=self._on_city_change)
-        city_menu.config(
-            fg=C_SUBTEXT, bg=C_PANEL, activeforeground=C_PRI, activebackground=C_HOVER,
-            font=font_body(8), borderwidth=0, highlightthickness=1, highlightbackground=C_BORDER, width=8,
-        )
-        city_menu["menu"].config(fg=C_TEXT, bg=C_PANEL, font=font_body(8), activeforeground="#050608", activebackground=C_PRI)
-        city_menu.pack(side="left", padx=(0, 4))
+        self._city_var = tk.StringVar(value=self._weather_card["city"])
+        tk.Button(
+            w_ctrl, text="✎", command=self._open_city_picker_modal,
+            fg=C_PRI, bg=C_PANEL, activeforeground="#050608", activebackground=C_PRI,
+            font=font_body_bold(9), borderwidth=0, cursor="hand2",
+            highlightthickness=1, highlightbackground=C_BORDER, padx=6, pady=2,
+        ).pack(side="left", padx=(0, 4))
         tk.Button(
             w_ctrl, text="↻", command=self._refresh_weather_click,
             fg=C_SUBTEXT, bg=C_CARD, activeforeground=C_PRI, activebackground=C_HOVER,
@@ -3074,9 +3118,19 @@ class VorionUI:
         ts_top.pack(fill="x")
         tk.Label(ts_top, text="🌐 Tailscale & Her Zaman WOL", fg=C_PRI, bg=C_PANEL, font=font_body_bold(9)).pack(side="left")
         tk.Button(
-            ts_top, text="📋 Tailscale URL Kopyala", command=self._copy_tailscale_url,
+            ts_top, text="📋 URL Kopyala", command=self._copy_tailscale_url,
             fg=C_TEXT, bg=C_CARD, activeforeground=C_PRI, activebackground=C_HOVER,
-            font=font_body_bold(8), borderwidth=0, cursor="hand2", padx=8, pady=2,
+            font=font_body_bold(8), borderwidth=0, cursor="hand2", padx=7, pady=2,
+        ).pack(side="right", padx=(4, 0))
+        tk.Button(
+            ts_top, text="📖 Nasıl Kurulur?", command=self._open_tailscale_guide_modal,
+            fg=C_PRI, bg=C_CARD, activeforeground="#050608", activebackground=C_PRI,
+            font=font_body_bold(8), borderwidth=0, cursor="hand2", padx=7, pady=2,
+        ).pack(side="right", padx=(4, 0))
+        tk.Button(
+            ts_top, text="⚡ Tailscale Bağla", command=self._connect_tailscale_now,
+            fg="#050608", bg=C_GREEN, activeforeground="#050608", activebackground=C_PRI,
+            font=font_body_bold(8), borderwidth=0, cursor="hand2", padx=7, pady=2,
         ).pack(side="right")
         self._tailscale_url_val = ""
         self._tailscale_info_lbl = tk.Label(
@@ -3084,7 +3138,15 @@ class VorionUI:
             text="Tailscale kontrol ediliyor... (Telefon ve PC aynı Tailscale ağındayken uzaktan doğrudan bağlanır ve WOL çalışır.)",
             fg=C_SUBTEXT, bg=C_PANEL, font=font_body(8), anchor="w", justify="left", wraplength=490,
         )
-        self._tailscale_info_lbl.pack(fill="x", pady=(4, 0))
+        self._tailscale_info_lbl.pack(fill="x", pady=(4, 4))
+        ts_bot = tk.Frame(ts_in, bg=C_PANEL)
+        ts_bot.pack(fill="x")
+        tk.Button(
+            ts_bot, text="🛡 Güvenlik Duvarı Port 8765 İzni Ver (QR / Wi-Fi / Tailscale)",
+            command=self._allow_firewall_port_8765,
+            fg=C_TEXT, bg=C_CARD, activeforeground=C_PRI, activebackground=C_HOVER,
+            font=font_body(8), borderwidth=0, cursor="hand2", padx=8, pady=3,
+        ).pack(side="left")
 
         sec_row = tk.Frame(rm_in, bg=C_CARD)
         sec_row.pack(fill="x")
@@ -3200,15 +3262,15 @@ class VorionUI:
         self._settings_status_primary = tk.Label(api_row, text="", fg=C_GREEN, bg=C_CARD, font=font_body_bold(10))
         self._settings_status_primary.pack(side="left")
         tk.Button(
-            api_row, text="⚙ API Anahtarı & Konum", command=self._open_api_settings,
+            api_row, text="⚙ API Anahtarı & Şehir", command=self._open_api_settings,
             fg="#050608", bg=C_PRI, activeforeground="#050608", activebackground=C_GOLD,
             font=font_body_bold(8), borderwidth=0, cursor="hand2", padx=12, pady=6,
         ).pack(side="right")
 
         tk.Frame(l_in, bg=C_DIVIDER, height=1).pack(fill="x", pady=(0, 12))
 
-        # Voice Selector Grid
-        tk.Label(l_in, text="Gemini Live Ses Profili", fg=C_PRI, bg=C_CARD, font=font_body_bold(9)).pack(anchor="w")
+        # Voice Selector Grid (Türkçe Ses Profili İsimleri)
+        tk.Label(l_in, text="Ses Profili", fg=C_PRI, bg=C_CARD, font=font_body_bold(9)).pack(anchor="w")
         v_grid = tk.Frame(l_in, bg=C_CARD)
         v_grid.pack(fill="x", pady=(8, 14))
         self._voice_btns: dict[str, tk.Button] = {}
@@ -3216,7 +3278,7 @@ class VorionUI:
             r, c = divmod(idx, 4)
             active = (voice == self._current_voice)
             b = tk.Button(
-                v_grid, text=voice, command=lambda vn=voice: self._on_voice_select(vn),
+                v_grid, text=voice_display_name(voice), command=lambda vn=voice: self._on_voice_select(vn),
                 fg="#050608" if active else C_TEXT,
                 bg=C_PRI if active else C_PANEL,
                 activeforeground="#050608", activebackground=C_GOLD,
@@ -3459,21 +3521,43 @@ class VorionUI:
         self._tab_rem_btn.configure(text=f"Anımsatıcılar ({open_rem})")
 
         if self._schedule_tab == "events":
+            try:
+                from services import calendar_service
+                sched = calendar_service.get_today_schedule_summary(include_google=False)
+            except Exception:
+                sched = {"course_lines": [], "exam_lines": [], "university_label": "", "google_connected": False}
+
+            gcal_badge = "● Google Takvim Bağlı" if sched.get("google_connected") else "○ Google Takvim (Ayarlar'dan Bağla)"
             tk.Label(
                 self._sched_body,
-                text="Sesli komutla etkinlik ekle veya Google Takvim'i doğrudan aç.",
-                fg=C_SUBTEXT, bg=C_CARD, font=font_body(8), anchor="w", wraplength=310, justify="left",
-            ).pack(fill="x", pady=(0, 8))
+                text=(sched.get("university_label") or "Üniversite, derslik ve sınav haftanı ekle") + f" · {gcal_badge}",
+                fg=C_GREEN if sched.get("google_connected") else C_SUBTEXT,
+                bg=C_CARD, font=font_body(7), anchor="w", wraplength=310, justify="left",
+            ).pack(fill="x", pady=(0, 5))
+
+            lines_to_show = list(sched.get("course_lines") or [])[:3] + list(sched.get("exam_lines") or [])[:2]
+            if lines_to_show:
+                for ln in lines_to_show:
+                    tk.Label(
+                        self._sched_body, text=ln[:54], fg="#D6DAE3", bg=C_CARD,
+                        font=font_body(8), anchor="w",
+                    ).pack(fill="x", pady=1)
+            else:
+                tk.Label(
+                    self._sched_body,
+                    text="Bugün kayıtlı ders yok. Sesli söyle (örn. 'Her Pazartesi 10:00 M-204 Mukavemet') veya aşağıdan ekle.",
+                    fg=C_SUBTEXT, bg=C_CARD, font=font_body(8), anchor="w", wraplength=310, justify="left",
+                ).pack(fill="x", pady=(0, 6))
+
             row = tk.Frame(self._sched_body, bg=C_CARD)
-            row.pack(fill="x")
+            row.pack(fill="x", pady=(6, 0))
             tk.Button(
-                row, text="📅 Google Takvim", command=lambda: self._send_quick_command("Google Takvimimi aç."),
-                fg=C_TEXT, bg=C_PANEL, activeforeground="#050608", activebackground=C_PRI,
-                font=font_body_bold(8), borderwidth=0, cursor="hand2",
-                highlightthickness=1, highlightbackground=C_BORDER, pady=5,
+                row, text="🎓 Ders & Sınavlar", command=self._open_university_schedule_modal,
+                fg="#050608", bg=C_PRI, activeforeground="#050608", activebackground=C_GOLD,
+                font=font_body_bold(8), borderwidth=0, cursor="hand2", pady=5,
             ).pack(side="left", fill="x", expand=True, padx=(0, 5))
             tk.Button(
-                row, text="💬 WhatsApp", command=self._prefill_whatsapp,
+                row, text="📅 Google Takvim", command=lambda: webbrowser.open("https://calendar.google.com"),
                 fg=C_TEXT, bg=C_PANEL, activeforeground="#050608", activebackground=C_PRI,
                 font=font_body_bold(8), borderwidth=0, cursor="hand2",
                 highlightthickness=1, highlightbackground=C_BORDER, pady=5,
@@ -3654,13 +3738,28 @@ class VorionUI:
                 pass
             self.root.geometry(self._window_geometry)
 
+    def _safe_ui(self, fn):
+        """Arka plan threadlerinden Tkinter arayüzünü çökme riski olmadan güvenle çağırır."""
+        if getattr(self, "_shutting_down", False):
+            return
+        try:
+            self._ui_queue.put_nowait(fn)
+        except Exception:
+            pass
+
     def _esc_action(self):
+        if getattr(self, "_quick_palette_win", None) and self._quick_palette_win.winfo_exists():
+            try:
+                self._quick_palette_win.destroy()
+            except Exception:
+                pass
+            self._quick_palette_win = None
+            return
         if getattr(self, "_study_focus_mode", False):
             self._toggle_study_focus_mode()
         elif self._fullscreen:
             self._toggle_fullscreen()
-        else:
-            self._shutdown()
+        # Not: ESC artık uygulamayı asla zorla kapatmaz (kendi kendine kapanma sorunu giderildi).
 
     # ── Interactions & Callbacks ─────────────────────────────────────────────
     @staticmethod
@@ -3803,7 +3902,7 @@ class VorionUI:
     def _on_voice_select(self, voice: str):
         self._current_voice = voice
         save_app_config({"voice": voice})
-        self._voice_badge_lbl.configure(text=f"Ses: {voice}")
+        self._voice_badge_lbl.configure(text=f"Ses: {voice_display_name(voice)}")
         for vn, btn in self._voice_btns.items():
             active = (vn == voice)
             btn.configure(
@@ -4411,9 +4510,76 @@ class VorionUI:
             pass
 
     def _on_city_change(self, city: str):
-        save_app_config({"weather_location": city})
+        clean = str(city or "").strip()
+        if not clean:
+            return
+        save_app_config({"weather_location": clean})
+        if hasattr(self, "_city_var"):
+            self._city_var.set(clean)
+        if hasattr(self, "_w_city_lbl"):
+            self._w_city_lbl.configure(text=clean)
         self.focus_panel("weather", duration_ms=3500)
         self._kick_brief_refresh()
+
+    def _open_city_picker_modal(self):
+        """81 il + dünyadaki herhangi bir şehri arayıp seçmeye yarayan sade şehir seçici."""
+        win = tk.Toplevel(self.root)
+        win.title("Hava Durumu Şehri Seç")
+        win.configure(bg=C_BG)
+        win.geometry("360x440")
+        win.transient(self.root)
+        pad = tk.Frame(win, bg=C_BG, padx=14, pady=12)
+        pad.pack(fill="both", expand=True)
+
+        tk.Label(pad, text="Şehir Seç veya Yaz", fg=C_PRI, bg=C_BG, font=font_display(12), anchor="w").pack(fill="x")
+        tk.Label(
+            pad, text="81 ilden birini seç ya da istediğin ilçe/şehri yazıp Enter'a bas:",
+            fg=C_SUBTEXT, bg=C_BG, font=font_body(8), anchor="w",
+        ).pack(fill="x", pady=(2, 8))
+
+        q_var = tk.StringVar(value=str(get_app_config_value("weather_location", "İzmir") or "İzmir"))
+        ent = tk.Entry(
+            pad, textvariable=q_var, fg=C_TEXT, bg=C_CARD, insertbackground=C_PRI,
+            font=font_body(10), borderwidth=0, highlightthickness=1, highlightbackground=C_PRI,
+        )
+        ent.pack(fill="x", ipady=6, pady=(0, 8))
+
+        lb = tk.Listbox(
+            pad, fg=C_TEXT, bg=C_PANEL, selectbackground=C_PRI, selectforeground="#050608",
+            font=font_body(9), borderwidth=0, highlightthickness=1, highlightbackground=C_BORDER,
+            activestyle="none",
+        )
+        lb.pack(fill="both", expand=True, pady=(0, 8))
+
+        def _norm_tr(s: str) -> str:
+            return s.replace("İ", "i").replace("I", "ı").lower()
+
+        def _refill(*_a):
+            q = _norm_tr(q_var.get().strip())
+            lb.delete(0, tk.END)
+            for c in WEATHER_CITIES:
+                if not q or q in _norm_tr(c):
+                    lb.insert(tk.END, c)
+
+        _refill()
+        q_var.trace_add("write", _refill)
+
+        def _confirm(_e=None):
+            sel = lb.curselection()
+            typed = q_var.get().strip()
+            chosen = lb.get(sel[0]) if sel else typed
+            if chosen:
+                self._on_city_change(chosen)
+                win.destroy()
+
+        lb.bind("<Double-Button-1>", _confirm)
+        ent.bind("<Return>", _confirm)
+        tk.Button(
+            pad, text="✓ Seçili Şehri Uygula", command=_confirm,
+            fg="#050608", bg=C_PRI, font=font_body_bold(9), borderwidth=0, cursor="hand2", pady=7,
+        ).pack(fill="x")
+        ent.focus_set()
+        ent.select_range(0, tk.END)
 
     def _refresh_weather_click(self):
         self.focus_panel("weather", duration_ms=3500)
@@ -4551,6 +4717,29 @@ class VorionUI:
 
     # ── Main Animation Loop ──────────────────────────────────────────────────
     def _animate(self):
+        if getattr(self, "_shutting_down", False):
+            return
+        # Arka plan threadlerinden gelen UI işlerini ana Tk threadinde güvenle çalıştır
+        for _ in range(24):
+            try:
+                cb = self._ui_queue.get_nowait()
+            except queue.Empty:
+                break
+            try:
+                cb()
+            except Exception:
+                pass
+        try:
+            self._animate_step()
+        except Exception:
+            pass
+        if not getattr(self, "_shutting_down", False):
+            try:
+                self.root.after(40, self._animate)
+            except Exception:
+                pass
+
+    def _animate_step(self):
         self.tick += 1
         t, now = self.tick, time.time()
 
@@ -4639,8 +4828,6 @@ class VorionUI:
                     if hasattr(self, "_timer_status_lbl") and self._timer_status_lbl.cget("text").startswith("⏰"):
                         self._timer_status_lbl.configure(text="", fg=C_SUBTEXT)
 
-        self.root.after(40, self._animate)
-
     # ── Setup / API Modal ────────────────────────────────────────────────────
     def wait_for_api_key(self):
         while not self._api_key_ready:
@@ -4718,7 +4905,7 @@ class VorionUI:
         if config.get("gemini_api_key"):
             self.api_entry.insert(0, str(config.get("gemini_api_key")))
 
-        tk.Label(pad, text="HAVA DURUMU KONUMU", fg=C_SUBTEXT, bg=C_CARD, font=font_body_bold(9), anchor="w").pack(fill="x")
+        tk.Label(pad, text="HAVA DURUMU ŞEHRİ", fg=C_SUBTEXT, bg=C_CARD, font=font_body_bold(9), anchor="w").pack(fill="x")
         self.weather_entry = tk.Entry(pad, width=40, fg=C_TEXT, bg="#090B10", insertbackground=C_PRI,
                                       borderwidth=0, font=font_body(12), highlightthickness=1, highlightbackground=C_BORDER)
         self.weather_entry.pack(fill="x", pady=(6, 18), ipady=6)
@@ -6027,19 +6214,25 @@ class VorionUI:
             self._show_toast("QR kodu üretilemedi.")
             return
         uri = data["uri"]
-        exp = int(data.get("expires_at") or (time.time() + 60))
+        exp = int(data.get("expires_at") or (time.time() + 180))
+        cands = list(data.get("candidates") or [])
+        cand_summary = " · ".join(
+            ("🌐 İnternet Tüneli" if u.startswith("https://") else "🔒 Tailscale" if "100." in u else "📶 Wi-Fi")
+            for u in cands[:3]
+        ) or str(data.get("server") or "")
 
         win = tk.Toplevel(self.root)
-        win.title("📱 Telefon ile QR Kod Eşleştirme (60 sn · Tek Kullanımlık)")
+        win.title("📱 Telefon ile QR Kod Eşleştirme (Tek Kullanımlık)")
         win.configure(bg=C_BG)
-        win.geometry("410x495")
+        win.geometry("430x535")
         win.transient(self.root)
 
-        tk.Label(win, text="📱 Tek Tıkla PC–Telefon Eşleştirme", fg=C_PRI, bg=C_BG, font=font_display(13)).pack(pady=(16, 4))
+        tk.Label(win, text="📱 Tek Tıkla PC–Telefon Eşleştirme", fg=C_PRI, bg=C_BG, font=font_display(13)).pack(pady=(14, 4))
         tk.Label(
-            win, text="Tek kullanımlık & 60 saniye geçerli güvenli QR kod.\nSüre dolduğunda fotoğrafı çekilse bile otomatik geçersiz olur.",
-            fg=C_SUBTEXT, bg=C_BG, font=font_body(8), justify="center",
-        ).pack(pady=(0, 12))
+            win,
+            text=f"Çoklu bağlantı yedekli QR ({cand_summary}).\nTelefon otomatik olarak erişilebilen en hızlı yoldan bağlanır.",
+            fg=C_SUBTEXT, bg=C_BG, font=font_body(8), justify="center", wraplength=390,
+        ).pack(pady=(0, 10))
 
         qr_lbl = tk.Label(win, bg="#FFFFFF", padx=10, pady=10)
         qr_lbl.pack(pady=6)
@@ -6172,29 +6365,306 @@ class VorionUI:
                     self.root.after(8000, self._live_vision_loop)
         threading.Thread(target=_step, daemon=True).start()
 
-    # ── Gelişmiş Ayarlar · Hafıza · PIN · MCP · RAG · Günlük Özet Diyalogları ─
-    def _open_advanced_settings_dialog(self):
+    # ── Gelişmiş Ayarlar · API Rehberi · Tailscale Rehberi · Üniversite Programı ─
+    def _connect_tailscale_now(self):
+        self._show_toast("🌐 Tailscale bağlantısı kontrol ediliyor...")
+        def _bg():
+            try:
+                from remote_server import connect_tailscale_pc
+                res = connect_tailscale_pc(8765)
+                msg = str(res.get("message") or "")
+                if not res.get("installed"):
+                    webbrowser.open("https://tailscale.com/download")
+                def _apply():
+                    self._show_toast(("✓ " if res.get("ok") else "ℹ ") + msg)
+                    if res.get("url"):
+                        self._tailscale_url_val = res["url"]
+                        if hasattr(self, "_tailscale_info_lbl"):
+                            self._tailscale_info_lbl.configure(
+                                text=f"● Tailscale Aktif: {res['url']} (Telefon ve PC aynı Tailscale hesabındayken doğrudan bağlanır.)",
+                                fg=C_GREEN,
+                            )
+                self._safe_ui(_apply)
+            except Exception as exc:
+                self._safe_ui(lambda: self._show_toast(f"Tailscale hatası: {exc}"))
+        threading.Thread(target=_bg, daemon=True).start()
+
+    def _allow_firewall_port_8765(self):
+        def _bg():
+            try:
+                from remote_server import ensure_windows_firewall_rule
+                ok, msg = ensure_windows_firewall_rule(8765, interactive=True)
+                self._safe_ui(lambda: self._show_toast(("🛡 " if ok else "⚠ ") + msg))
+            except Exception as exc:
+                self._safe_ui(lambda: self._show_toast(f"Güvenlik duvarı hatası: {exc}"))
+        threading.Thread(target=_bg, daemon=True).start()
+
+    def _open_tailscale_guide_modal(self):
         win = tk.Toplevel(self.root)
-        win.title("⚙ Gelişmiş Ayarlar (Medya, Google Drive OAuth2 & Yerel Ollama)")
+        win.title("🌐 Tailscale & Her Yerden PC Kontrolü Kurulum Rehberi")
         win.configure(bg=C_BG)
-        win.geometry("500x570")
+        win.geometry("560x540")
         win.transient(self.root)
         pad = tk.Frame(win, bg=C_BG, padx=18, pady=14)
         pad.pack(fill="both", expand=True)
 
+        tk.Label(pad, text="🌐 Tailscale Nasıl Kurulur & Bağlanır? (3 Dakika · Ücretsiz)", fg=C_PRI, bg=C_BG, font=font_display(12), anchor="w").pack(fill="x")
+        tk.Label(
+            pad,
+            text="Tailscale telefonun ile bilgisayarını internet üzerinden şifreli tek bir özel ağda (100.x.y.z) birleştirir.",
+            fg=C_SUBTEXT, bg=C_BG, font=font_body(8), anchor="w", wraplength=510, justify="left",
+        ).pack(fill="x", pady=(2, 10))
+
+        steps_txt = (
+            "1. BİLGİSAYARA KUR:\n"
+            "   • Aşağıdaki butondan tailscale.com/download sayfasından Windows/macOS sürümünü indir ve kur.\n"
+            "   • Google / Microsoft / GitHub hesabınla giriş yap. Sağ altta Tailscale ikonu 'Connected' olur.\n"
+            "   • V.O.R.I.O.N'da '⚡ Tailscale Bağla' butonuna bas — 100.x.y.z adresin otomatik algılanır.\n\n"
+            "2. TELEFONA KUR:\n"
+            "   • Google Play veya App Store'dan 'Tailscale' uygulamasını indir.\n"
+            "   • BİLGİSAYARDAKİ AYNI HESAP ile giriş yap ve üstteki anahtarı AÇIK konuma getir.\n\n"
+            "3. İNTERNETTEN EKRAN KONTROLÜ, KAPATMA & AÇMA (WOL):\n"
+            "   • PC açık ve internete bağlıyken: V.O.R.I.O.N otomatik Cloudflare HTTPS Tüneli + Tailscale açar.\n"
+            "   • Telefondan QR okut ya da kullanıcı adı/şifre ile gir — ekranı canlı kontrol edip PC'yi kapatabilirsin.\n"
+            "   • PC kapalıyken açmak (Wake-on-LAN) için: BIOS'ta 'Wake on LAN' ayarını aç, telefon Ayarlar'da\n"
+            "     PC MAC adresinin kayıtlı olduğundan emin ol (QR eşleştirme bunu otomatik kaydeder).\n"
+            "   • Farklı şehirden WOL için ev ağında açık bir cihazda (ör. Raspberry Pi / modem) Tailscale Subnet Router\n"
+            "     veya V.O.R.I.O.N WOL Relay (/api/wol_relay) kullanabilirsin."
+        )
+        box = tk.Text(
+            pad, fg=C_TEXT, bg=C_CARD, font=font_body(9), wrap="word",
+            borderwidth=0, highlightthickness=1, highlightbackground=C_BORDER, padx=10, pady=10,
+        )
+        box.insert("1.0", steps_txt)
+        box.configure(state="disabled")
+        box.pack(fill="both", expand=True, pady=(0, 10))
+
+        btn_row = tk.Frame(pad, bg=C_BG)
+        btn_row.pack(fill="x")
+        tk.Button(
+            btn_row, text="⬇ Tailscale İndir (tailscale.com)", command=lambda: webbrowser.open("https://tailscale.com/download"),
+            fg="#050608", bg=C_PRI, font=font_body_bold(9), borderwidth=0, cursor="hand2", pady=7,
+        ).pack(side="left", fill="x", expand=True, padx=(0, 6))
+        tk.Button(
+            btn_row, text="⚡ Şimdi Tailscale Bağla", command=self._connect_tailscale_now,
+            fg="#050608", bg=C_GREEN, font=font_body_bold(9), borderwidth=0, cursor="hand2", pady=7,
+        ).pack(side="left", fill="x", expand=True, padx=(0, 6))
+        tk.Button(
+            btn_row, text="Kapat", command=win.destroy,
+            fg=C_TEXT, bg=C_PANEL, font=font_body_bold(9), borderwidth=0, cursor="hand2", padx=14, pady=7,
+        ).pack(side="right")
+
+    def _open_all_apis_guide_modal(self):
+        """Gelişmiş Ayarlar'daki tüm API anahtarlarının (Görüntü, Video, Müzik, Google Drive+Takvim, Ollama) adım adım alma rehberi."""
+        win = tk.Toplevel(self.root)
+        win.title("📖 Tüm API Anahtarları Nasıl ve Nereden Alınır?")
+        win.configure(bg=C_BG)
+        win.geometry("620x590")
+        win.transient(self.root)
+        pad = tk.Frame(win, bg=C_BG, padx=18, pady=14)
+        pad.pack(fill="both", expand=True)
+
+        tk.Label(pad, text="📖 API Anahtarları & Google OAuth + Ollama Kurulum Rehberi", fg=C_PRI, bg=C_BG, font=font_display(12), anchor="w").pack(fill="x")
+        tk.Label(
+            pad, text="Not: Ana sohbet için yalnızca ÜCRETSİZ Gemini API anahtarı yeterlidir; aşağıdakiler opsiyoneldir.",
+            fg=C_SUBTEXT, bg=C_BG, font=font_body(8), anchor="w",
+        ).pack(fill="x", pady=(2, 8))
+
+        guide_text = (
+            "1) GÖRÜNTÜ API ANAHTARI (Boş bırakabilirsin!)\n"
+            "   • Boş bırakırsan V.O.R.I.O.N ücretsiz Gemini API anahtarını otomatik kullanır.\n"
+            "   • Ayrı anahtar istersen: aistudio.google.com/apikey -> 'Create API Key'.\n\n"
+            "2) VİDEO API ANAHTARI (Veo / Runway / Luma)\n"
+            "   • Google Veo: aistudio.google.com/apikey (Gemini API anahtarı ile uyumlu).\n"
+            "   • Runway: app.runwayml.com -> Settings -> API Keys -> New Secret Key.\n"
+            "   • Luma Dream Machine: lumalabs.ai/dream-machine/api -> API Key oluştur.\n\n"
+            "3) MÜZİK API ANAHTARI (Suno / Udio)\n"
+            "   • suno.com veya udio.com hesabına giriş yap; kullandığın resmi/üçüncü parti Suno/Udio API\n"
+            "     paneli (örn. api.sunoapi.org / aimlapi.com) üzerinden API Token oluşturup yapıştır.\n\n"
+            "4) GOOGLE DRIVE & GOOGLE TAKVİM OAUTH CLIENT ID + CLIENT SECRET (Ücretsiz)\n"
+            "   • Adım 1: console.cloud.google.com adresine gir ve üstten 'New Project' (örn. VORION) oluştur.\n"
+            "   • Adım 2: Sol menü -> APIs & Services -> Library -> 'Google Drive API' ve 'Google Calendar API'\n"
+            "     servislerini aratıp ikisini de ENABLE (Etkinleştir) yap.\n"
+            "   • Adım 3: APIs & Services -> OAuth consent screen -> External seç -> Uygulama adı 'VORION' yaz\n"
+            "     -> Test users kısmına KENDİ Gmail adresini ekle ve kaydet.\n"
+            "   • Adım 4: Credentials -> + Create Credentials -> OAuth client ID -> Application type: 'Desktop app'\n"
+            "     -> Oluşan 'Client ID' ve 'Client Secret' değerlerini kopyalayıp V.O.R.I.O.N'a yapıştır.\n"
+            "   • Adım 5: '🔗 Google ile Bağlan' butonuna bas — hem Google Drive hem Google Takvim paralel çalışır!\n\n"
+            "5) YEREL OLLAMA (İnternetsiz Tamamen Ücretsiz Yapay Zeka)\n"
+            "   • ollama.com/download adresinden Windows sürümünü indirip kur.\n"
+            "   • Komut İstemi (CMD) açıp şunu yaz:  ollama pull qwen2.5  (veya  ollama pull llama3.2)\n"
+            "   • Sunucu Adresi varsayılan olarak http://127.0.0.1:11434 kalır, Model Adı kutusuna 'qwen2.5' yaz."
+        )
+        txt = tk.Text(
+            pad, fg=C_TEXT, bg=C_CARD, font=font_body(9), wrap="word",
+            borderwidth=0, highlightthickness=1, highlightbackground=C_BORDER, padx=10, pady=10,
+        )
+        txt.insert("1.0", guide_text)
+        txt.configure(state="disabled")
+        txt.pack(fill="both", expand=True, pady=(0, 10))
+
+        links = tk.Frame(pad, bg=C_BG)
+        links.pack(fill="x", pady=(0, 6))
+        for label, url in (
+            ("🔑 AI Studio", "https://aistudio.google.com/apikey"),
+            ("☁ Google Cloud", "https://console.cloud.google.com/apis/credentials"),
+            ("🎬 Runway", "https://app.runwayml.com"),
+            ("🦙 Ollama İndir", "https://ollama.com/download"),
+        ):
+            tk.Button(
+                links, text=label, command=lambda u=url: webbrowser.open(u),
+                fg=C_PRI, bg=C_PANEL, activeforeground="#050608", activebackground=C_PRI,
+                font=font_body_bold(8), borderwidth=0, cursor="hand2", padx=8, pady=5,
+            ).pack(side="left", fill="x", expand=True, padx=2)
+        tk.Button(
+            pad, text="Kapat", command=win.destroy,
+            fg="#050608", bg=C_PRI, font=font_body_bold(9), borderwidth=0, cursor="hand2", pady=7,
+        ).pack(fill="x")
+
+    def _open_university_schedule_modal(self):
+        """Üniversite profili, haftalık ders programı (derslik dahil), sınav haftaları & Google Takvim paralel yöneticisi."""
+        from services import calendar_service as cal
+
+        win = tk.Toplevel(self.root)
+        win.title("🎓 Üniversite Ders Programı, Sınav Haftaları & Google Takvim")
+        win.configure(bg=C_BG)
+        win.geometry("600x640")
+        win.transient(self.root)
+        pad = tk.Frame(win, bg=C_BG, padx=16, pady=12)
+        pad.pack(fill="both", expand=True)
+
+        st = cal.load_schedule()
+        prof = st["profile"]
+
+        tk.Label(pad, text="🎓 Üniversite Profili & Ders / Sınav Programı", fg=C_PRI, bg=C_BG, font=font_display(13), anchor="w").pack(fill="x")
+        g_ok = cal.is_google_calendar_connected()
+        tk.Label(
+            pad,
+            text=("● Google Takvim paralel senkronizasyonu AKTİF — eklenen dersler ve sınavlar otomatik işlenir."
+                  if g_ok else "○ Google Takvim henüz bağlı değil (Gelişmiş Ayarlar'dan bağlayabilirsin — yerel kayıt çalışır)."),
+            fg=C_GREEN if g_ok else C_GOLD, bg=C_BG, font=font_body(8), anchor="w",
+        ).pack(fill="x", pady=(2, 8))
+
+        # 1) Üniversite Profili
+        pf = tk.Frame(pad, bg=C_CARD, padx=10, pady=8, highlightbackground=C_BORDER, highlightthickness=1)
+        pf.pack(fill="x", pady=(0, 8))
+        p_row = tk.Frame(pf, bg=C_CARD)
+        p_row.pack(fill="x")
+        uni_v = tk.StringVar(value=prof.get("university", ""))
+        dep_v = tk.StringVar(value=prof.get("department", ""))
+        grd_v = tk.StringVar(value=prof.get("grade", ""))
+        for lbl, var, w in (("Üniversite", uni_v, 22), ("Bölüm", dep_v, 20), ("Sınıf", grd_v, 8)):
+            col = tk.Frame(p_row, bg=C_CARD)
+            col.pack(side="left", fill="x", expand=True, padx=3)
+            tk.Label(col, text=lbl, fg=C_SUBTEXT, bg=C_CARD, font=font_body_bold(7), anchor="w").pack(fill="x")
+            tk.Entry(col, textvariable=var, width=w, fg=C_TEXT, bg=C_PANEL, insertbackground=C_PRI, font=font_body(9), borderwidth=0, highlightthickness=1, highlightbackground=C_BORDER).pack(fill="x", ipady=3)
+
+        def _save_prof():
+            r = cal.set_university_profile(uni_v.get(), dep_v.get(), grd_v.get())
+            self._show_toast("✓ " + r["message"][:70])
+            self._render_schedule_body()
+
+        tk.Button(pf, text="💾 Üniversite Bilgisini Kaydet", command=_save_prof, fg="#050608", bg=C_PRI, font=font_body_bold(8), borderwidth=0, cursor="hand2", pady=4).pack(fill="x", pady=(6, 0))
+
+        # 2) Haftalık Ders Ekle (Gün, Saat, Ders Adı, Sınıf/Derslik)
+        cf = tk.Frame(pad, bg=C_CARD, padx=10, pady=8, highlightbackground=C_BORDER, highlightthickness=1)
+        cf.pack(fill="x", pady=(0, 8))
+        tk.Label(cf, text="📚 Haftalık Ders Ekle (Google Takvim'e Her Hafta Tekrarlı Eklenir)", fg=C_PRI, bg=C_CARD, font=font_body_bold(8), anchor="w").pack(fill="x", pady=(0, 4))
+        c_row = tk.Frame(cf, bg=C_CARD)
+        c_row.pack(fill="x")
+        c_name_v = tk.StringVar()
+        c_day_v = tk.StringVar(value="Pazartesi")
+        c_time_v = tk.StringVar(value="10:00")
+        c_room_v = tk.StringVar()
+        for lbl, var, w in (("Ders (ör. Mukavemet)", c_name_v, 16), ("Saat", c_time_v, 7), ("Derslik/Sınıf (ör. M-204)", c_room_v, 13)):
+            col = tk.Frame(c_row, bg=C_CARD)
+            col.pack(side="left", fill="x", expand=True, padx=2)
+            tk.Label(col, text=lbl, fg=C_SUBTEXT, bg=C_CARD, font=font_body_bold(7), anchor="w").pack(fill="x")
+            tk.Entry(col, textvariable=var, width=w, fg=C_TEXT, bg=C_PANEL, insertbackground=C_PRI, font=font_body(9), borderwidth=0, highlightthickness=1, highlightbackground=C_BORDER).pack(fill="x", ipady=3)
+        day_col = tk.Frame(c_row, bg=C_CARD)
+        day_col.pack(side="left", padx=2)
+        tk.Label(day_col, text="Gün", fg=C_SUBTEXT, bg=C_CARD, font=font_body_bold(7), anchor="w").pack(fill="x")
+        dm = tk.OptionMenu(day_col, c_day_v, *TR_DAYS)
+        dm.config(fg=C_TEXT, bg=C_PANEL, font=font_body(8), borderwidth=0, highlightthickness=1, highlightbackground=C_BORDER)
+        dm.pack(fill="x")
+
+        # 3) Sınav Haftası Ekle
+        ef = tk.Frame(pad, bg=C_CARD, padx=10, pady=8, highlightbackground=C_BORDER, highlightthickness=1)
+        ef.pack(fill="x", pady=(0, 8))
+        tk.Label(ef, text="🚨 Sınav Haftası / Sınav Tarihi Ekle (Günlük Özette Geri Sayım)", fg=C_PRI, bg=C_CARD, font=font_body_bold(8), anchor="w").pack(fill="x", pady=(0, 4))
+        e_row = tk.Frame(ef, bg=C_CARD)
+        e_row.pack(fill="x")
+        e_name_v = tk.StringVar(value="Vize Haftası")
+        e_start_v = tk.StringVar(value=time.strftime("%Y-%m-%d"))
+        e_end_v = tk.StringVar(value="")
+        for lbl, var, w in (("Sınav Adı", e_name_v, 18), ("Başlangıç (YYYY-AA-GG)", e_start_v, 13), ("Bitiş (opsiyonel)", e_end_v, 13)):
+            col = tk.Frame(e_row, bg=C_CARD)
+            col.pack(side="left", fill="x", expand=True, padx=2)
+            tk.Label(col, text=lbl, fg=C_SUBTEXT, bg=C_CARD, font=font_body_bold(7), anchor="w").pack(fill="x")
+            tk.Entry(col, textvariable=var, width=w, fg=C_TEXT, bg=C_PANEL, insertbackground=C_PRI, font=font_body(9), borderwidth=0, highlightthickness=1, highlightbackground=C_BORDER).pack(fill="x", ipady=3)
+
+        # 4) Kayıtlı Dersler & Sınav Haftaları Listesi
+        list_box = tk.Listbox(pad, fg=C_TEXT, bg=C_PANEL, font=font_body(9), borderwidth=0, highlightthickness=1, highlightbackground=C_BORDER, height=8)
+        list_box.pack(fill="both", expand=True, pady=(0, 8))
+
+        def _refresh_list():
+            list_box.delete(0, tk.END)
+            cur = cal.load_schedule()
+            for c in cur["courses"]:
+                rm = f" · Sınıf: {c['room']}" if c.get("room") else ""
+                list_box.insert(tk.END, f"📚 {c['day']} {c['start_time']}–{c['end_time']} · {c['name']}{rm}")
+            for ex in cur["exam_weeks"]:
+                list_box.insert(tk.END, f"🎓 {ex['name']} ({ex['start_date']} .. {ex['end_date']})")
+            self._render_schedule_body()
+
+        def _add_course():
+            if not c_name_v.get().strip():
+                return
+            r = cal.add_weekly_course(c_name_v.get().strip(), c_day_v.get(), c_time_v.get().strip() or "10:00", "", c_room_v.get().strip())
+            c_name_v.set("")
+            c_room_v.set("")
+            self._show_toast(("✓ " if r.get("ok") else "⚠ ") + str(r.get("message", ""))[:80])
+            _refresh_list()
+
+        def _add_exam():
+            r = cal.add_exam_week(e_name_v.get().strip(), e_start_v.get().strip(), e_end_v.get().strip())
+            self._show_toast(("✓ " if r.get("ok") else "⚠ ") + str(r.get("message", ""))[:80])
+            _refresh_list()
+
+        tk.Button(cf, text="+ Dersi Programa & Google Takvim'e Ekle", command=_add_course, fg="#050608", bg=C_GREEN, font=font_body_bold(8), borderwidth=0, cursor="hand2", pady=4).pack(fill="x", pady=(6, 0))
+        tk.Button(ef, text="+ Sınav Haftasını Kaydet", command=_add_exam, fg="#050608", bg=C_GOLD, font=font_body_bold(8), borderwidth=0, cursor="hand2", pady=4).pack(fill="x", pady=(6, 0))
+        _refresh_list()
+
+    def _open_advanced_settings_dialog(self):
+        win = tk.Toplevel(self.root)
+        win.title("⚙ Gelişmiş Ayarlar (Medya, Google Drive + Takvim OAuth2 & Yerel Ollama)")
+        win.configure(bg=C_BG)
+        win.geometry("540x630")
+        win.transient(self.root)
+        pad = tk.Frame(win, bg=C_BG, padx=18, pady=14)
+        pad.pack(fill="both", expand=True)
+
+        tk.Button(
+            pad, text="📖 Bu API Anahtarları Nasıl ve Nereden Alınır? (Adım Adım Rehber)",
+            command=self._open_all_apis_guide_modal,
+            fg=C_PRI, bg="#141B29", activeforeground="#050608", activebackground=C_PRI,
+            font=font_body_bold(9), borderwidth=0, cursor="hand2", pady=7,
+            highlightthickness=1, highlightbackground=C_PRI,
+        ).pack(fill="x", pady=(0, 8))
+
         cfg = load_app_config()
         fields = [
-            ("Görüntü API Anahtarı (boşsa Gemini kullanılır)", "image_api_key", True),
+            ("Görüntü API Anahtarı (boşsa ücretsiz Gemini kullanılır)", "image_api_key", True),
             ("Video API Anahtarı (Veo / Runway / Luma)", "video_api_key", True),
             ("Müzik API Anahtarı (Suno / Udio)", "music_api_key", True),
-            ("Google Drive OAuth Client ID", "google_drive_client_id", False),
-            ("Google Drive OAuth Client Secret (isteğe bağlı)", "google_drive_client_secret", True),
+            ("Google Drive & Google Takvim OAuth Client ID", "google_drive_client_id", False),
+            ("Google Drive & Google Takvim OAuth Client Secret (isteğe bağlı)", "google_drive_client_secret", True),
             ("Yerel Ollama Sunucu Adresi (çevrimdışı LLM)", "ollama_base_url", False),
             ("Yerel Ollama Model Adı (örn. qwen2.5 / llama3.2)", "ollama_model", False),
         ]
         entries: dict[str, tk.Entry] = {}
         for lbl, key, secret in fields:
-            tk.Label(pad, text=lbl, fg=C_SUBTEXT, bg=C_BG, font=font_body_bold(8), anchor="w").pack(fill="x", pady=(5, 2))
+            tk.Label(pad, text=lbl, fg=C_SUBTEXT, bg=C_BG, font=font_body_bold(8), anchor="w").pack(fill="x", pady=(4, 2))
             e = tk.Entry(
                 pad, show="*" if secret else "", fg=C_TEXT, bg=C_CARD, insertbackground=C_PRI,
                 font=font_body(9), borderwidth=0, highlightthickness=1, highlightbackground=C_BORDER,
@@ -6207,7 +6677,7 @@ class VorionUI:
 
         oauth_status = tk.Label(
             pad,
-            text="☁ Google Drive: Bağlı (otomatik yenileme aktif)" if cfg.get("google_drive_refresh_token") else "☁ Google Drive: Bağlı değil",
+            text="☁ Google Drive & Takvim: Bağlı (otomatik yenileme aktif)" if cfg.get("google_drive_refresh_token") else "☁ Google Drive & Takvim: Bağlı değil",
             fg=C_GREEN if cfg.get("google_drive_refresh_token") else C_SUBTEXT,
             bg=C_BG, font=font_body_bold(8), anchor="w",
         )
@@ -6220,14 +6690,14 @@ class VorionUI:
             def _bg():
                 from services import drive_service
                 res = drive_service.start_oauth_flow(client_id=cid, client_secret=csec)
-                win.after(0, lambda: oauth_status.configure(
-                    text=str(res.get("message") or ""),
-                    fg=C_GREEN if res.get("ok") else C_RED,
+                self._safe_ui(lambda: (
+                    oauth_status.configure(text=str(res.get("message") or ""), fg=C_GREEN if res.get("ok") else C_RED),
+                    self._render_schedule_body(),
                 ))
             threading.Thread(target=_bg, daemon=True).start()
 
         tk.Button(
-            pad, text="🔗 Google ile Bağlan (OAuth2 + Refresh Token)", command=_connect_google_drive,
+            pad, text="🔗 Google ile Bağlan (Drive + Takvim OAuth2)", command=_connect_google_drive,
             fg="#050608", bg=C_GREEN, font=font_body_bold(9), borderwidth=0, cursor="hand2", pady=7,
         ).pack(fill="x", pady=(2, 8))
 
@@ -6578,11 +7048,11 @@ class VorionUI:
             import pystray
             icon_img = self._build_tray_icon_image()
             menu = pystray.Menu(
-                pystray.MenuItem("V.O.R.I.O.N'u Göster", lambda _i, _it: self.root.after(0, self._restore_from_tray), default=True),
-                pystray.MenuItem("⚡ Hızlı Komut (Alt+Space)", lambda _i, _it: self.root.after(0, self._open_quick_command_palette)),
-                pystray.MenuItem("🎙 Mikrofon Aç / Kapat", lambda _i, _it: self.root.after(0, self._toggle_mute)),
+                pystray.MenuItem("V.O.R.I.O.N'u Göster", lambda _i, _it: self._safe_ui(self._restore_from_tray), default=True),
+                pystray.MenuItem("⚡ Hızlı Komut (Alt+Space)", lambda _i, _it: self._safe_ui(self._open_quick_command_palette)),
+                pystray.MenuItem("🎙 Mikrofon Aç / Kapat", lambda _i, _it: self._safe_ui(self._toggle_mute)),
                 pystray.Menu.SEPARATOR,
-                pystray.MenuItem("Tamamen Çıkış", lambda _i, _it: self.root.after(0, self._exit_from_tray)),
+                pystray.MenuItem("Tamamen Çıkış", lambda _i, _it: self._safe_ui(self._exit_from_tray)),
             )
             tray = pystray.Icon("VORION", icon_img, "V.O.R.I.O.N — Arka Planda Çalışıyor", menu)
             self._tray_icon = tray
@@ -6630,7 +7100,7 @@ class VorionUI:
     def _register_global_alt_space(self):
         try:
             import keyboard
-            keyboard.add_hotkey("alt+space", lambda: self.root.after(0, self._open_quick_command_palette))
+            keyboard.add_hotkey("alt+space", lambda: self._safe_ui(self._open_quick_command_palette))
         except Exception:
             pass
 

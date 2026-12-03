@@ -223,44 +223,56 @@
       transition: padding 0.2s ease;
     }
     .orb-btn {
-      width: 108px;
-      height: 108px;
-      border-radius: 28px;
-      border: 2.5px solid var(--amber);
-      background: radial-gradient(circle at 50% 42%, #1C2029 0%, #0C0E14 78%, #07080C 100%);
-      box-shadow: 0 10px 34px rgba(245,161,28,0.28), inset 0 0 18px rgba(245,161,28,0.16);
+      width: 81px;
+      height: 96px;
+      border-radius: 24px;
+      border: 2px solid var(--amber);
+      background: radial-gradient(circle at 50% 38%, #1D2330 0%, #0D1017 75%, #07090D 100%);
+      box-shadow: 0 8px 26px rgba(245,161,28,0.26), inset 0 0 14px rgba(245,161,28,0.14);
       display: flex;
       align-items: center;
       justify-content: center;
       cursor: pointer;
-      padding: 6px;
+      padding: 4px;
       position: relative;
       transition: transform 0.18s cubic-bezier(0.16,1,0.3,1), box-shadow 0.22s ease, border-color 0.22s ease;
-      animation: mascotFloat 3.4s ease-in-out infinite;
+      animation: mascotFloat 3.2s ease-in-out infinite;
     }
     .orb-btn:hover { transform: scale(1.05); }
     .orb-btn:active { transform: scale(0.94); }
     .orb-btn.listening {
       border-color: #00E5FF;
-      box-shadow: 0 0 38px rgba(0,229,255,0.55), inset 0 0 18px rgba(0,229,255,0.22);
+      box-shadow: 0 0 32px rgba(0,229,255,0.52), inset 0 0 14px rgba(0,229,255,0.2);
       animation: pulse 1.05s infinite ease-in-out;
     }
     .orb-btn.thinking {
       border-color: var(--purple);
-      box-shadow: 0 0 36px rgba(168,85,247,0.5);
+      box-shadow: 0 0 30px rgba(168,85,247,0.48);
       animation: pulse 1.3s infinite ease-in-out;
     }
     .orb-btn.speaking {
       border-color: var(--green);
-      box-shadow: 0 0 38px rgba(34,197,94,0.52);
+      box-shadow: 0 0 32px rgba(34,197,94,0.48);
       animation: pulse 0.9s infinite ease-in-out;
     }
     .vorion-mascot-svg { width: 100%; height: 100%; display: block; pointer-events: none; }
-    .orb-btn.speaking .mascot-mouth { animation: mouthTalk 0.28s infinite alternate ease-in-out; transform-origin: 100px 134px; }
+    .orb-btn .mascot-arm-l { transform-origin: 58px 168px; animation: armSwayL 3.2s ease-in-out infinite; }
+    .orb-btn .mascot-arm-r { transform-origin: 142px 168px; animation: armSwayR 3.2s ease-in-out infinite; }
+    .orb-btn .mascot-core { animation: corePulse 2.2s ease-in-out infinite; }
+    .orb-btn .mascot-thruster { animation: thrusterGlow 0.9s ease-in-out infinite alternate; transform-origin: 100px 230px; }
+    .orb-btn.speaking .mascot-mouth { animation: mouthTalk 0.26s infinite alternate ease-in-out; transform-origin: 100px 106px; }
+    .orb-btn.speaking .mascot-arm-l { animation: armTalkL 0.7s ease-in-out infinite alternate; }
+    .orb-btn.speaking .mascot-arm-r { animation: armTalkR 0.7s ease-in-out infinite alternate; }
     @keyframes mascotFloat {
       0%, 100% { transform: translateY(0); }
       50% { transform: translateY(-4px); }
     }
+    @keyframes armSwayL { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(7deg); } }
+    @keyframes armSwayR { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(-7deg); } }
+    @keyframes armTalkL { 0% { transform: rotate(-8deg); } 100% { transform: rotate(16deg); } }
+    @keyframes armTalkR { 0% { transform: rotate(8deg); } 100% { transform: rotate(-16deg); } }
+    @keyframes corePulse { 0%, 100% { opacity: 0.78; } 50% { opacity: 1; } }
+    @keyframes thrusterGlow { 0% { transform: scaleY(0.85); opacity: 0.65; } 100% { transform: scaleY(1.18); opacity: 1; } }
     @keyframes mouthTalk {
       0% { transform: scaleY(0.7); }
       100% { transform: scaleY(1.7); }
@@ -894,49 +906,100 @@
       <!-- Sade Karşılama + Canlı V.O.R.I.O.N Maskotu (Mikrofon yerine Vori) -->
       <section class="hero">
         <button class="orb-btn" id="voiceBtn" title="V.O.R.I.O.N ile konuşmak için dokun" aria-label="V.O.R.I.O.N ile sesli konuş">
-          <svg class="vorion-mascot-svg" viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-            <rect x="8" y="8" width="184" height="184" rx="44" fill="#0B0D12" stroke="#F5A623" stroke-width="6"/>
-            <!-- Sol yarı: Beyin kıvrımları -->
-            <g fill="#4B5260" stroke="#F8FAFC" stroke-width="5.5" stroke-linejoin="round">
-              <circle cx="80" cy="60" r="24"/>
-              <circle cx="58" cy="84" r="24"/>
-              <circle cx="56" cy="116" r="22"/>
-              <circle cx="78" cy="140" r="23"/>
-              <circle cx="96" cy="54" r="18"/>
-              <circle cx="96" cy="146" r="18"/>
+          <svg class="vorion-mascot-svg" viewBox="0 0 200 245" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <defs>
+              <linearGradient id="voriTorsoGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#283142"/>
+                <stop offset="55%" stop-color="#151A24"/>
+                <stop offset="100%" stop-color="#0D1119"/>
+              </linearGradient>
+              <radialGradient id="voriGlow" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stop-color="#FFF3D1"/>
+                <stop offset="50%" stop-color="#F5A623"/>
+                <stop offset="100%" stop-color="#F5A623" stop-opacity="0"/>
+              </radialGradient>
+            </defs>
+            <!-- Hover itici alevi + zemin gölgesi -->
+            <ellipse cx="100" cy="236" rx="34" ry="5" fill="#0B0E14" opacity="0.8"/>
+            <g class="mascot-thruster">
+              <path d="M74 222 L86 222 L80 236 Z" fill="#F5A623" opacity="0.85"/>
+              <path d="M114 222 L126 222 L120 236 Z" fill="#F5A623" opacity="0.85"/>
+              <path d="M77 222 L83 222 L80 230 Z" fill="#FFFFFF"/>
+              <path d="M117 222 L123 222 L120 230 Z" fill="#FFFFFF"/>
             </g>
-            <g fill="#4B5260">
-              <circle cx="80" cy="60" r="21"/>
-              <circle cx="58" cy="84" r="21"/>
-              <circle cx="56" cy="116" r="19"/>
-              <circle cx="78" cy="140" r="20"/>
-              <circle cx="76" cy="100" r="28"/>
+            <!-- Eklemli modern bacaklar + hover botlar -->
+            <g stroke="#F5A623" stroke-width="2.5">
+              <rect x="73" y="200" width="14" height="20" rx="6" fill="#252C38"/>
+              <rect x="113" y="200" width="14" height="20" rx="6" fill="#252C38"/>
+              <rect x="68" y="214" width="24" height="10" rx="5" fill="#283142"/>
+              <rect x="108" y="214" width="24" height="10" rx="5" fill="#283142"/>
             </g>
-            <path d="M62 66 Q72 72 67 84 M48 92 Q58 98 54 110 M62 128 Q74 124 78 135" fill="none" stroke="#E5E7EB" stroke-width="3.2" stroke-linecap="round"/>
-            <!-- Sağ yarı: Devre kartı -->
-            <path d="M100 34 A66 66 0 0 1 100 166 Z" fill="#1C1308" stroke="#F5A623" stroke-width="5.5"/>
-            <g stroke="#F5A623" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round">
-              <polyline points="103,56 132,56 132,70 148,70"/>
-              <line x1="103" y1="70" x2="122" y2="70"/>
-              <polyline points="103,144 130,144 130,130 146,130"/>
-              <line x1="103" y1="130" x2="118" y2="130"/>
+            <!-- Eklemli modern kollar -->
+            <g class="mascot-arm-l">
+              <circle cx="58" cy="164" r="10" fill="#283142" stroke="#F5A623" stroke-width="2.5"/>
+              <path d="M56 168 L42 192 L48 210" fill="none" stroke="#3A4456" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+              <circle cx="42" cy="192" r="5" fill="#0E121A" stroke="#94A3B8" stroke-width="2"/>
+              <circle cx="48" cy="212" r="7.5" fill="#F8FAFC" stroke="#151A24" stroke-width="2"/>
             </g>
-            <g fill="#F5A623">
-              <circle cx="107" cy="56" r="4.5"/>
-              <circle cx="107" cy="70" r="4.5"/>
-              <circle cx="148" cy="70" r="4.5"/>
-              <circle cx="107" cy="144" r="4.5"/>
-              <circle cx="146" cy="130" r="4.5"/>
+            <g class="mascot-arm-r">
+              <circle cx="142" cy="164" r="10" fill="#283142" stroke="#F5A623" stroke-width="2.5"/>
+              <path d="M144 168 L158 192 L152 210" fill="none" stroke="#F5A623" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+              <circle cx="158" cy="192" r="5" fill="#0E121A" stroke="#F5A623" stroke-width="2"/>
+              <circle cx="152" cy="212" r="7.5" fill="#FFB84D" stroke="#151A24" stroke-width="2"/>
             </g>
-            <!-- Merkez vizör ve gözler -->
-            <rect x="46" y="78" width="110" height="62" rx="31" fill="#0B0D12" stroke="#F5A623" stroke-width="5.5"/>
-            <circle cx="80" cy="109" r="19" fill="#FFFFFF"/>
-            <circle cx="84" cy="109" r="9.5" fill="#0B0D12"/>
-            <circle cx="87" cy="105" r="3.5" fill="#FFFFFF"/>
-            <rect x="112" y="90" width="36" height="38" rx="11" fill="#F5A623"/>
-            <rect x="122" y="100" width="16" height="18" rx="5" fill="#0B0D12"/>
-            <circle cx="132" cy="106" r="3" fill="#FFD166"/>
-            <path class="mascot-mouth" d="M90 129 Q102 138 114 129" fill="none" stroke="#F5A623" stroke-width="4.5" stroke-linecap="round"/>
+            <!-- Katmanlı modern robotik gövde + reaktör çekirdeği -->
+            <path d="M62 152 Q100 144 138 152 L132 202 Q100 208 68 202 Z" fill="url(#voriTorsoGrad)" stroke="#F5A623" stroke-width="3.5"/>
+            <path d="M72 158 Q100 153 128 158 L124 192 Q100 197 76 192 Z" fill="#0E121A" stroke="#2D3748" stroke-width="1.8"/>
+            <circle cx="100" cy="175" r="16" fill="url(#voriGlow)" class="mascot-core"/>
+            <circle cx="100" cy="175" r="11" fill="#0B0D12" stroke="#F5A623" stroke-width="2.4"/>
+            <circle cx="100" cy="175" r="6" fill="#F5A623" class="mascot-core"/>
+            <circle cx="100" cy="175" r="2.6" fill="#FFFFFF"/>
+            <!-- Boyun servo -->
+            <rect x="86" y="138" width="28" height="15" rx="6" fill="#252C38" stroke="#F5A623" stroke-width="2.5"/>
+            <!-- ORİJİNAL V.O.R.I.O.N YÜZÜ (AYNI KALIR) -->
+            <g transform="translate(22, 4) scale(0.78)">
+              <!-- Sol yarı: Beyin kıvrımları -->
+              <g fill="#4B5260" stroke="#F8FAFC" stroke-width="5.5" stroke-linejoin="round">
+                <circle cx="80" cy="60" r="24"/>
+                <circle cx="58" cy="84" r="24"/>
+                <circle cx="56" cy="116" r="22"/>
+                <circle cx="78" cy="140" r="23"/>
+                <circle cx="96" cy="54" r="18"/>
+                <circle cx="96" cy="146" r="18"/>
+              </g>
+              <g fill="#4B5260">
+                <circle cx="80" cy="60" r="21"/>
+                <circle cx="58" cy="84" r="21"/>
+                <circle cx="56" cy="116" r="19"/>
+                <circle cx="78" cy="140" r="20"/>
+                <circle cx="76" cy="100" r="28"/>
+              </g>
+              <path d="M62 66 Q72 72 67 84 M48 92 Q58 98 54 110 M62 128 Q74 124 78 135" fill="none" stroke="#E5E7EB" stroke-width="3.2" stroke-linecap="round"/>
+              <!-- Sağ yarı: Devre kartı -->
+              <path d="M100 34 A66 66 0 0 1 100 166 Z" fill="#1C1308" stroke="#F5A623" stroke-width="5.5"/>
+              <g stroke="#F5A623" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="103,56 132,56 132,70 148,70"/>
+                <line x1="103" y1="70" x2="122" y2="70"/>
+                <polyline points="103,144 130,144 130,130 146,130"/>
+                <line x1="103" y1="130" x2="118" y2="130"/>
+              </g>
+              <g fill="#F5A623">
+                <circle cx="107" cy="56" r="4.5"/>
+                <circle cx="107" cy="70" r="4.5"/>
+                <circle cx="148" cy="70" r="4.5"/>
+                <circle cx="107" cy="144" r="4.5"/>
+                <circle cx="146" cy="130" r="4.5"/>
+              </g>
+              <!-- Merkez vizör ve gözler -->
+              <rect x="46" y="78" width="110" height="62" rx="31" fill="#0B0D12" stroke="#F5A623" stroke-width="5.5"/>
+              <circle cx="80" cy="109" r="19" fill="#FFFFFF"/>
+              <circle cx="84" cy="109" r="9.5" fill="#0B0D12"/>
+              <circle cx="87" cy="105" r="3.5" fill="#FFFFFF"/>
+              <rect x="112" y="90" width="36" height="38" rx="11" fill="#F5A623"/>
+              <rect x="122" y="100" width="16" height="18" rx="5" fill="#0B0D12"/>
+              <circle cx="132" cy="106" r="3" fill="#FFD166"/>
+              <path class="mascot-mouth" d="M90 129 Q102 138 114 129" fill="none" stroke="#F5A623" stroke-width="4.5" stroke-linecap="round"/>
+            </g>
           </svg>
         </button>
         <div class="zen-greeting" id="zenGreeting">
@@ -1289,7 +1352,15 @@
         <input class="pin-input" id="wolBroadcastInput" type="text" placeholder="192.168.1.255" style="letter-spacing:normal;font-size:12px;text-align:left;padding:8px 10px;" />
 
         <div style="font-size:11px;color:var(--muted);margin-bottom:4px;">WOL Relay URL (Opsiyonel — evdeki açık Tailscale cihazı/Pi)</div>
-        <input class="pin-input" id="wolRelayInput" type="text" placeholder="http://100.x.y.z:8765/api/wol_relay" style="letter-spacing:normal;font-size:12px;text-align:left;padding:8px 10px;margin-bottom:4px;" />
+        <input class="pin-input" id="wolRelayInput" type="text" placeholder="http://100.x.y.z:8765/api/wol_relay" style="letter-spacing:normal;font-size:12px;text-align:left;padding:8px 10px;margin-bottom:6px;" />
+        <details style="font-size:11px;color:var(--muted);line-height:1.45;margin-top:4px;">
+          <summary style="color:var(--amber);font-weight:700;cursor:pointer;">📖 Tailscale Nasıl Kurulur & Bağlanır? (3 Adım)</summary>
+          <div style="margin-top:6px;">
+            1. <b>Bilgisayara</b> <code>tailscale.com/download</code> adresinden Tailscale'i kur ve Google/Microsoft hesabınla giriş yap.<br/>
+            2. <b>Telefona</b> Google Play / App Store'dan <b>Tailscale</b> indir, <b>aynı hesapla</b> giriş yap ve anahtarı AÇ.<br/>
+            3. PC'de V.O.R.I.O.N Uzaktan Erişim açıkken <b>QR Kodu</b> okut — Cloudflare İnternet Tüneli, Tailscale ve Wi-Fi otomatik eşlenir; internete bağlıyken her yerden ekranı kontrol edip PC'yi kapatıp uyandırabilirsin!
+          </div>
+        </details>
       </div>
 
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
@@ -1299,7 +1370,16 @@
       <input class="pin-input" id="standaloneKeyInput" type="password" placeholder="AIza... (Şifreli Kasa)" style="letter-spacing:normal;font-size:13px;text-align:left;padding:9px 12px;" />
       <div id="standaloneKeyStatus" style="font-size:11px;color:var(--muted);margin:-4px 0 10px;"></div>
 
-      <div style="font-size:11px;color:var(--amber);font-weight:700;margin-bottom:4px;">Harici Üretim & Drive Anahtarları (Opsiyonel)</div>
+      <div style="font-size:11px;color:var(--amber);font-weight:700;margin-bottom:4px;">Harici Üretim & Drive/Takvim Anahtarları (Opsiyonel)</div>
+      <details style="font-size:10.5px;color:var(--muted);line-height:1.45;margin-bottom:6px;">
+        <summary style="color:var(--amber);cursor:pointer;">📖 Bu API anahtarları nereden alınır?</summary>
+        <div style="margin-top:5px;">
+          • <b>Görüntü:</b> Boş bırakırsan ücretsiz Gemini anahtarın kullanılır.<br/>
+          • <b>Video (Veo/Runway/Luma):</b> AI Studio, <code>app.runwayml.com</code> veya <code>lumalabs.ai</code> API Keys.<br/>
+          • <b>Müzik (Suno/Udio):</b> Suno/Udio API sağlayıcı panelinden token al.<br/>
+          • <b>Google Drive & Takvim:</b> <code>console.cloud.google.com</code> → Proje aç → Drive & Calendar API etkinleştir → Desktop OAuth Client ID oluştur.
+        </div>
+      </details>
       <input class="pin-input" id="advImgKeySet" type="password" placeholder="Görüntü API Anahtarı (opsiyonel)" style="letter-spacing:normal;font-size:12px;text-align:left;padding:8px 10px;" />
       <input class="pin-input" id="advVidKeySet" type="password" placeholder="Video API Anahtarı (Veo / Runway / Luma)" style="letter-spacing:normal;font-size:12px;text-align:left;padding:8px 10px;" />
       <input class="pin-input" id="advMusKeySet" type="password" placeholder="Müzik API Anahtarı (Suno / Udio)" style="letter-spacing:normal;font-size:12px;text-align:left;padding:8px 10px;" />
@@ -1510,21 +1590,61 @@
       return 'vorion-sync-' + hex.slice(0, 28);
     }
 
-    async function discoverServerUrl(username, password) {
+    async function fetchWithTimeout(url, opts = {}, timeoutMs = 4500) {
+      const ctrl = new AbortController();
+      const tid = setTimeout(() => ctrl.abort(), timeoutMs);
+      try {
+        return await fetch(url, Object.assign({}, opts, { signal: ctrl.signal }));
+      } finally {
+        clearTimeout(tid);
+      }
+    }
+
+    function _collectUniqueUrls(list) {
+      const out = [];
+      for (const item of (list || [])) {
+        const u = String(item || '').trim().replace(/\/+$/, '');
+        if (u && /^https?:\/\//i.test(u) && !out.includes(u)) out.push(u);
+      }
+      // HTTPS (Cloudflare tüneli) öncelikli — 4G/5G ve güvenlik duvarından her zaman geçer
+      return out.sort((a, b) => (b.startsWith('https://') ? 1 : 0) - (a.startsWith('https://') ? 1 : 0));
+    }
+
+    async function discoverServerUrls(username, password) {
       const topic = await deriveSyncTopic(username, password);
-      const res = await fetch('https://ntfy.sh/' + topic + '/json?poll=1&since=all');
+      const res = await fetchWithTimeout('https://ntfy.sh/' + topic + '/json?poll=1&since=all', {}, 7000);
       const txt = await res.text();
       const lines = txt.split('\n').filter(Boolean);
-      let latest = '';
-      for (const l of lines) {
+      const found = [];
+      for (let i = lines.length - 1; i >= 0; i--) {
         try {
-          const obj = JSON.parse(l);
-          if (obj.event === 'message' && typeof obj.message === 'string' && obj.message.startsWith('http')) {
-            latest = obj.message.trim().replace(/\/+$/, '');
+          const obj = JSON.parse(lines[i]);
+          if (obj.event === 'message' && typeof obj.message === 'string') {
+            const msg = obj.message.trim();
+            if (msg.startsWith('{')) {
+              const bundle = JSON.parse(msg);
+              for (const u of (bundle.urls || [bundle.public_url, bundle.tailscale_url, bundle.local_url])) {
+                if (u && typeof u === 'string' && u.startsWith('http')) found.push(u.trim().replace(/\/+$/, ''));
+              }
+            } else if (msg.startsWith('http')) {
+              found.push(msg.replace(/\/+$/, ''));
+            }
           }
         } catch (e) {}
+        if (found.length >= 8) break;
       }
-      return latest;
+      return _collectUniqueUrls(found);
+    }
+
+    async function discoverServerUrl(username, password) {
+      const urls = await discoverServerUrls(username, password);
+      for (const cand of urls) {
+        try {
+          const r = await fetchWithTimeout(cand + '/api/auth_info', {}, 4000);
+          if (r.ok) return cand;
+        } catch (_) {}
+      }
+      return urls[0] || '';
     }
 
     function showLogin(msg = '') {
@@ -1818,29 +1938,38 @@
           localStorage.setItem('vorion_tailscale_url', manualTs);
         }
         if (isNativeApp) {
-          if (manualTs) {
-            errEl.style.color = '#FFC857';
-            errEl.textContent = '🌐 Tailscale üzerinden PC\'ye bağlanılıyor...';
-            serverBase = manualTs;
-            localStorage.setItem('vorion_server', serverBase);
-          } else {
-            errEl.style.color = '#FFC857';
-            errEl.textContent = 'Bilgisayarın otomatik bulunuyor...';
-            const discovered = await discoverServerUrl(username, password);
+          const candPool = [];
+          if (manualTs) candPool.push(manualTs);
+          errEl.style.color = '#FFC857';
+          errEl.textContent = '🌐 Bilgisayarın bulunuyor (İnternet Tüneli / Tailscale / Wi-Fi)...';
+          try {
+            const discoveredList = await discoverServerUrls(username, password);
+            for (const u of discoveredList) candPool.push(u);
+          } catch (_) {}
+          const savedOld = (localStorage.getItem('vorion_server') || '').trim();
+          if (savedOld) candPool.push(savedOld);
+          const uniqueCands = _collectUniqueUrls(candPool);
+          if (!uniqueCands.length) {
             errEl.style.color = 'var(--red)';
-            if (!discovered) {
-              errEl.textContent = 'Bilgisayar bulunamadı. PC\'de Uzaktan Erişim açık mı veya yukarıya Tailscale IP\'sini girebilirsin.';
-              return;
-            }
-            serverBase = discovered;
-            localStorage.setItem('vorion_server', serverBase);
+            errEl.textContent = 'Bilgisayar bulunamadı. PC\'de V.O.R.I.O.N Uzaktan Erişim açık mı? (QR kod veya Tailscale IP de girebilirsin.)';
+            return;
           }
+          let picked = '';
+          for (const cUrl of uniqueCands) {
+            try {
+              const probe = await fetchWithTimeout(cUrl + '/api/auth_info', {}, 4000);
+              if (probe.ok) { picked = cUrl; break; }
+            } catch (_) {}
+          }
+          serverBase = picked || uniqueCands[0];
+          localStorage.setItem('vorion_server', serverBase);
+          localStorage.setItem('vorion_server_candidates', JSON.stringify(uniqueCands));
         }
-        const res = await fetch(apiUrl('/api/auth'), {
+        const res = await fetchWithTimeout(apiUrl('/api/auth'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ username, password }),
-        });
+        }, 7000);
         const data = await res.json();
         if (!res.ok || !data.ok) {
           errEl.textContent = data.error || 'Kullanıcı adı veya şifre hatalı.';
@@ -3188,6 +3317,27 @@
       } catch (e) {
         if (e.message !== 'unauthorized') {
           updateHybridBadge(false);
+          // Mevcut adres erişilemiyorsa (ör. Wi-Fi -> 4G geçişi) diğer aday adreslere (Cloudflare/Tailscale) otomatik geç
+          if (isNativeApp && !window._failoverBusy) {
+            window._failoverBusy = true;
+            try {
+              const savedCands = JSON.parse(localStorage.getItem('vorion_server_candidates') || '[]');
+              const tsSaved = (localStorage.getItem('vorion_tailscale_url') || '').trim();
+              const pool = _collectUniqueUrls(savedCands.concat(tsSaved ? [tsSaved] : [])).filter(u => u !== serverBase);
+              for (const alt of pool) {
+                try {
+                  const pr = await fetchWithTimeout(alt + '/api/auth_info', {}, 3000);
+                  if (pr.ok) {
+                    serverBase = alt;
+                    localStorage.setItem('vorion_server', serverBase);
+                    updateHybridBadge(true);
+                    break;
+                  }
+                } catch (_) {}
+              }
+            } catch (_) {}
+            setTimeout(() => { window._failoverBusy = false; }, 10000);
+          }
         }
       }
     }
@@ -3199,7 +3349,7 @@
       { id: 'light', name: 'Açık / Light', meta: '#F5F6F8' },
       { id: 'sepia', name: 'Sıcak Sepya / Okuma', meta: '#F4EDE2' },
     ];
-    const VORION_APP_VERSION = '3.6';
+    const VORION_APP_VERSION = '3.7';
     const DASH_DEFAULT_ORDER = ['actions', 'notes', 'pomodoro'];
     const DASH_ORDER_KEY = 'vorion_dashboard_order_v1';
     const DASH_NOTES_KEY = 'vorion_quick_notes_v1';
@@ -3612,36 +3762,55 @@
         showToast('Geçersiz VORION QR eşleştirme kodu.');
         return;
       }
-      serverBase = String(parsed.tailscale_url || parsed.server || '').replace(/\/+$/, '');
-      localStorage.setItem('vorion_server', serverBase);
       if (parsed.tailscale_url) localStorage.setItem('vorion_tailscale_url', String(parsed.tailscale_url).replace(/\/+$/, ''));
       if (parsed.lan_broadcast) localStorage.setItem('vorion_wol_broadcast', String(parsed.lan_broadcast).trim());
       if (parsed.mac) localStorage.setItem('vorion_pc_mac', String(parsed.mac).toUpperCase());
-      try {
-        const res = await fetch(apiUrl('/api/pair_claim'), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ code: parsed.code }),
-        });
-        const data = await res.json();
-        if (!res.ok || !data.ok) {
-          showToast(data.error || 'Eşleştirme kodu geçersiz veya süresi dolmuş.');
-          return;
-        }
-        token = data.token;
-        localStorage.setItem('vorion_token', token);
-        localStorage.setItem('vorion_user', data.username || 'vorion');
-        localStorage.removeItem('vorion_offline_mode');
-        saveSyncedBootstrap(data);
-        hideLogin();
-        pollStatus();
-        loadLibrary();
-        syncPhoneContactsToPC();
-        syncMobileBootstrap();
-        showToast('✓ QR Kod ile PC bağlantısı, MAC ve API otomatik eşitlendi!');
-      } catch (e) {
-        showToast('PC sunucusuna bağlanılamadı: ' + serverBase);
+
+      // Cloudflare HTTPS, Tailscale ve Wi-Fi LAN adreslerinin TÜMÜNÜ sırayla dene!
+      const rawCands = []
+        .concat(Array.isArray(parsed.candidates) ? parsed.candidates : [])
+        .concat([parsed.public_url, parsed.server, parsed.tailscale_url]);
+      const candidates = _collectUniqueUrls(rawCands);
+      if (!candidates.length) {
+        showToast('QR kod içinde geçerli PC adresi bulunamadı.');
+        return;
       }
+      showToast('🔗 PC sunucusuna bağlanılıyor (' + candidates.length + ' adres deneniyor)...');
+
+      let lastErr = '';
+      for (const cand of candidates) {
+        try {
+          const res = await fetchWithTimeout(cand + '/api/pair_claim', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ code: parsed.code }),
+          }, 4800);
+          const data = await res.json();
+          if (!res.ok || !data.ok) {
+            // Sunucu erişildi ama kod geçersiz/süresi dolmuş -> diğer adayları denemeye gerek yok
+            showToast(data.error || 'Eşleştirme kodu geçersiz veya süresi dolmuş. PC\'den yeni QR üretin.');
+            return;
+          }
+          serverBase = cand;
+          localStorage.setItem('vorion_server', serverBase);
+          localStorage.setItem('vorion_server_candidates', JSON.stringify(candidates));
+          token = data.token;
+          localStorage.setItem('vorion_token', token);
+          localStorage.setItem('vorion_user', data.username || 'vorion');
+          localStorage.removeItem('vorion_offline_mode');
+          saveSyncedBootstrap(data);
+          hideLogin();
+          pollStatus();
+          loadLibrary();
+          syncPhoneContactsToPC();
+          syncMobileBootstrap();
+          showToast('✓ QR Kod ile PC bağlantısı kuruldu (' + (cand.startsWith('https://') ? 'İnternet Tüneli' : cand.includes('100.') ? 'Tailscale' : 'Yerel Wi-Fi') + ')!');
+          return;
+        } catch (e) {
+          lastErr = cand;
+        }
+      }
+      showToast('PC sunucusuna bağlanılamadı (' + (lastErr || candidates[0]) + '). PC\'de Uzaktan Erişim açık ve güvenlik duvarı 8765 izni verilmiş olmalı.');
     }
 
     // Canlı Kamera & Görüntülü Sohbet + Anlık Nesne Tanıma & Çeviri

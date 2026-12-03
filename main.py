@@ -156,7 +156,11 @@ CHANNELS         = 1
 SEND_SAMPLE_RATE = 16000
 RECV_SAMPLE_RATE = 24000
 CHUNK_SIZE       = 1024
-pya              = pyaudio.PyAudio()
+try:
+    pya = pyaudio.PyAudio()
+except Exception as _pya_exc:
+    print(f"[VORION] PyAudio başlatılamadı (yazılı mod aktif kalacak): {_pya_exc}")
+    pya = None
 
 from tool_defs import TOOL_DECLARATIONS
 
@@ -176,6 +180,13 @@ def load_system_prompt() -> str:
             "Türkçe konuş. Kısa ve net yanıtlar ver. "
             "Araçları kullanarak görevleri tamamla, asla taklit etme."
         )
+    try:
+        from services import calendar_service
+        acad = calendar_service.format_academic_context_for_prompt()
+        if acad:
+            base = base + "\n\n[AKADEMİK PROFİL, DERS PROGRAMI & GOOGLE TAKVİM]\n" + acad
+    except Exception:
+        pass
     try:
         from services.expert_modes import build_dynamic_system_prompt
         return build_dynamic_system_prompt(base_prompt=base)
@@ -230,6 +241,13 @@ class VorionLive:
             return self._remote_server.create_pair_uri()
         self.ui.on_generate_pair_qr          = _generate_pair_qr
         self.ui.update_remote_info(self._remote_server.get_info())
+        # İnternet bağlı olduğu sürece telefonun PC'ye erişip ekranı kontrol edebilmesi / kapatabilmesi için otomatik başlat
+        if self._remote_server.has_credentials() and get_app_config_value("auto_start_remote_server", True):
+            threading.Thread(
+                target=lambda: self._remote_server.start(with_tunnel=True),
+                daemon=True,
+                name="vorion-auto-remote",
+            ).start()
 
         # v3.6: Güncelleme Sonrası Farklılıklar Anlatımı + Periyodik GitHub Güncelleme Bildirimi + Proaktif Günlük Özet
         def _startup_v250_checks():
@@ -886,6 +904,46 @@ class VorionLive:
                     args.get("title", ""), args.get("start_iso", ""), args.get("calendar_name", ""),
                     bool(args.get("delete_all_matches", False))))
                 result = r or "Takvim etkinliği silindi."
+            elif name == "set_university_profile":
+                from services import calendar_service
+                r = await loop.run_in_executor(None, lambda: calendar_service.set_university_profile(
+                    args.get("university", ""), args.get("department", ""), args.get("grade", ""),
+                ))
+                result = r.get("message") or "Üniversite profili kaydedildi."
+                self.ui._safe_ui(self.ui._render_schedule_body)
+            elif name == "manage_course_schedule":
+                from services import calendar_service
+                act = str(args.get("action", "list") or "list").strip().lower()
+                if act == "add":
+                    r = await loop.run_in_executor(None, lambda: calendar_service.add_weekly_course(
+                        args.get("course_name", ""),
+                        args.get("day", ""),
+                        args.get("start_time", "09:00"),
+                        args.get("end_time", ""),
+                        args.get("room", ""),
+                        args.get("instructor", ""),
+                    ))
+                    result = r.get("message") or "Ders eklendi."
+                elif act == "remove":
+                    r = await loop.run_in_executor(None, lambda: calendar_service.remove_weekly_course(
+                        args.get("course_name", ""), args.get("day", ""),
+                    ))
+                    result = r.get("message") or "Ders silindi."
+                else:
+                    result = await loop.run_in_executor(None, lambda: get_calendar_events("week", 20))
+                self.ui._safe_ui(self.ui._render_schedule_body)
+            elif name == "manage_exam_weeks":
+                from services import calendar_service
+                act = str(args.get("action", "list") or "list").strip().lower()
+                if act == "add":
+                    r = await loop.run_in_executor(None, lambda: calendar_service.add_exam_week(
+                        args.get("name", ""), args.get("start_date", ""), args.get("end_date", ""), args.get("notes", ""),
+                    ))
+                    result = r.get("message") or "Sınav haftası kaydedildi."
+                else:
+                    s = calendar_service.get_today_schedule_summary(include_google=False)
+                    result = "\n".join(s.get("exam_lines") or ["Kayıtlı sınav haftası yok."])
+                self.ui._safe_ui(self.ui._render_schedule_body)
             elif name == "set_timer":
                 act = str(args.get("action", "start") or "start").strip().lower()
                 secs = int(float(args.get("duration_seconds", 0) or 0))
@@ -1055,37 +1113,56 @@ class VorionLive:
 
     async def _listen_audio(self):
         from core.vad_engine import VoiceActivityDetector
-        stream = await asyncio.to_thread(
-            pya.open, format=FORMAT, channels=CHANNELS,
-            rate=SEND_SAMPLE_RATE, input=True, frames_per_buffer=CHUNK_SIZE,
-        )
         vad = VoiceActivityDetector(sample_rate=SEND_SAMPLE_RATE, aggressiveness=1, min_rms=130.0, hangover_sec=0.85, onset_frames=1)
-        was_speaking = False
-        silence_tail_chunks = 0
         silent_pcm = b"\x00" * (CHUNK_SIZE * 2)
-        try:
-            while True:
-                data = await asyncio.to_thread(stream.read, CHUNK_SIZE, exception_on_overflow=False)
-                with self._speaking_lock:
-                    speaking_now = self._is_speaking
-                if speaking_now or self.ui.muted or self._paused:
-                    vad.reset()
-                    was_speaking = False
-                    silence_tail_chunks = 0
-                    continue
-                if vad.is_speech(data):
-                    was_speaking = True
-                    silence_tail_chunks = 16  # ~1.0 sn sessizlik kuyruğu (Gemini Live konuşma bitişini anında algılasın)
-                    await self.out_queue.put({"data": data, "mime_type": "audio/pcm"})
-                elif was_speaking:
-                    if silence_tail_chunks > 0:
-                        silence_tail_chunks -= 1
-                        await self.out_queue.put({"data": silent_pcm, "mime_type": "audio/pcm"})
-                    else:
+        while True:
+            if pya is None:
+                await asyncio.sleep(3.0)
+                continue
+            stream = None
+            try:
+                stream = await asyncio.to_thread(
+                    pya.open, format=FORMAT, channels=CHANNELS,
+                    rate=SEND_SAMPLE_RATE, input=True, frames_per_buffer=CHUNK_SIZE,
+                )
+            except Exception as exc:
+                self.ui.write_debug(f"Mikrofon açılamadı, 3 sn sonra tekrar denenecek: {exc}", level="WARN")
+                await asyncio.sleep(3.0)
+                continue
+            was_speaking = False
+            silence_tail_chunks = 0
+            try:
+                while True:
+                    data = await asyncio.to_thread(stream.read, CHUNK_SIZE, exception_on_overflow=False)
+                    with self._speaking_lock:
+                        speaking_now = self._is_speaking
+                    if speaking_now or self.ui.muted or self._paused:
+                        vad.reset()
                         was_speaking = False
-                        await self.out_queue.put("__AUDIO_STREAM_END__")
-        finally:
-            stream.close()
+                        silence_tail_chunks = 0
+                        continue
+                    if vad.is_speech(data):
+                        was_speaking = True
+                        silence_tail_chunks = 16  # ~1.0 sn sessizlik kuyruğu (Gemini Live konuşma bitişini anında algılasın)
+                        await self.out_queue.put({"data": data, "mime_type": "audio/pcm"})
+                    elif was_speaking:
+                        if silence_tail_chunks > 0:
+                            silence_tail_chunks -= 1
+                            await self.out_queue.put({"data": silent_pcm, "mime_type": "audio/pcm"})
+                        else:
+                            was_speaking = False
+                            await self.out_queue.put("__AUDIO_STREAM_END__")
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                self.ui.write_debug(f"Mikrofon akışı kesildi, yeniden bağlanılıyor: {exc}", level="WARN")
+                await asyncio.sleep(1.5)
+            finally:
+                if stream is not None:
+                    try:
+                        stream.close()
+                    except Exception:
+                        pass
 
     async def _receive_audio(self):
         out_buf, in_buf = [], []
@@ -1143,20 +1220,42 @@ class VorionLive:
             raise
 
     async def _play_audio(self):
-        stream = await asyncio.to_thread(
-            pya.open, format=FORMAT, channels=CHANNELS, rate=RECV_SAMPLE_RATE, output=True,
-        )
-        try:
-            while True:
+        while True:
+            if pya is None:
                 chunk = await self.audio_in_queue.get()
                 if chunk is None:
                     self.set_speaking(False)
-                    continue
-                self.set_speaking(True)
-                await asyncio.to_thread(stream.write, chunk)
-        finally:
-            self.set_speaking(False)
-            stream.close()
+                continue
+            stream = None
+            try:
+                stream = await asyncio.to_thread(
+                    pya.open, format=FORMAT, channels=CHANNELS, rate=RECV_SAMPLE_RATE, output=True,
+                )
+            except Exception as exc:
+                self.ui.write_debug(f"Hoparlör açılamadı, 3 sn sonra tekrar denenecek: {exc}", level="WARN")
+                await asyncio.sleep(3.0)
+                continue
+            try:
+                while True:
+                    chunk = await self.audio_in_queue.get()
+                    if chunk is None:
+                        self.set_speaking(False)
+                        continue
+                    self.set_speaking(True)
+                    await asyncio.to_thread(stream.write, chunk)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                self.ui.write_debug(f"Hoparlör akışı kesildi, yeniden açılıyor: {exc}", level="WARN")
+                self.set_speaking(False)
+                await asyncio.sleep(1.0)
+            finally:
+                self.set_speaking(False)
+                if stream is not None:
+                    try:
+                        stream.close()
+                    except Exception:
+                        pass
 
     async def run(self):
         connect_attempts = 0
@@ -1232,7 +1331,32 @@ def _acquire_single_instance_mutex():
         return None
 
 
+def _install_crash_handlers():
+    """Beklenmedik hatalarda uygulamanın sessizce kapanmasını önler ve vorion_crash.log dosyasına yazar."""
+    from paths import data_path
+
+    def _log_exc(prefix: str, exc_type, exc_value, exc_tb):
+        try:
+            log_file = data_path("logs", "vorion_crash.log")
+            log_file.parent.mkdir(parents=True, exist_ok=True)
+            ts = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            tb_txt = "".join(traceback.format_exception(exc_type, exc_value, exc_tb))
+            with open(log_file, "a", encoding="utf-8", errors="replace") as f:
+                f.write(f"\n[{ts}] {prefix}\n{tb_txt}\n")
+        except Exception:
+            pass
+        traceback.print_exception(exc_type, exc_value, exc_tb)
+
+    sys.excepthook = lambda t, v, tb: _log_exc("UNHANDLED_MAIN", t, v, tb)
+    if hasattr(threading, "excepthook"):
+        threading.excepthook = lambda args: _log_exc(
+            f"UNHANDLED_THREAD({getattr(args.thread, 'name', '?')})",
+            args.exc_type, args.exc_value, args.exc_traceback,
+        )
+
+
 def main():
+    _install_crash_handlers()
     _mutex_handle = _acquire_single_instance_mutex()
     if _mutex_handle is False:
         print("[VORION] Zaten çalışan bir örnek mevcut, çıkılıyor.")
@@ -1290,10 +1414,19 @@ def main():
         ui.wait_for_api_key()
         vorion = VorionLive(ui, mascot=mascot)
         vorion_ref.append(vorion)
-        try:
-            asyncio.run(vorion.run())
-        except KeyboardInterrupt:
-            print("\n🔴 VORION kapatılıyor...")
+        while True:
+            try:
+                asyncio.run(vorion.run())
+            except KeyboardInterrupt:
+                print("\n🔴 VORION kapatılıyor...")
+                break
+            except BaseException as exc:
+                traceback.print_exc()
+                try:
+                    ui.write_debug(f"Canlı oturum döngüsü kurtarıldı: {exc}", level="WARN")
+                except Exception:
+                    pass
+                time.sleep(3.0)
 
     threading.Thread(target=runner, daemon=True).start()
 

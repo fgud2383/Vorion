@@ -52,6 +52,37 @@ _TRYCF_RE = re.compile(r"https://[a-z0-9\-]+\.trycloudflare\.com", re.IGNORECASE
 
 
 def _get_lan_ip() -> str:
+    # Önce gerçek Wi-Fi / Ethernet IPv4 adresini bul (sanal WSL/VirtualBox/Tailscale adaptörlerini ele)
+    try:
+        addrs = psutil.net_if_addrs()
+        stats = psutil.net_if_stats()
+        preferred = ""
+        fallback = ""
+        for if_name, snics in addrs.items():
+            st = stats.get(if_name)
+            if st is not None and not st.isup:
+                continue
+            low_name = if_name.lower()
+            is_virtual = any(k in low_name for k in ("tailscale", "vethernet", "wsl", "virtualbox", "vmware", "docker", "loopback"))
+            for sn in snics:
+                if sn.family != socket.AF_INET:
+                    continue
+                ip = sn.address.strip()
+                if not ip or ip.startswith("127.") or ip.startswith("169.254.") or _is_tailscale_ipv4(ip):
+                    continue
+                if not is_virtual and (ip.startswith("192.168.") or ip.startswith("10.")):
+                    preferred = ip
+                    break
+                if not fallback:
+                    fallback = ip
+            if preferred:
+                break
+        if preferred:
+            return preferred
+        if fallback:
+            return fallback
+    except Exception:
+        pass
     try:
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         s.connect(("8.8.8.8", 80))
@@ -60,6 +91,141 @@ def _get_lan_ip() -> str:
         return ip
     except Exception:
         return "127.0.0.1"
+
+
+def _get_all_lan_urls(port: int = 8765) -> list[str]:
+    """Bilgisayarın erişilebilir tüm yerel IPv4 (Wi-Fi/Ethernet) URL adaylarını döndürür."""
+    urls: list[str] = []
+    primary = _get_lan_ip()
+    if primary and primary != "127.0.0.1":
+        urls.append(f"http://{primary}:{int(port)}")
+    try:
+        addrs = psutil.net_if_addrs()
+        stats = psutil.net_if_stats()
+        for if_name, snics in addrs.items():
+            st = stats.get(if_name)
+            if st is not None and not st.isup:
+                continue
+            for sn in snics:
+                if sn.family != socket.AF_INET:
+                    continue
+                ip = sn.address.strip()
+                if not ip or ip.startswith("127.") or ip.startswith("169.254.") or _is_tailscale_ipv4(ip):
+                    continue
+                u = f"http://{ip}:{int(port)}"
+                if u not in urls:
+                    urls.append(u)
+    except Exception:
+        pass
+    return urls[:4]
+
+
+def get_tailscale_cli_path() -> str:
+    """Sistemde kurulu Tailscale CLI (tailscale.exe / tailscale) yolunu bulur."""
+    found = shutil.which("tailscale")
+    if found:
+        return found
+    for cand in (
+        r"C:\Program Files\Tailscale\tailscale.exe",
+        r"C:\Program Files (x86)\Tailscale\tailscale.exe",
+        "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
+        "/usr/bin/tailscale",
+    ):
+        if Path(cand).exists():
+            return cand
+    return ""
+
+
+def connect_tailscale_pc(port: int = 8765) -> dict:
+    """Tailscale kuruluysa bağlantıyı başlatır/doğrular ve 100.x.y.z adresini döndürür."""
+    ts_bin = get_tailscale_cli_path()
+    if not ts_bin:
+        return {
+            "ok": False,
+            "installed": False,
+            "message": "Tailscale bu bilgisayarda kurulu değil. tailscale.com/download üzerinden kurup giriş yapabilirsin.",
+            "ip": "",
+            "url": "",
+        }
+    info = _get_tailscale_info(port)
+    if info.get("active") and info.get("ip"):
+        return {
+            "ok": True,
+            "installed": True,
+            "message": f"Tailscale zaten bağlı! PC Adresi: {info['url']}",
+            "ip": info["ip"],
+            "url": info["url"],
+        }
+    try:
+        subprocess.Popen([ts_bin, "up"], creationflags=_CREATE_NO_WINDOW)
+        time.sleep(2.0)
+        info = _get_tailscale_info(port)
+        if info.get("active") and info.get("ip"):
+            return {
+                "ok": True,
+                "installed": True,
+                "message": f"Tailscale bağlandı! PC Adresi: {info['url']}",
+                "ip": info["ip"],
+                "url": info["url"],
+            }
+        return {
+            "ok": False,
+            "installed": True,
+            "message": "Tailscale başlatıldı — açılan tarayıcı penceresinden hesabınla giriş yap, ardından tekrar kontrol et.",
+            "ip": "",
+            "url": "",
+        }
+    except Exception as exc:
+        return {
+            "ok": False,
+            "installed": True,
+            "message": f"Tailscale başlatılamadı: {exc}",
+            "ip": "",
+            "url": "",
+        }
+
+
+def ensure_windows_firewall_rule(port: int = 8765, interactive: bool = False) -> tuple[bool, str]:
+    """Windows Güvenlik Duvarında VORION Uzaktan Erişim portu (TCP 8765) için kural olup olmadığını denetler."""
+    if not sys.platform.startswith("win"):
+        return True, "Güvenlik duvarı kuralı gerekli değil."
+    rule_name = f"VORION Remote {int(port)}"
+    try:
+        chk = subprocess.run(
+            ["netsh", "advfirewall", "firewall", "show", "rule", f"name={rule_name}"],
+            capture_output=True, text=True, timeout=5,
+            creationflags=_CREATE_NO_WINDOW,
+        )
+        if chk.returncode == 0 and rule_name.lower() in (chk.stdout or "").lower():
+            return True, f"Windows Güvenlik Duvarı portu ({port}) açık."
+    except Exception:
+        pass
+    try:
+        add = subprocess.run(
+            [
+                "netsh", "advfirewall", "firewall", "add", "rule",
+                f"name={rule_name}", "dir=in", "action=allow",
+                "protocol=TCP", f"localport={int(port)}", "profile=any",
+            ],
+            capture_output=True, text=True, timeout=6,
+            creationflags=_CREATE_NO_WINDOW,
+        )
+        if add.returncode == 0:
+            return True, f"Windows Güvenlik Duvarı kuralı eklendi (TCP {port})."
+    except Exception:
+        pass
+    if interactive:
+        try:
+            args = (
+                f'advfirewall firewall add rule name="{rule_name}" '
+                f'dir=in action=allow protocol=TCP localport={int(port)} profile=any'
+            )
+            rc = ctypes.windll.shell32.ShellExecuteW(None, "runas", "netsh.exe", args, None, 0)
+            if rc > 32:
+                return True, f"Güvenlik duvarı izin penceresi açıldı (TCP {port})."
+        except Exception as exc:
+            return False, f"Güvenlik duvarı izni açılamadı: {exc}"
+    return False, f"Yerel/Tailscale bağlantı için TCP {port} güvenlik duvarı izni gerekebilir (Cloudflare tüneli izin gerektirmez)."
 
 
 def _is_tailscale_ipv4(ip: str) -> bool:
@@ -90,7 +256,7 @@ def _get_tailscale_info(port: int = 8765) -> dict:
     except Exception:
         pass
     if not ts_ip:
-        ts_bin = shutil.which("tailscale")
+        ts_bin = get_tailscale_cli_path()
         if ts_bin:
             try:
                 res = subprocess.run(
@@ -107,6 +273,7 @@ def _get_tailscale_info(port: int = 8765) -> dict:
         "active": bool(ts_ip),
         "ip": ts_ip,
         "url": f"http://{ts_ip}:{int(port)}" if ts_ip else "",
+        "installed": bool(get_tailscale_cli_path()),
     }
 
 
@@ -576,8 +743,28 @@ class VorionRemoteServer:
         self.on_file_received = None    # fn(info: dict)
         self.username, self._pass_salt, self._pass_hash, self._sync_topic, self.gmail = self._load_credentials()
 
-    def create_pair_uri(self, ttl_sec: int = 60) -> dict:
-        """60 saniye geçerli, tek kullanımlık QR eşleştirme URI'si üretir (Tailscale öncelikli)."""
+    def get_candidate_urls(self) -> list[str]:
+        """Telefonun deneyebileceği tüm erişilebilir PC adreslerini öncelik sırasıyla döndürür."""
+        ts = _get_tailscale_info(self.port)
+        raw_list = [
+            self._public_url.rstrip("/") if self._public_url else "",
+            ts["url"].rstrip("/") if ts.get("url") else "",
+            *_get_all_lan_urls(self.port),
+        ]
+        out: list[str] = []
+        for u in raw_list:
+            if u and u not in out:
+                out.append(u)
+        return out
+
+    def create_pair_uri(self, ttl_sec: int = 180) -> dict:
+        """Tek kullanımlık çoklu-adres (Cloudflare HTTPS + Tailscale + Wi-Fi LAN) QR eşleştirme URI'si üretir."""
+        # Tünel yeni başladıysa Cloudflare HTTPS URL'sinin hazır olması için kısa bekle
+        if self._running and not self._public_url and self._tunnel_thread and self._tunnel_thread.is_alive():
+            for _ in range(15):
+                if self._public_url:
+                    break
+                time.sleep(0.2)
         code = secrets.token_urlsafe(24)
         exp = int(time.time()) + max(60, int(ttl_sec))
         with self._lock:
@@ -585,11 +772,14 @@ class VorionRemoteServer:
             self._pair_codes = {k: v for k, v in self._pair_codes.items() if v > now}
             self._pair_codes[code] = float(exp)
         ts = _get_tailscale_info(self.port)
-        base_url = (ts["url"] or self._public_url or f"http://{_get_lan_ip()}:{self.port}").rstrip("/")
+        candidates = self.get_candidate_urls()
+        base_url = (candidates[0] if candidates else f"http://{_get_lan_ip()}:{self.port}").rstrip("/")
         payload = {
-            "v": 1,
+            "v": 2,
             "server": base_url,
+            "public_url": self._public_url.rstrip("/") if self._public_url else "",
             "tailscale_url": ts["url"],
+            "candidates": candidates,
             "lan_broadcast": _get_lan_broadcast_ip(),
             "mac": _get_primary_mac_address(),
             "code": code,
@@ -602,7 +792,9 @@ class VorionRemoteServer:
             "uri": f"vorion://pair?d={encoded}",
             "expires_at": exp,
             "server": base_url,
+            "public_url": self._public_url,
             "tailscale_url": ts["url"],
+            "candidates": candidates,
             "code": code,
         }
 
@@ -2059,13 +2251,21 @@ class VorionRemoteServer:
         try:
             self._httpd = ThreadingHTTPServer(("0.0.0.0", self.port), Handler)
             self._running = True
+            # Arka planda güvenlik duvarı kuralını dene (sessiz)
+            threading.Thread(target=ensure_windows_firewall_rule, args=(self.port, False), daemon=True).start()
             ts = _get_tailscale_info(self.port)
             if ts["active"] and ts["url"]:
-                self._tunnel_status = f"🌐 Tailscale Hazır ({ts['url']})"
-                if self._sync_topic:
-                    threading.Thread(target=self._publish_discovery_url, args=(ts["url"],), daemon=True).start()
+                self._tunnel_status = f"🌐 Tailscale Hazır ({ts['url']}) · İnternet tüneli açılıyor..."
             else:
-                self._tunnel_status = "Yerel Ağ Aktif"
+                self._tunnel_status = "Yerel Ağ Aktif · İnternet tüneli açılıyor..."
+            if self._sync_topic:
+                cands = self.get_candidate_urls()
+                if cands:
+                    threading.Thread(
+                        target=self._publish_discovery_url,
+                        args=(json.dumps({"urls": cands, "tailscale_url": ts.get("url", ""), "local_url": f"http://{_get_lan_ip()}:{self.port}"}),),
+                        daemon=True,
+                    ).start()
             self._server_thread = threading.Thread(target=self._httpd.serve_forever, daemon=True)
             self._server_thread.start()
             if with_tunnel:
@@ -2149,11 +2349,18 @@ class VorionRemoteServer:
                     m = _TRYCF_RE.search(line)
                     if m and not self._public_url:
                         self._public_url = m.group(0)
-                        published = self._publish_discovery_url(self._public_url)
+                        cands = self.get_candidate_urls()
+                        bundle = json.dumps({
+                            "urls": cands,
+                            "public_url": self._public_url,
+                            "tailscale_url": _get_tailscale_info(self.port).get("url", ""),
+                            "local_url": f"http://{_get_lan_ip()}:{self.port}",
+                        })
+                        published = self._publish_discovery_url(bundle)
                         self._tunnel_status = (
-                            "🌐 Hazır — Telefondan Kullanıcı Adı & Şifre ile Gir"
+                            "🌐 Hazır (4G/5G + Tailscale + Wi-Fi) — Telefondan QR veya Giriş ile Bağlan"
                             if published
-                            else "🌐 Uzaktan Tünel Aktif"
+                            else "🌐 Uzaktan İnternet Tüneli Aktif"
                         )
                         self._notify_status()
                         threading.Thread(target=self._heartbeat_discovery, daemon=True).start()
@@ -2168,7 +2375,13 @@ class VorionRemoteServer:
                     return
                 time.sleep(1)
             if self._running and self._public_url:
-                self._publish_discovery_url(self._public_url)
+                bundle = json.dumps({
+                    "urls": self.get_candidate_urls(),
+                    "public_url": self._public_url,
+                    "tailscale_url": _get_tailscale_info(self.port).get("url", ""),
+                    "local_url": f"http://{_get_lan_ip()}:{self.port}",
+                })
+                self._publish_discovery_url(bundle)
 
     def stop(self):
         self._running = False

@@ -17,7 +17,7 @@
 
 </div>
 
-> ⚠️ **DEMO / ÖNİZLEME BİLDİRİMİ:** V.O.R.I.O.N'un **tam sürümü henüz çıkmamıştır**. Şu ana kadar GitHub Releases üzerinde paylaşılan **tüm sürümler (v3.6 dahil)** aktif geliştirme aşamasındaki **Demo (Önizleme)** sürümleridir. Özellikler hızla geliştirilmeye ve test edilmeye devam etmektedir.
+> ⚠️ **DEMO / ÖNİZLEME BİLDİRİMİ:** V.O.R.I.O.N'un **tam sürümü henüz çıkmamıştır**. Şu ana kadar GitHub Releases üzerinde paylaşılan **tüm sürümler (v3.7 dahil)** aktif geliştirme aşamasındaki **Demo (Önizleme)** sürümleridir. Özellikler hızla geliştirilmeye ve test edilmeye devam etmektedir.
 
 ---
 
@@ -119,9 +119,9 @@ V.O.R.I.O.N'un **temel tüm özellikleri** yalnızca **ücretsiz Google Gemini A
 
 ### Hazır Paketler (Önerilen — Python Gerektirmez)
 [GitHub Releases](https://github.com/fgud2383/Vorion/releases) sayfasından cihazına uygun **Demo** paketi indir:
-- **Windows:** `VORION-3.6-Windows-Setup.exe`
-- **Android:** `VORION-3.6-Android.apk`
-- **macOS:** `VORION-3.6-macOS.dmg`
+- **Windows:** `VORION-3.7-Windows-Setup.exe`
+- **Android:** `VORION-3.7-Android.apk`
+- **macOS:** `VORION-3.7-macOS.dmg`
 
 ### Kaynak Koddan Çalıştırma (Windows)
 ```powershell

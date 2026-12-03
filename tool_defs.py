@@ -613,5 +613,61 @@ TOOL_DECLARATIONS = [
             },
             "required": ["profile"]
         }
+    },
+    {
+        "name": "set_university_profile",
+        "description": (
+            "Kullanıcının okuduğu üniversite, bölüm ve sınıf bilgisini kaydeder. "
+            "Kullanıcı nerede okuduğunu söylediğinde (örn. 'Dokuz Eylül Üniversitesi Makine Mühendisliği 2. sınıf') "
+            "bu aracı çağır ve ardından ders programını veya sınav haftalarını bilmiyorsan sor."
+        ),
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "university": {"type": "STRING", "description": "Üniversite / okul adı"},
+                "department": {"type": "STRING", "description": "Bölüm adı (opsiyonel)"},
+                "grade": {"type": "STRING", "description": "Sınıf veya dönem (opsiyonel)"}
+            },
+            "required": ["university"]
+        }
+    },
+    {
+        "name": "manage_course_schedule",
+        "description": (
+            "Haftalık tekrarlayan üniversite ders programını yönetir ve Google Takvim ile paralel senkronize eder. "
+            "Kullanıcı 'Her Pazartesi saat 10:00 M-204 sınıfında Mukavemet dersim var' dediğinde action='add' ile ekle. "
+            "Derslik/sınıf bilgisini mutlaka room alanına yaz."
+        ),
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "action": {"type": "STRING", "description": "add | list | remove"},
+                "course_name": {"type": "STRING", "description": "Ders adı (örn. Mukavemet)"},
+                "day": {"type": "STRING", "description": "Gün adı (Pazartesi, Salı, Çarşamba, Perşembe, Cuma, Cumartesi, Pazar)"},
+                "start_time": {"type": "STRING", "description": "Başlangıç saati HH:MM (örn. 10:00)"},
+                "end_time": {"type": "STRING", "description": "Bitiş saati HH:MM (opsiyonel, boşsa +90 dk)"},
+                "room": {"type": "STRING", "description": "Derslik / Sınıf adı (örn. M-204, Amfi-2)"},
+                "instructor": {"type": "STRING", "description": "Öğretim üyesi (opsiyonel)"}
+            },
+            "required": ["action"]
+        }
+    },
+    {
+        "name": "manage_exam_weeks",
+        "description": (
+            "Üniversite sınav haftalarını (Vize Haftası, Final Haftası, Bütünleme veya tekil sınav tarihi) kaydeder "
+            "ve Google Takvim + Günlük Özet ile paralel takip eder."
+        ),
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "action": {"type": "STRING", "description": "add | list"},
+                "name": {"type": "STRING", "description": "Sınav haftası veya sınav adı (örn. 'Güz Vize Haftası', 'Mukavemet Vizesi')"},
+                "start_date": {"type": "STRING", "description": "Başlangıç tarihi YYYY-AA-GG (örn. 2026-11-09)"},
+                "end_date": {"type": "STRING", "description": "Bitiş tarihi YYYY-AA-GG (opsiyonel)"},
+                "notes": {"type": "STRING", "description": "Sınav salonu / derslik / ek not (opsiyonel)"}
+            },
+            "required": ["action"]
+        }
     }
 ]
