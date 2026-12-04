@@ -26,7 +26,11 @@ from app_config import get_app_config_value, save_app_config
 DRIVE_API_BASE = "https://www.googleapis.com/drive/v3"
 GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
-DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/calendar"
+DRIVE_SCOPE = (
+    "https://www.googleapis.com/auth/drive.readonly "
+    "https://www.googleapis.com/auth/calendar "
+    "https://www.googleapis.com/auth/gmail.readonly"
+)
 
 
 def _make_pkce_pair() -> tuple[str, str]:

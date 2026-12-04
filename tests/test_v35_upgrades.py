@@ -43,8 +43,8 @@ class TestVorionV35Upgrades(unittest.TestCase):
 
     def test_auto_updater_version_and_current_version_export(self):
         from core import auto_updater
-        self.assertEqual(auto_updater.APP_VERSION, "3.9")
-        self.assertEqual(auto_updater.CURRENT_VERSION, "3.9")
+        self.assertEqual(auto_updater.APP_VERSION, "4.0")
+        self.assertEqual(auto_updater.CURRENT_VERSION, "4.0")
         self.assertTrue(auto_updater.IS_DEMO)
 
     def test_tailscale_helpers_and_wol_validation(self):
@@ -107,7 +107,7 @@ class TestVorionV35Upgrades(unittest.TestCase):
             'id="wolBroadcastInput"',
             'id="wolRelayInput"',
             'function addChat(',
-            "const VORION_APP_VERSION = '3.9'",
+            "const VORION_APP_VERSION = '4.0'",
             'id="updatePromptModal"',
             'function confirmMobileSelfUpdate(',
             'function checkPostUpdateWhatsNew(',
@@ -123,7 +123,7 @@ class TestVorionV35Upgrades(unittest.TestCase):
             self.assertIn(token, html, f"mobile_ui/index.html eksik: {token}")
 
         # vorion_modules.js eksik fonksiyonlar giderilmiş olmalı
-        for token in ("function isPcOnline()", "function getApiUrl(", "function getAuthToken()", "callStandaloneVision", "APP_VERSION: '3.9'", "releases?per_page=10", "getLockoutRemainingSec", "thinkingBudget"):
+        for token in ("function isPcOnline()", "function getApiUrl(", "function getAuthToken()", "callStandaloneVision", "APP_VERSION: '4.0'", "releases?per_page=10", "getLockoutRemainingSec", "thinkingBudget"):
             self.assertIn(token, js, f"vorion_modules.js eksik: {token}")
 
         # 3 kopyanın birebir eşleşmesi
@@ -166,7 +166,7 @@ class TestVorionV35Upgrades(unittest.TestCase):
 
         notes = (ROOT / ".github/release_notes.md").read_text(encoding="utf-8")
         self.assertIn("tam sürümü henüz çıkmamıştır", notes)
-        self.assertIn("v3.9", notes)
+        self.assertIn("v4.0", notes)
         self.assertIn("Demo", notes)
 
     def test_v36_reply_pipeline_auto_update_and_post_update_diff(self):
@@ -208,16 +208,16 @@ class TestVorionV35Upgrades(unittest.TestCase):
         with mock.patch("app_config.get_app_config_value", side_effect=_fake_get), \
              mock.patch("app_config.save_app_config", side_effect=_fake_save):
             auto_updater.record_pending_update_summary(
-                "3.8",
                 "3.9",
+                "4.0",
                 "- Soru-cevap motoru güçlendirildi.\n- Otomatik güncelleme eklendi.\n",
             )
             diff = auto_updater.consume_post_update_diff()
             self.assertIsNotNone(diff)
-            self.assertEqual(diff["from_version"], "3.8")
-            self.assertEqual(diff["to_version"], "3.9")
+            self.assertEqual(diff["from_version"], "3.9")
+            self.assertEqual(diff["to_version"], "4.0")
             self.assertTrue(any("Soru-cevap" in b for b in diff["bullets"]))
-            self.assertIn("3.8", diff["spoken_summary"])
+            self.assertIn("3.9", diff["spoken_summary"])
             # İkinci çağrıda tekrar gösterilmemeli
             self.assertIsNone(auto_updater.consume_post_update_diff())
 
@@ -395,11 +395,11 @@ class TestVorionV35Upgrades(unittest.TestCase):
         self.assertIn("setThemeAccentColor", html)
         self.assertIn("toggleMobileFocusReadingSetting", html)
         self.assertNotIn("\u23fb", html)
-        self.assertIn("VORION_APP_VERSION = '3.9'", html)
+        self.assertIn("VORION_APP_VERSION = '4.0'", html)
 
-        # 6. Android v3.9 themed notifications with V.O.R.I.O.N icon
+        # 6. Android v4.0 themed notifications with V.O.R.I.O.N icon
         fg = (ROOT / "android_app/app/src/main/java/com/vorionrobotics/vorion/VorionForegroundService.java").read_text(encoding="utf-8")
-        self.assertIn("V.O.R.I.O.N v3.9 Aktif", fg)
+        self.assertIn("V.O.R.I.O.N v4.0 Aktif", fg)
         self.assertNotIn("v2.1", fg)
         self.assertIn("setLargeIcon", fg)
         self.assertIn("setColor(accentColor)", fg)
@@ -409,6 +409,47 @@ class TestVorionV35Upgrades(unittest.TestCase):
         self.assertIn("getNotificationAccentColor", ma)
         self.assertNotIn("ic_dialog_info", ma)
         self.assertIn("setLargeIcon(largeLogo)", ma)
+
+    def test_v40_relaunch_apk_updater_cpu_qr_mail_camera_and_brief(self):
+        # 1. Post-update relaunch (no skipifsilent)
+        iss = (ROOT / "installer/vorion_installer.iss").read_text(encoding="utf-8")
+        self.assertNotIn("skipifsilent", iss)
+        self.assertIn("runasoriginaluser", iss)
+
+        # 2. Android APK updater permission + multi-redirect + JSON parse
+        ma = (ROOT / "android_app/app/src/main/java/com/vorionrobotics/vorion/MainActivity.java").read_text(encoding="utf-8")
+        self.assertIn("canRequestPackageInstalls", ma)
+        self.assertIn("ACTION_MANAGE_UNKNOWN_APP_SOURCES", ma)
+        html = (ROOT / "mobile_ui/index.html").read_text(encoding="utf-8")
+        self.assertIn("okStart = !!parsed.ok", html)
+
+        # 3. Real CPU measurement + QR auto-close + Dinle label on PC
+        ui_src = (ROOT / "ui.py").read_text(encoding="utf-8")
+        ast.parse(ui_src)
+        self.assertIn("psutil.cpu_percent(interval=0.35)", ui_src)
+        self.assertIn("def notify_qr_paired(", ui_src)
+        self.assertIn('text="🎧 Dinle"', ui_src)
+        self.assertNotIn("30sn Dinle", ui_src)
+
+        # 4. Mail service (Gmail OAuth + IMAP) + Morning Brief integration
+        ms = (ROOT / "services/mail_service.py").read_text(encoding="utf-8")
+        ast.parse(ms)
+        from services import mail_service
+        self.assertEqual(mail_service.infer_imap_host("test@gmail.com"), "imap.gmail.com")
+        self.assertEqual(mail_service.infer_imap_host("user@outlook.com"), "outlook.office365.com")
+        ds = (ROOT / "services/drive_service.py").read_text(encoding="utf-8")
+        self.assertIn("gmail.readonly", ds)
+        mb = (ROOT / "services/morning_brief.py").read_text(encoding="utf-8")
+        self.assertIn("mail_service.get_unread_emails", mb)
+
+        # 5. Camera anti-spam & Daily Brief full view + Dinle label on Mobile
+        self.assertIn("_lvAutoScan = false;", html)
+        self.assertIn("card.id = 'morningBriefCard'", html)
+        self.assertIn("flex-shrink:0", html)
+        self.assertIn(">🎧 Dinle</button>", html)
+        self.assertNotIn("30sn Dinle", html)
+        lv = (ROOT / "services/live_vision.py").read_text(encoding="utf-8")
+        self.assertIn("gereksiz cümleler ASLA kurma", lv)
 
 
 if __name__ == "__main__":

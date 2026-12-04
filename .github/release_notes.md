@@ -1,32 +1,33 @@
-# V.O.R.I.O.N v3.9 "Beryllium" (Demo)
+# V.O.R.I.O.N v4.0 "Boron" (Demo)
 
 > ⚠️ **DEMO / ÖNİZLEME SÜRÜMÜ:** V.O.R.I.O.N'un tam sürümü henüz çıkmamıştır. Bu sürüm aktif geliştirme aşamasındaki **Demo** sürümdür.
 
 ## 🚀 Öne Çıkan Yenilikler ve Düzeltmeler
 
-### 1. Hızlı & Doğru Türkçe Sesli Yanıt Motoru (`main.py`)
-- Arka plan gürültüsünün `<noise>` veya yabancı dil metni (`mente`, `much`, Farsça vb.) olarak algılanıp oturumu kilitlemesi engellendi (`min_rms=185`, `onset_frames=2`, gürültü ve yabancı alfabe filtresi).
-- Gemini Live tarafında hızlı sunucu VAD (`silence_duration_ms=420`) ve `ThinkingConfig(thinking_budget=0)` ile sesli yanıt gecikmesi büyük ölçüde düşürüldü.
+### 1. Güncelleme Sonrası Açık Kalma & Android APK Güncelleyici Düzeltmesi
+- Windows sessiz güncelleme tamamlandığında V.O.R.I.O.N artık kapanıp kalmaz; yeni sürüm kendiliğinden açılır (`vorion_installer.iss`).
+- Android uygulama içi APK güncellemesindeki JSON yanıt kontrolü, Android 8+ bilinmeyen kaynak kurulum izni yönlendirmesi ve çoklu HTTPS yönlendirme desteği düzeltildi.
 
-### 2. Spotify & Steam Başlatma Düzeltmesi (`actions/open_app.py`)
-- Windows'ta Microsoft Store / WindowsApps ve `%APPDATA%\Spotify\Spotify.exe` kurulumları için çok katmanlı Spotify başlatıcı, UWP `shell:AppsFolder` ve `spotify:` URI desteği eklendi.
-- Türkçe sesli telaffuz varyasyonları (`spotifay`, `spotifi`, `stim`, `sitim`, `istim`) doğrudan uygulamaya yönlendirilir.
+### 2. QR Eşleştirmede "Telefon Bağlandı" Bildirimi & Otomatik Kapanma
+- Telefon QR kodu okutup PC'ye bağlandığında bilgisayarda **"✅ Telefon bağlandı!"** bildirimi gösterilir, maskot haber verir ve QR penceresi otomatik olarak kapanır.
 
-### 3. Animasyonlu Mobil Vori & Odaklanma Modunda Kitap Okuyan Vori
-- Telefon ana ekranındaki Vori maskotu masaüstündeki gibi göz kırpar, reaktör halkasını döndürür ve konuşurken hareket eder.
-- **Odaklanma Modu** açıldığında Vori hem bilgisayarda hem telefonda elinde kitap tutup sayfa çevirerek okur. İstenirse Ayarlar'dan **📖 Odaklanmada Vori Kitap Okusun** seçeneğiyle açılıp kapatılabilir.
+### 3. Gerçek Zamanlı Doğru CPU Kullanımı
+- PC sistem panelindeki `%0 CPU` hatası giderildi; arka planda gerçek zamanlı CPU ölçümü (`interval=0.35`) yapılır.
 
-### 4. PC Kapatma İkonu, Özel Süre & Temiz Bağlantı Kesme
-- Android'de bozuk kutu olarak görünen `⏻` simgesi yerine her cihazda net görünen SVG güç simgesi kullanıldı.
-- Kapatma penceresine kullanıcının istediği süreyi dakika cinsinden yazabileceği özel zamanlayıcı (`1–1440 dk`) eklendi.
-- PC anında kapatılırken sunucu ve tünel temiz şekilde kapanır; telefon uygulaması anında **PC Bağlı değil / Bağımsız Mod** durumuna geçer.
+### 4. E-posta Bağlantısı & Günlük Özet Sesli Mail Okuma
+- **Gmail (Google ile Bağlan OAuth2)** ve **IMAP (Gmail / Outlook / Yahoo / Kurumsal E-posta + Uygulama Şifresi)** desteği eklendi.
+- Okunmamış gelen e-postalar **Günlük Özet** kartında listelenir ve **🎧 Dinle** butonuna basıldığında sesli okunur.
 
-### 5. Android v3.9 Temalı Bildirimler & V.O.R.I.O.N Logosu
-- Kalıcı arka plan bildirimi **`V.O.R.I.O.N v3.9 Aktif`** olarak güncellendi.
-- Tüm Android bildirimleri (arka plan servisi, anlık bildirimler ve zamanlanmış hatırlatmalar) V.O.R.I.O.N simgesini (`setLargeIcon`) ve kullanıcının seçtiği **aktif tema rengini** (`setColor`) otomatik uygular.
+### 5. Canlı Kamera Spam Koruması & Doğal Yanıtlar
+- Kamera açıldığında otomatik 5 saniyelik mesaj spam'ı kapatıldı; kullanıcı sorduğunda veya manuel tarattığında yanıt verir.
+- Görüntüde yabancı yazı yoksa artık gereksiz yere *"çevrilecek yabancı yazı bulunmuyor"* cümlesi üretilmez.
+
+### 6. Günlük Özet Tam Görünüm & "🎧 Dinle" Butonu
+- Telefonda yarım kesilen Günlük Özet kartı tam görünür hale getirildi.
+- **"30sn Dinle"** etiketi hem bilgisayarda hem telefonda sade **"🎧 Dinle"** olarak güncellendi.
 
 ## 📦 Kurulum Paketleri
-- **Windows:** `VORION-3.9-Windows-Setup.exe`
-- **Android:** `VORION-3.9-Android.apk`
-- **macOS:** `VORION-3.9-macOS.dmg`
+- **Windows:** `VORION-4.0-Windows-Setup.exe`
+- **Android:** `VORION-4.0-Android.apk`
+- **macOS:** `VORION-4.0-macOS.dmg`
 - **Bütünlük Doğrulama:** `SHA256SUMS.txt`

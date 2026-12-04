@@ -2,6 +2,15 @@
 
 > ⚠️ **Not:** V.O.R.I.O.N'un tam sürümü henüz yayınlanmamıştır. Aşağıda listelenen tüm sürümler geliştirme aşamasındaki **Demo / Önizleme** sürümleridir.
 
+## [v4.0 "Boron" (Demo)] — 2026-12-04 (Güncelleme Sonrası Açık Kalma, Android APK Güncelleyici Düzeltmesi, Gerçek CPU Ölçümü, QR Otomatik Kapanma, E-posta Günlük Özet Entegrasyonu & Kamera / Günlük Özet UI Düzeltmeleri)
+- **Güncelleme Sonrası Açık Kalma (`installer/vorion_installer.iss`):** Sessiz güncelleme sonrası V.O.R.I.O.N'un kapanıp tekrar açılmamasına yol açan `skipifsilent` bayrağı kaldırıldı (`nowait postinstall runasoriginaluser`); güncelleme biter bitmez yeni sürüm otomatik açılır.
+- **Android APK Güncelleyici Düzeltmesi (`MainActivity.java`, `mobile_ui/index.html`):** JS tarafındaki JSON yanıt hatası giderildi; Android 8+ bilinmeyen kaynak kurulum izni kontrolü (`canRequestPackageInstalls`) ve 6 katmana kadar HTTPS yönlendirme takibi eklendi.
+- **QR Eşleştirme Bildirimi & Otomatik Kapanma (`remote_server.py`, `main.py`, `ui.py`):** Telefon QR kodunu okutup bağlandığında PC'de **"✅ Telefon bağlandı!"** bildirimi gösterilir ve QR penceresi 1.3 saniye içinde kendiliğinden kapanır.
+- **Doğru CPU Kullanımı (`ui.py`):** Arka plan telemetri iş parçacığında `psutil.cpu_percent(interval=0.35)` kullanılarak `%0` gösteren CPU ölçüm hatası giderildi.
+- **E-posta Entegrasyonu & Günlük Özet Dinleme (`services/mail_service.py`, `services/drive_service.py`, `services/morning_brief.py`):** Gmail OAuth2 (`gmail.readonly`) ve genel IMAP (Gmail/Outlook/Yahoo/kurumsal) desteği eklendi; okunmamış gelen e-postalar Günlük Özet kartında gösterilir ve **🎧 Dinle** denildiğinde sesli okunur.
+- **Canlı Kamera Spam & Çeviri Düzeltmesi (`mobile_ui/index.html`, `vorion_modules.js`, `SecureVault.java`, `services/live_vision.py`):** Otomatik 5 saniyelik tarama varsayılan olarak kapatıldı; karanlık kare koruması eklendi; kamera artık yabancı yazı olmayan görüntülerde gereksiz yere *"çevrilecek yazı bulunmuyor"* demez.
+- **Günlük Özet Tam Görünüm & "Dinle" Etiketi (`mobile_ui/index.html`, `ui.py`):** Telefonda flex sıkışması nedeniyle yarım görünen Günlük Özet kartı tam görünür hale getirildi (`flex-shrink: 0; overflow: visible`); **"30sn Dinle"** etiketi hem PC hem telefonda **"🎧 Dinle"** yapıldı.
+
 ## [v3.9 "Beryllium" (Demo)] — 2026-12-04 (Hızlı & Doğru Türkçe Ses Motoru, Spotify/Steam Başlatma Düzeltmesi, Odak Modunda Kitap Okuyan Vori, Özel PC Kapatma Süresi & Temalı v3.9 Android Bildirimleri)
 - **Sesli Yanıt Hızı & Doğru Türkçe Algılama (`main.py`):** Mikrofon VAD eşiği optimize edildi (`min_rms=185`, `onset_frames=2`, `hangover_sec=0.35`), Gemini Live sunucu VAD (`silence_duration_ms=420`) ve `ThinkingConfig(thinking_budget=0)` eklendi; `<noise>` ve Farsça/Rusça/Çince arka plan gürültü halüsinasyonları filtrelenerek *"Steam'i aç"* gibi komutların doğru ve gecikmesiz çalışması sağlandı.
 - **Spotify & Steam Başlatma Düzeltmesi (`actions/open_app.py`):** Windows Microsoft Store / `%APPDATA%\Spotify\Spotify.exe` / UWP `shell:AppsFolder` ve `spotify:` protokolü desteği eklendi; Türkçe telaffuz varyasyonları (`spotifay`, `stim`, `istim`) doğrudan eşleştirildi.

@@ -4542,7 +4542,8 @@ class VorionUI:
 
     def _update_stats(self):
         try:
-            self._stats["cpu"] = psutil.cpu_percent()
+            # interval=0.35 arka plan iş parçacığında gerçek CPU yüzdesini %0 hatası olmadan ölçer
+            self._stats["cpu"] = round(float(psutil.cpu_percent(interval=0.35)), 1)
             self._stats["ram"] = psutil.virtual_memory().percent
             disk_root = os.environ.get("SystemDrive", "C:") + "\\"
             self._stats["disk"] = psutil.disk_usage(disk_root).percent
@@ -6331,7 +6332,7 @@ class VorionUI:
             hdr.pack(fill="x")
             tk.Label(hdr, text=brief.get("title", "☀️ Günlük Özet"), fg=C_PRI, bg=C_CARD, font=font_display(11)).pack(side="left")
             tk.Button(
-                hdr, text="🎧 30sn Dinle",
+                hdr, text="🎧 Dinle",
                 command=lambda txt=brief.get("text", ""): self._play_audio_briefing(txt, "Günlük Özet"),
                 fg="#050608", bg=C_PRI, font=font_body_bold(8), borderwidth=0, cursor="hand2", padx=10, pady=3,
             ).pack(side="right")
@@ -6389,6 +6390,7 @@ class VorionUI:
         win.configure(bg=C_BG)
         win.geometry("430x535")
         win.transient(self.root)
+        self._qr_modal_win = win
 
         tk.Label(win, text="📱 Tek Tıkla PC–Telefon Eşleştirme", fg=C_PRI, bg=C_BG, font=font_display(13)).pack(pady=(14, 4))
         sub_lbl = tk.Label(
@@ -6426,9 +6428,12 @@ class VorionUI:
 
         cd_lbl = tk.Label(win, text="Tek kullanımlık kod · Kalan süre: 03:00", fg=C_GOLD, bg=C_BG, font=font_body_bold(9))
         cd_lbl.pack(pady=(4, 6))
+        self._qr_modal_cd_lbl = cd_lbl
+        self._qr_modal_tunnel_lbl = tunnel_lbl
+        self._qr_modal_paired = False
 
         def _tick_cd():
-            if not win.winfo_exists():
+            if not win.winfo_exists() or getattr(self, "_qr_modal_paired", False):
                 return
             # Eğer QR açıldığında HTTPS tüneli henüz hazır değilse, hazır olur olmaz QR'ı otomatik güncelle!
             if not uri_box["has_https"]:
@@ -6466,6 +6471,25 @@ class VorionUI:
             win, text="📋 Eşleştirme Bağlantısını Kopyala", command=_copy_uri,
             fg="#050608", bg=C_PRI, font=font_body_bold(9), borderwidth=0, cursor="hand2", padx=14, pady=7,
         ).pack(pady=(4, 8))
+
+    def notify_qr_paired(self):
+        """Telefon QR kodu okutup bağlandığında PC'de bildirim gösterir ve QR penceresini otomatik kapatır."""
+        def _do():
+            self._qr_modal_paired = True
+            self._show_toast("✅ Telefon bağlandı!")
+            win = getattr(self, "_qr_modal_win", None)
+            if win is not None and win.winfo_exists():
+                try:
+                    t_lbl = getattr(self, "_qr_modal_tunnel_lbl", None)
+                    c_lbl = getattr(self, "_qr_modal_cd_lbl", None)
+                    if t_lbl and t_lbl.winfo_exists():
+                        t_lbl.configure(text="✅ Telefon bağlandı! Pencere kapatılıyor...", fg=C_GREEN)
+                    if c_lbl and c_lbl.winfo_exists():
+                        c_lbl.configure(text="📱 Eşleştirme tamamlandı", fg=C_GREEN)
+                    win.after(1300, lambda: win.destroy() if win.winfo_exists() else None)
+                except Exception:
+                    pass
+        self._safe_ui(_do)
 
     # ── Çok Adımlı PC Ajanı (Makro Planlayıcı — Sadece Masaüstü) ─────────────
     def _open_pc_agent_dialog(self):
@@ -7187,9 +7211,10 @@ class VorionUI:
 
     def _open_morning_brief_settings_dialog(self):
         win = tk.Toplevel(self.root)
-        win.title("☀️ Proaktif Günlük Özet & Sınav Tarihleri")
+        self._apply_window_icon(win)
+        win.title("☀️ Günlük Özet, E-posta & Sınav Tarihleri")
         win.configure(bg=C_BG)
-        win.geometry("460x380")
+        win.geometry("490x520")
         win.transient(self.root)
         pad = tk.Frame(win, bg=C_BG, padx=16, pady=14)
         pad.pack(fill="both", expand=True)
@@ -7203,8 +7228,26 @@ class VorionUI:
         tm_var = tk.StringVar(value=str(get_app_config_value("morning_brief_time", "08:00") or "08:00"))
         tk.Entry(tm_row, textvariable=tm_var, width=10, fg=C_TEXT, bg=C_CARD, font=font_body(9), borderwidth=0, highlightthickness=1, highlightbackground=C_BORDER).pack(side="left", padx=8, ipady=3)
 
+        # E-posta (Gmail OAuth / IMAP) Bağlantısı
+        tk.Label(
+            pad,
+            text="📧 E-posta Bağlantısı (Günlük Özet'te gelen mailleri sesli okur — Google ile Bağlan veya IMAP):",
+            fg=C_PRI, bg=C_BG, font=font_body_bold(8), wraplength=450, justify="left",
+        ).pack(anchor="w", pady=(6, 4))
+        mail_row1 = tk.Frame(pad, bg=C_BG)
+        mail_row1.pack(fill="x", pady=(0, 4))
+        tk.Label(mail_row1, text="E-posta:", fg=C_SUBTEXT, bg=C_BG, font=font_body(8), width=14, anchor="w").pack(side="left")
+        mail_em_var = tk.StringVar(value=str(get_app_config_value("mail_email", "") or ""))
+        tk.Entry(mail_row1, textvariable=mail_em_var, fg=C_TEXT, bg=C_CARD, insertbackground=C_PRI, font=font_body(9), borderwidth=0, highlightthickness=1, highlightbackground=C_BORDER).pack(side="left", fill="x", expand=True, ipady=3)
+
+        mail_row2 = tk.Frame(pad, bg=C_BG)
+        mail_row2.pack(fill="x", pady=(0, 8))
+        tk.Label(mail_row2, text="Uygulama Şifresi:", fg=C_SUBTEXT, bg=C_BG, font=font_body(8), width=14, anchor="w").pack(side="left")
+        mail_pw_var = tk.StringVar(value=str(get_app_config_value("mail_app_password", "") or ""))
+        tk.Entry(mail_row2, textvariable=mail_pw_var, show="•", fg=C_TEXT, bg=C_CARD, insertbackground=C_PRI, font=font_body(9), borderwidth=0, highlightthickness=1, highlightbackground=C_BORDER).pack(side="left", fill="x", expand=True, ipady=3)
+
         tk.Label(pad, text="Sınav Tarihleri (her satır: Sınav Adı | YYYY-AA-GG):", fg=C_SUBTEXT, bg=C_BG, font=font_body(8)).pack(anchor="w", pady=(4, 4))
-        ex_txt = tk.Text(pad, height=8, fg=C_TEXT, bg=C_CARD, font=font_body(9), borderwidth=0, highlightthickness=1, highlightbackground=C_BORDER)
+        ex_txt = tk.Text(pad, height=6, fg=C_TEXT, bg=C_CARD, font=font_body(9), borderwidth=0, highlightthickness=1, highlightbackground=C_BORDER)
         ex_txt.pack(fill="both", expand=True, pady=(0, 10))
         for item in (get_app_config_value("exam_dates", []) or []):
             if isinstance(item, dict):
@@ -7217,14 +7260,16 @@ class VorionUI:
                     nm, dt = [p.strip() for p in ln.split("|", 1)]
                     if nm and dt:
                         exams.append({"name": nm, "date": dt})
+            from services import mail_service, morning_brief
+            if mail_em_var.get().strip() or mail_pw_var.get().strip():
+                mail_service.save_mail_imap_config(mail_em_var.get().strip(), mail_pw_var.get().strip())
             save_app_config({
                 "morning_brief_enabled": bool(en_var.get()),
                 "morning_brief_time": tm_var.get().strip() or "08:00",
                 "exam_dates": exams,
             })
-            from services import morning_brief
             self.show_morning_brief(morning_brief.build_morning_brief())
-            self._show_toast("✓ Günlük Özet ayarları kaydedildi ve özet oluşturuldu.")
+            self._show_toast("✓ Günlük Özet ve E-posta ayarları kaydedildi.")
             win.destroy()
 
         tk.Button(pad, text="✓ Kaydet ve Şimdi Özetle", command=_save_mb, fg="#050608", bg=C_PRI, font=font_body_bold(9), borderwidth=0, cursor="hand2", pady=8).pack(fill="x")

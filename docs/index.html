@@ -3487,7 +3487,7 @@
       { id: 'light', name: 'Açık / Light', meta: '#F5F6F8' },
       { id: 'sepia', name: 'Sıcak Sepya / Okuma', meta: '#F4EDE2' },
     ];
-    const VORION_APP_VERSION = '3.9';
+    const VORION_APP_VERSION = '4.0';
     const DASH_DEFAULT_ORDER = ['actions', 'notes', 'pomodoro'];
     const DASH_ORDER_KEY = 'vorion_dashboard_order_v1';
     const DASH_NOTES_KEY = 'vorion_quick_notes_v1';
@@ -4077,24 +4077,21 @@
       unlockPhoneAudio();
       _lvMode = (initialMode === 'translate') ? 'translate' : 'chat';
       _lvHistory = [];
-      _lvAutoScan = (_lvMode === 'translate');
+      // v4.0: Otomatik tarama varsayılan KAPALI — kullanıcı sormadan sürekli mesaj atmaz!
+      _lvAutoScan = false;
       document.getElementById('liveVisionModal')?.classList.remove('hidden');
       const log = document.getElementById('liveVisionChatLog');
       if (log) {
         log.innerHTML = '<div class="lv-msg-sys">' + (
           _lvMode === 'translate'
-            ? '🔍 Canlı kamera bağlı! Nesneleri ve yabancı yazıları otomatik tanıyıp Türkçeye çevirir.'
-            : '💬 Görüntülü sohbet başladı! 🎙️ butonuna basarak kameradaki nesneler hakkında sesli sohbet et.'
+            ? '🔍 Canlı kamera hazır! Gönder butonuna veya 🎙️ mikrofona dokunarak taratabilirsin.'
+            : '💬 Görüntülü sohbet hazır! 🎙️ butonuna basarak kameradaki nesneler hakkında sesli sohbet et.'
         ) + '</div>';
       }
       setLiveVisionMode(_lvMode);
       _updateLiveAutoBtn();
-      const ok = await _startLiveVisionCamera();
+      await _startLiveVisionCamera();
       clearInterval(_lvInterval);
-      if (ok && _lvAutoScan) {
-        setTimeout(() => captureLiveVisionOnce(false), 1200);
-        _lvInterval = setInterval(() => { if (_lvAutoScan && !_lvBusy) captureLiveVisionOnce(false); }, 5500);
-      }
     }
 
     function _updateLiveAutoBtn() {
@@ -4197,7 +4194,25 @@
         const scale = Math.min(1, maxW / vid.videoWidth);
         canvas.width = Math.round(vid.videoWidth * scale);
         canvas.height = Math.round(vid.videoHeight * scale);
-        canvas.getContext('2d').drawImage(vid, 0, 0, canvas.width, canvas.height);
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(vid, 0, 0, canvas.width, canvas.height);
+
+        // Otomatik taramada tamamen karanlık karelerde gereksiz mesaj spam'ını engelle
+        if (!clearInput && !q) {
+          try {
+            const sample = ctx.getImageData(0, 0, Math.min(48, canvas.width), Math.min(48, canvas.height)).data;
+            let lumSum = 0;
+            for (let i = 0; i < sample.length; i += 16) {
+              lumSum += (sample[i] + sample[i + 1] + sample[i + 2]) / 3;
+            }
+            const avgLum = lumSum / Math.max(1, sample.length / 16);
+            if (avgLum < 14) {
+              if (out) out.textContent = '🌙 Görüntü çok karanlık, ışık bekliyorum...';
+              return;
+            }
+          } catch (_) {}
+        }
+
         const b64 = canvas.toDataURL('image/jpeg', 0.68).split(',')[1] || '';
 
         const res = await VorionModules.pcRemote.liveVisionFrame(b64, q, {
@@ -4207,10 +4222,13 @@
         if (res && res.ok && res.guidance) {
           if (out) out.textContent = '✓ ' + res.guidance.slice(0, 120);
           _appendLiveVisionLog('ai', res.guidance);
-          _lvHistory.push({ role: 'user', text: q || (_lvMode === 'translate' ? 'Nesneleri tanı ve çevir' : 'Kamerada ne var?') });
+          _lvHistory.push({ role: 'user', text: q || 'Kamerada ne var?' });
           _lvHistory.push({ role: 'model', text: res.guidance });
           if (_lvHistory.length > 10) _lvHistory = _lvHistory.slice(-10);
-          appendMsg('VORION: 📹 [' + (_lvMode === 'translate' ? 'Canlı Çeviri' : 'Görüntülü Sohbet') + '] ' + res.guidance);
+          // Yalnızca kullanıcı manuel sorduğunda ana sohbete kaydet (otomatik taramada spam yapma)
+          if (clearInput || q) {
+            appendMsg('VORION: 📹 ' + res.guidance);
+          }
           speakTextFallback(res.guidance);
         } else {
           const errMsg = (res && res.error) || 'Görüntü analiz edilemedi.';
@@ -4274,13 +4292,16 @@
       if (!brief || !brief.ok) return;
       const box = document.getElementById('chatBox');
       if (!box) return;
+      // Eski Günlük Özet kartı varsa yenisiyle değiştir
+      box.querySelector('#morningBriefCard')?.remove();
       const card = document.createElement('div');
+      card.id = 'morningBriefCard';
       card.className = 'url-preview-card';
-      card.style.padding = '12px 14px';
-      const itemsHtml = (brief.items || []).map(x => '<div style="font-size:12px;margin:3px 0;">' + String(x).replace(/</g, '&lt;') + '</div>').join('');
-      card.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">'
+      card.style.cssText = 'flex-shrink:0;display:block;height:auto;overflow:visible;padding:12px 14px;margin-bottom:8px;line-height:1.45;';
+      const itemsHtml = (brief.items || []).map(x => '<div style="font-size:12px;margin:4px 0;color:var(--text);word-break:break-word;">' + String(x).replace(/</g, '&lt;') + '</div>').join('');
+      card.innerHTML = '<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">'
         + '<span style="font-weight:800;color:var(--amber);font-size:13px;">' + String(brief.title || '☀️ Günlük Özet').replace(/</g, '&lt;') + '</span>'
-        + '<button type="button" class="rbtn active" style="padding:3px 9px;font-size:10px;" id="mbListenBtn">🎧 30sn Dinle</button></div>'
+        + '<button type="button" class="rbtn active" style="padding:4px 12px;font-size:11px;flex-shrink:0;" id="mbListenBtn">🎧 Dinle</button></div>'
         + itemsHtml;
       box.prepend(card);
       card.querySelector('#mbListenBtn')?.addEventListener('click', () => {
@@ -5059,10 +5080,24 @@
         if (txt) txt.textContent = 'v' + info.latest + ' APK indiriliyor...';
         if (btn) { btn.disabled = true; btn.textContent = '⏳ İndiriliyor...'; }
         const res = window.VorionAndroid.downloadAndInstallApk(info.apk_url, info.latest || '');
-        if (res && !String(res).startsWith('OK')) {
-          if (txt) txt.textContent = String(res);
-          if (btn) { btn.disabled = false; btn.textContent = '🌐 Tarayıcıda İndir'; }
-          window.open(info.apk_url || info.url, '_blank');
+        let okStart = false;
+        let errTxt = '';
+        try {
+          const parsed = typeof res === 'string' && res.trim().startsWith('{') ? JSON.parse(res) : null;
+          if (parsed) {
+            okStart = !!parsed.ok;
+            errTxt = parsed.error || parsed.message || '';
+          } else {
+            okStart = !res || String(res).startsWith('OK');
+            errTxt = String(res || '');
+          }
+        } catch (_) {
+          okStart = String(res || '').startsWith('OK');
+          errTxt = String(res || '');
+        }
+        if (!okStart) {
+          if (txt) txt.textContent = errTxt || 'İndirme başlatılamadı.';
+          if (btn) { btn.disabled = false; btn.textContent = '↻ Tekrar Dene'; }
         }
       } else {
         window.open(info.apk_url || info.url || 'https://github.com/fgud2383/Vorion/releases', '_blank');

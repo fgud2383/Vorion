@@ -122,6 +122,17 @@ def build_morning_brief(today: datetime.date | None = None) -> dict[str, Any]:
     except Exception:
         due_cards = []
 
+    # Okunmamış E-postalar (Gmail OAuth2 / IMAP)
+    mail_spoken = ""
+    try:
+        from services import mail_service
+        m_res = mail_service.get_unread_emails(max_results=4)
+        if m_res.get("lines"):
+            items.extend(m_res["lines"][:4])
+            mail_spoken = str(m_res.get("spoken") or "").strip()
+    except Exception:
+        pass
+
     # Yaklaşan abonelik yenilemeleri (1 gün önce / bugün)
     try:
         from services import finance_tracker
@@ -145,13 +156,15 @@ def build_morning_brief(today: datetime.date | None = None) -> dict[str, Any]:
         spoken_parts.append("Yaklaşan sınavlar: " + " ".join(e.lstrip("🎯📅 ").strip() for e in exam_lines[:2]))
     if gcal_spoken:
         spoken_parts.append("Google Takvim etkinliklerin: " + ", ".join(gcal_spoken) + ".")
+    if mail_spoken:
+        spoken_parts.append(mail_spoken)
     if due_cards:
         spoken_parts.append(f"Aralıklı tekrar zamanı gelen {len(due_cards)} bilgi kartın hazır.")
     if active_rems:
         spoken_parts.append(f"Bekleyen {len(active_rems)} anımsatıcın var: " + ", ".join(r.lstrip("⏰ ").strip() for r in active_rems[:2]) + ".")
     if recent_notes:
         spoken_parts.append("Önemli notun: " + recent_notes[0].lstrip("📝 ").strip() + ".")
-    if not (today_courses_spoken or sched_exam_spoken or gcal_spoken or exam_lines or active_rems or recent_notes or due_cards):
+    if not (today_courses_spoken or sched_exam_spoken or gcal_spoken or mail_spoken or exam_lines or active_rems or recent_notes or due_cards):
         if needs_uni_prompt:
             spoken_parts.append("Hangi üniversite ve bölümde okuduğunu söylersen ders programını, sınıflarını ve sınav haftalarını takip edebilirim.")
         else:

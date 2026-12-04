@@ -1615,6 +1615,11 @@ class VorionRemoteServer:
                     self._send_json(200, morning_brief.build_morning_brief())
                     return
 
+                if path == "/api/mail_summary":
+                    from services import mail_service
+                    self._send_json(200, mail_service.get_unread_emails(max_results=5))
+                    return
+
                 if path == "/api/clipboard":
                     try:
                         import pyperclip
@@ -1715,6 +1720,12 @@ class VorionRemoteServer:
                         tok = secrets.token_urlsafe(32)
                         with server_ref._lock:
                             server_ref._tokens[tok] = time.monotonic() + server_ref._token_ttl_sec
+                        cb_paired = getattr(server_ref, "on_pair_claimed", None)
+                        if callable(cb_paired):
+                            try:
+                                cb_paired({"ip": client_ip, "ts": time.time()})
+                            except Exception:
+                                pass
                         ts = _get_tailscale_info(server_ref.port)
                         self._send_json(200, {
                             "ok": True,

@@ -689,38 +689,58 @@ public class MainActivity extends AppCompatActivity {
             if (apkUrl == null || !apkUrl.trim().startsWith("https://")) {
                 return "{\"ok\":false,\"error\":\"Geçersiz HTTPS APK bağlantısı.\"}";
             }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !getPackageManager().canRequestPackageInstalls()) {
+                runOnUiThread(() -> {
+                    try {
+                        Intent permIntent = new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                Uri.parse("package:" + getPackageName()));
+                        permIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(permIntent);
+                    } catch (Exception ignored) {}
+                });
+                emitApkProgress(-1, "Önce açılan ekrandan 'Bu kaynaktan izin ver' seçeneğini aç, sonra tekrar dokun.");
+                return "{\"ok\":false,\"error\":\"Bilinmeyen uygulama kurulum izni gerekiyor. Açılan ekrandan izin verip tekrar dene.\"}";
+            }
             final String urlStr = apkUrl.trim();
             final String safeVer = (newVersion == null ? "latest" : newVersion.replaceAll("[^0-9A-Za-z._-]", ""));
             new Thread(() -> {
+                java.net.HttpURLConnection conn = null;
                 try {
                     emitApkProgress(5, "Yeni sürüm (v" + safeVer + ") indiriliyor...");
                     java.io.File dir = new java.io.File(getCacheDir(), "updates");
                     if (!dir.exists()) dir.mkdirs();
                     java.io.File outFile = new java.io.File(dir, "VORION-" + safeVer + ".apk");
 
-                    java.net.HttpURLConnection conn = (java.net.HttpURLConnection) new java.net.URL(urlStr).openConnection();
-                    conn.setInstanceFollowRedirects(true);
-                    conn.setConnectTimeout(15000);
-                    conn.setReadTimeout(60000);
-                    conn.setRequestProperty("User-Agent", "VORION-Android-Updater/3.6");
-                    int code = conn.getResponseCode();
-                    if (code >= 300 && code < 400) {
-                        String loc = conn.getHeaderField("Location");
-                        if (loc != null && loc.startsWith("https://")) {
+                    String currentUrl = urlStr;
+                    int code = -1;
+                    for (int hop = 0; hop < 6; hop++) {
+                        conn = (java.net.HttpURLConnection) new java.net.URL(currentUrl).openConnection();
+                        conn.setInstanceFollowRedirects(false);
+                        conn.setConnectTimeout(15000);
+                        conn.setReadTimeout(90000);
+                        conn.setRequestProperty("User-Agent", "VORION-Android-Updater/4.0");
+                        conn.setRequestProperty("Accept", "application/octet-stream, */*");
+                        code = conn.getResponseCode();
+                        if (code >= 300 && code < 400) {
+                            String loc = conn.getHeaderField("Location");
                             conn.disconnect();
-                            conn = (java.net.HttpURLConnection) new java.net.URL(loc).openConnection();
-                            conn.setConnectTimeout(15000);
-                            conn.setReadTimeout(60000);
-                            code = conn.getResponseCode();
+                            if (loc == null || !loc.startsWith("https://")) {
+                                emitApkProgress(-1, "Güvenli indirme yönlendirmesi alınamadı.");
+                                return;
+                            }
+                            currentUrl = loc;
+                            continue;
                         }
+                        break;
                     }
-                    if (code < 200 || code >= 300) {
+                    if (conn == null || code < 200 || code >= 300) {
                         emitApkProgress(-1, "APK indirilemedi (HTTP " + code + ").");
                         return;
                     }
                     long total = conn.getContentLengthLong();
                     long read = 0;
                     int lastPct = 5;
+                    long lastEmitMs = System.currentTimeMillis();
                     try (java.io.InputStream is = conn.getInputStream();
                          java.io.FileOutputStream fos = new java.io.FileOutputStream(outFile)) {
                         byte[] buf = new byte[16384];
@@ -730,12 +750,19 @@ public class MainActivity extends AppCompatActivity {
                             read += n;
                             if (total > 0) {
                                 int pct = (int) Math.min(98, (read * 100L) / total);
-                                if (pct >= lastPct + 8) {
+                                if (pct >= lastPct + 5) {
                                     lastPct = pct;
                                     emitApkProgress(pct, "İndiriliyor... %" + pct);
                                 }
+                            } else if (System.currentTimeMillis() - lastEmitMs > 600) {
+                                lastEmitMs = System.currentTimeMillis();
+                                emitApkProgress(Math.min(90, lastPct + 4), "İndiriliyor... " + (read / 1024) + " KB");
                             }
                         }
+                    }
+                    if (outFile.length() < 100000L) {
+                        emitApkProgress(-1, "İndirilen APK dosyası eksik görünüyor, tekrar dene.");
+                        return;
                     }
                     emitApkProgress(100, "İndirme tamamlandı, kurulum açılıyor...");
                     Uri contentUri = FileProvider.getUriForFile(
@@ -755,6 +782,10 @@ public class MainActivity extends AppCompatActivity {
                     });
                 } catch (Exception e) {
                     emitApkProgress(-1, "Güncelleme hatası: " + e.getMessage());
+                } finally {
+                    if (conn != null) {
+                        try { conn.disconnect(); } catch (Exception ignored) {}
+                    }
                 }
             }, "vorion-apk-updater").start();
             return "{\"ok\":true,\"message\":\"İndirme başlatıldı.\"}";

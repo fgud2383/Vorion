@@ -378,7 +378,7 @@ public final class SecureVault {
             }
             String m = (mode == null || mode.trim().isEmpty()) ? "chat" : mode.trim().toLowerCase(Locale.ROOT);
             String sysText = ("translate".equals(m) || "detect".equals(m))
-                    ? "Sen V.O.R.I.O.N Canlı Kamera Nesne Tanıma ve Çeviri asistanısın. Kameradaki nesneleri tanı, yabancı yazı veya menü varsa Türkçeye çevir. En fazla 3 kısa, sesli okunmaya uygun Türkçe cümleyle yanıt ver."
+                    ? "Sen V.O.R.I.O.N Canlı Kamera asistanısın. Kameradaki ana nesneleri 1-2 kısa, doğal Türkçe cümleyle anlat. SADECE görüntüde gerçekten okunabilir yabancı bir yazı veya tabela varsa Türkçeye çevir; yazı yoksa 'çevrilecek yabancı yazı bulunmuyor' gibi gereksiz ifadeler ASLA kullanma."
                     : "Sen V.O.R.I.O.N Canlı Görüntülü Sohbet asistanısın. Kullanıcıyla telefon kamerasından canlı sohbet ediyorsun. Kameradaki nesneleri ve ortamı görerek doğal, samimi ve kısa Türkçe yanıt ver (en fazla 3-4 cümle).";
 
             JSONArray contents = new JSONArray();
@@ -401,7 +401,7 @@ public final class SecureVault {
             String userText = (prompt != null && !prompt.trim().isEmpty())
                     ? prompt.trim()
                     : (("translate".equals(m) || "detect".equals(m))
-                        ? "Kamerada gördüğün nesneleri tanı ve varsa yabancı yazıları Türkçeye çevir."
+                        ? "Kamerada gördüğün şeyi kısaca anlat (yalnızca gerçekten yabancı yazı varsa çevir)."
                         : "Şu an kamerada ne görüyorsun? Kısaca anlat.");
 
             JSONArray userParts = new JSONArray();

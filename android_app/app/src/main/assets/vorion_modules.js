@@ -1141,7 +1141,7 @@
 
   // ── v3.6: Otomatik Güncelleme Kontrolcüsü (Demo prerelease destekli) ───────
   const updateChecker = {
-    APP_VERSION: '3.9',
+    APP_VERSION: '4.0',
     _parse(v) { return String(v || '0.0.0').replace(/^v/i, '').split('.').map(x => parseInt(x, 10) || 0); },
     _isNewer(latest, cur) {
       const a = this._parse(latest), b = this._parse(cur);
@@ -1294,7 +1294,7 @@
       if (!apiKey) return { ok: false, need_key: true, error: 'Canlı Kamera için PC bağlantısı veya ücretsiz Gemini API anahtarı gerekli (⚙ Ayarlar).' };
       try {
         const sysTxt = (mode === 'translate' || mode === 'detect')
-          ? 'Sen V.O.R.I.O.N Canlı Kamera Nesne Tanıma ve Çeviri asistanısın. Kameradaki nesneleri tanı, yabancı yazı veya menü varsa Türkçeye çevir. En fazla 3 kısa Türkçe cümleyle yanıt ver.'
+          ? 'Sen V.O.R.I.O.N Canlı Kamera asistanısın. Kameradaki ana nesneleri 1-2 kısa, doğal Türkçe cümleyle anlat. SADECE gerçekten okunabilir yabancı bir yazı varsa çevir; yazı yoksa "çevrilecek yazı bulunmuyor" gibi gereksiz cümleler ASLA kurma.'
           : 'Sen V.O.R.I.O.N Canlı Görüntülü Sohbet asistanısın. Kullanıcıyla kamera üzerinden canlı sohbet ediyorsun. Kamerada gördüklerine göre doğal ve kısa Türkçe yanıt ver (en fazla 3-4 cümle).';
         const contents = history.slice(-6).map(h => ({
           role: h.role === 'model' ? 'model' : 'user',
@@ -1302,7 +1302,7 @@
         }));
         const userPrompt = (question || '').trim() || (
           (mode === 'translate' || mode === 'detect')
-            ? 'Kameradaki nesneleri tanı ve varsa yabancı yazıları Türkçeye çevir.'
+            ? 'Kamerada gördüğün şeyi kısaca anlat (yalnızca gerçekten yabancı yazı varsa çevir).'
             : 'Şu an kamerada ne görüyorsun? Kısaca anlat.'
         );
         contents.push({

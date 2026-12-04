@@ -234,6 +234,14 @@ class VorionLive:
             self._mascot_say(f"📁 Telefondan dosya geldi: {fn}", duration_ms=5500)
             self.ui.play_success_sfx()
         self._remote_server.on_file_received = _on_remote_file_received
+        def _on_phone_paired(info: dict):
+            self.ui.write_log("SYS: 📱 Telefon QR kodu ile başarıyla bağlandı!")
+            self._mascot_say("📱 Telefon bağlandı!", duration_ms=4500)
+            self.ui.play_success_sfx()
+            fn_qr = getattr(self.ui, "notify_qr_paired", None)
+            if callable(fn_qr):
+                fn_qr()
+        self._remote_server.on_pair_claimed  = _on_phone_paired
         self.ui.on_log_mirror                = self._remote_server.push_log
         self.ui.on_remote_toggle             = self._on_remote_toggle
         self.ui.on_remote_save_account       = self._remote_server.set_credentials
