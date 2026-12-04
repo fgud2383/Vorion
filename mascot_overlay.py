@@ -157,6 +157,24 @@ class MascotOverlay:
     def set_focus_reading_enabled(self, enabled: bool):
         self.focus_reading_enabled = bool(enabled)
 
+    def set_visible(self, visible: bool):
+        """Kullanıcının Vori maskotunu masaüstünde açıp kapatmasını sağlar."""
+        self._visible = bool(visible)
+        if not self._alive:
+            return
+        try:
+            def _do():
+                if not self._alive:
+                    return
+                if self._visible:
+                    self.win.deiconify()
+                else:
+                    self.win.withdraw()
+                    self._hide_bubble()
+            self.root.after(0, _do)
+        except Exception:
+            pass
+
     def set_state(self, new_state: str, message: str = ""):
         if self._closed:
             return

@@ -725,6 +725,7 @@ class VorionUI:
         self._bind_task_queue_listener()
         if str(get_app_config_value("desktop_pin_hash", "") or "").strip():
             self.root.after(250, self._show_pin_lock_overlay)
+        self.root.after(300, self._ensure_startup_account_gate)
 
         # ── Global Shortcuts ─────────────────────────────────────────────────
         self.root.bind("<F4>",        lambda e: self._toggle_mute())
@@ -823,19 +824,29 @@ class VorionUI:
         self._hdr_div = tk.Frame(self.root, bg=C_BORDER, height=1)
         self._hdr_div.pack(fill="x", side="top")
 
-        # Zone 1: Wordmark
+        # Zone 1: Wordmark + Version Badge
         left = tk.Frame(hdr, bg=C_BG)
-        left.pack(side="left", padx=(22, 0), fill="y")
+        left.pack(side="left", padx=(18, 0), fill="y")
         brand = tk.Button(
             left, text=SYSTEM_NAME, command=lambda: self._switch_nav("hud"),
             fg=C_TEXT, bg=C_BG, activeforeground=C_PRI, activebackground=C_BG,
-            font=font_display(14), borderwidth=0, cursor="hand2",
+            font=font_display(13), borderwidth=0, cursor="hand2",
         )
         brand.pack(side="left", pady=12)
+        try:
+            from core.auto_updater import APP_VERSION as _UI_VER
+        except Exception:
+            _UI_VER = "4.1"
+        self._top_ver_lbl = tk.Label(
+            left, text=f"v{_UI_VER}",
+            fg=C_PRI, bg=C_CARD, font=font_body_bold(8),
+            padx=6, pady=2, highlightthickness=1, highlightbackground=C_BORDER,
+        )
+        self._top_ver_lbl.pack(side="left", padx=(6, 0), pady=17)
 
         # Zone 3: Right Primary Action + View/Theme/Ephemeral/Tasks + Window Controls
         right = tk.Frame(hdr, bg=C_BG)
-        right.pack(side="right", padx=(0, 18), fill="y")
+        right.pack(side="right", padx=(0, 14), fill="y")
 
         self._top_close_btn = tk.Button(
             right, text="⏻", command=self._shutdown,
@@ -894,14 +905,15 @@ class VorionUI:
 
         self._bg_task_lbl = tk.Button(
             right, text="⏳ Kuyruk", command=self._open_task_queue_popover,
-            fg=C_GOLD, bg=C_BG, activeforeground=C_PRI, activebackground=C_PANEL,
-            font=font_body_bold(8), borderwidth=0, cursor="hand2", padx=6, pady=4,
+            fg=C_GOLD, bg=C_PANEL, activeforeground=C_PRI, activebackground=C_HOVER,
+            font=font_body_bold(8), borderwidth=0, cursor="hand2",
+            highlightthickness=1, highlightbackground=C_BORDER, padx=8, pady=5,
         )
-        self._bg_task_lbl.pack(side="right", padx=(0, 4), pady=12)
+        self._bg_task_lbl.pack(side="right", padx=(6, 0), pady=12)
 
-        # Zone 2: Center 4 Navigation Links
+        # Zone 2: Center Navigation Links (packed so it never overlaps/clips Kuyruk)
         center = tk.Frame(hdr, bg=C_BG)
-        center.place(relx=0.5, rely=0.5, anchor="center")
+        center.pack(side="left", padx=(14, 6), fill="y")
 
         self._nav_btns: dict[str, tuple[tk.Button, tk.Frame]] = {}
         nav_items = [
@@ -914,11 +926,11 @@ class VorionUI:
         ]
         for nav_id, label in nav_items:
             wrap = tk.Frame(center, bg=C_BG)
-            wrap.pack(side="left", padx=12)
+            wrap.pack(side="left", padx=5)
             btn = tk.Button(
                 wrap, text=label, command=lambda nid=nav_id: self._switch_nav(nid),
                 fg=C_SUBTEXT, bg=C_BG, activeforeground=C_PRI, activebackground=C_BG,
-                font=font_body_bold(10), borderwidth=0, cursor="hand2", padx=6, pady=13,
+                font=font_body_bold(9), borderwidth=0, cursor="hand2", padx=4, pady=13,
             )
             btn.pack(side="top")
             bar = tk.Frame(wrap, bg=C_BG, height=2)
@@ -3316,21 +3328,22 @@ class VorionUI:
         self._volume_scale.set(int(self.sound.get_volume() * 100))
         self._volume_scale.pack(fill="x", pady=(0, 12))
 
-        # Vori Maskot Odaklanma Modu & Kitap Okuma Ayarı
+        # Vori Maskot Aç/Kapat & Odak Modu Ayarı
+        self._mascot_visible_on = bool(get_app_config_value("mascot_enabled", True))
         self._mascot_reading_on = bool(get_app_config_value("mascot_focus_reading", True))
         self._manual_focus_on = False
         vori_row = tk.Frame(l_in, bg=C_CARD)
         vori_row.pack(fill="x", pady=(0, 12))
-        self._mascot_read_btn = tk.Button(
+        self._mascot_vis_btn = tk.Button(
             vori_row,
-            text="📖 Odaklanmada Vori Kitap Okusun: AÇIK" if self._mascot_reading_on else "📖 Odaklanmada Vori Kitap Okusun: Kapalı",
-            command=self._toggle_mascot_focus_reading,
-            fg=C_PRI if self._mascot_reading_on else C_SUBTEXT,
-            bg="#1B160D" if self._mascot_reading_on else C_PANEL,
+            text="🤖 Vori Maskotu: AÇIK" if self._mascot_visible_on else "🤖 Vori Maskotu: KAPALI",
+            command=self._toggle_mascot_visibility,
+            fg=C_PRI if self._mascot_visible_on else C_SUBTEXT,
+            bg="#1B160D" if self._mascot_visible_on else C_PANEL,
             activeforeground="#050608", activebackground=C_PRI,
-            font=font_body_bold(8), borderwidth=0, cursor="hand2", padx=8, pady=5,
+            font=font_body_bold(8), borderwidth=0, cursor="hand2", padx=10, pady=5,
         )
-        self._mascot_read_btn.pack(side="left", fill="x", expand=True, padx=(0, 6))
+        self._mascot_vis_btn.pack(side="left", fill="x", expand=True, padx=(0, 6))
         self._focus_mode_btn = tk.Button(
             vori_row, text="🎯 Odak Modu", command=self._toggle_manual_focus_mode,
             fg=C_TEXT, bg=C_PANEL, activeforeground="#050608", activebackground=C_PRI,
@@ -3397,11 +3410,13 @@ class VorionUI:
         adv_grid.pack(fill="x")
         adv_items = [
             ("⚙ Gelişmiş API & Drive", self._open_advanced_settings_dialog),
+            ("📧 E-posta Kurulum & Test", self._open_mail_integration_modal),
             ("🧠 Kişisel Hafıza", self._open_personal_memory_dialog),
             ("🔒 4 Haneli PIN Kilidi", self._open_pin_settings_dialog),
             ("🔌 MCP Sunucuları", self._open_mcp_dialog),
             ("📚 Yerel Bilgi Bankası (RAG)", self._open_rag_dialog),
             ("☀️ Günlük Özet & Sınavlar", self._open_morning_brief_settings_dialog),
+            ("👤 Hesap / Çıkış Yap", self._open_account_auth_modal),
         ]
         for idx, (lbl, fn) in enumerate(adv_items):
             r, c = divmod(idx, 3)
@@ -3913,6 +3928,23 @@ class VorionUI:
         )
         self._sync_sound_state()
 
+    def _toggle_mascot_visibility(self):
+        self._mascot_visible_on = not getattr(self, "_mascot_visible_on", True)
+        save_app_config({"mascot_enabled": self._mascot_visible_on})
+        if hasattr(self, "_mascot_vis_btn"):
+            self._mascot_vis_btn.configure(
+                text="🤖 Vori Maskotu: AÇIK" if self._mascot_visible_on else "🤖 Vori Maskotu: KAPALI",
+                fg=C_PRI if self._mascot_visible_on else C_SUBTEXT,
+                bg="#1B160D" if self._mascot_visible_on else C_PANEL,
+            )
+        cb = getattr(self, "on_mascot_visibility_toggle", None)
+        if callable(cb):
+            try:
+                cb(self._mascot_visible_on)
+            except Exception:
+                pass
+        self._show_toast("🤖 Vori maskotu " + ("açıldı." if self._mascot_visible_on else "kapatıldı."))
+
     def _toggle_mascot_focus_reading(self):
         self._mascot_reading_on = not getattr(self, "_mascot_reading_on", True)
         save_app_config({"mascot_focus_reading": self._mascot_reading_on})
@@ -4351,6 +4383,86 @@ class VorionUI:
             self.root.after(0, self._write_log_main, str(text))
         except Exception:
             pass
+
+    def write_ai_stream_chunk(self, chunk: str):
+        """V.O.R.I.O.N konuşurken metni eşzamanlı olarak canlı ekrana yazar."""
+        if not chunk:
+            return
+        def _do():
+            starting = not getattr(self, "_ai_stream_active", False)
+            self._ai_stream_active = True
+            stamp = time.strftime("%H:%M")
+            if hasattr(self, "_zen_chat_text"):
+                t = self._zen_chat_text
+                t.configure(state="normal")
+                if starting:
+                    t.insert(tk.END, f"\n✦ V.O.R.I.O.N  ·  {stamp}\n", "ai_lbl")
+                t.insert(tk.END, chunk, "ai_body")
+                t.see(tk.END)
+                t.configure(state="disabled")
+            if hasattr(self, "log_text"):
+                lt = self.log_text
+                lt.configure(state="normal")
+                if starting:
+                    lt.insert(tk.END, f"[{stamp}] ", "ts")
+                    lt.insert(tk.END, "VORION: ", "ai")
+                lt.insert(tk.END, chunk, "ai")
+                lt.see(tk.END)
+                lt.configure(state="disabled")
+        self._safe_ui(_do)
+
+    def finish_ai_stream_turn(self, full_text: str):
+        """Canlı konuşma+yazma turu bittiğinde satırı kapatır, hızlı aksiyon butonlarını ekler ve mobile aynalar."""
+        if self.on_log_mirror and full_text:
+            try:
+                self.on_log_mirror(f"VORION: {full_text}")
+            except Exception:
+                pass
+        def _do():
+            was_streaming = getattr(self, "_ai_stream_active", False)
+            self._ai_stream_active = False
+            if not was_streaming:
+                if full_text:
+                    self._write_log_main(f"VORION: {full_text}")
+                return
+            self._msg_count += 1
+            if hasattr(self, "_chat_count_lbl"):
+                self._chat_count_lbl.configure(text=f"{self._msg_count} ileti")
+            if hasattr(self, "log_text"):
+                lt = self.log_text
+                lt.configure(state="normal")
+                lt.insert(tk.END, "\n\n")
+                lt.see(tk.END)
+                lt.configure(state="disabled")
+            if hasattr(self, "_zen_chat_text"):
+                t = self._zen_chat_text
+                t.configure(state="normal")
+                t.insert(tk.END, "\n")
+                body = (full_text or "").strip()
+                if len(body) > 24:
+                    bar = tk.Frame(t, bg=C_BG)
+                    for lbl, lvl in (
+                        ("🌱 Özüne İn", "simplify_10"),
+                        ("🔬 Derinlemesine", "technical"),
+                        ("⚡ Kısaca Özet", "executive"),
+                    ):
+                        tk.Button(
+                            bar, text=lbl, command=lambda b=body, lv=lvl: self._rewrite_reply(b, lv),
+                            fg=C_SUBTEXT, bg=C_PANEL, activeforeground="#050608", activebackground=C_PRI,
+                            font=font_body(8), borderwidth=0, cursor="hand2",
+                            highlightthickness=1, highlightbackground=C_BORDER, padx=8, pady=2,
+                        ).pack(side="left", padx=(0, 5))
+                    tk.Button(
+                        bar, text="🎧 Dinle", command=lambda b=body: self._play_audio_briefing(b, "VORION Yanıtı"),
+                        fg=C_PRI, bg=C_PANEL, activeforeground="#050608", activebackground=C_PRI,
+                        font=font_body_bold(8), borderwidth=0, cursor="hand2",
+                        highlightthickness=1, highlightbackground=C_PRI, padx=8, pady=2,
+                    ).pack(side="left")
+                    t.window_create(tk.END, window=bar)
+                    t.insert(tk.END, "\n")
+                t.see(tk.END)
+                t.configure(state="disabled")
+        self._safe_ui(_do)
 
     def _click_remote_toggle(self):
         if self.on_remote_toggle:
@@ -7273,6 +7385,295 @@ class VorionUI:
             win.destroy()
 
         tk.Button(pad, text="✓ Kaydet ve Şimdi Özetle", command=_save_mb, fg="#050608", bg=C_PRI, font=font_body_bold(9), borderwidth=0, cursor="hand2", pady=8).pack(fill="x")
+
+    def _open_mail_integration_modal(self):
+        """E-posta (Gmail / Outlook / IMAP) entegrasyonu, canlı bağlantı testi ve adım adım kurulum rehberi."""
+        from services import mail_service
+        import webbrowser
+
+        win = tk.Toplevel(self.root)
+        self._apply_window_icon(win)
+        win.title("📧 E-posta Entegrasyonu & Kurulum Rehberi")
+        win.configure(bg=C_BG)
+        win.geometry("600x610")
+        win.transient(self.root)
+
+        pad = tk.Frame(win, bg=C_BG, padx=18, pady=14)
+        pad.pack(fill="both", expand=True)
+
+        tk.Label(pad, text="📧 E-posta Entegrasyonu (Gmail / Outlook / IMAP)", fg=C_PRI, bg=C_BG, font=font_display(13)).pack(anchor="w")
+        tk.Label(
+            pad,
+            text="E-postanı bağladığında Günlük Özet dinlemesinde ve 'Maillerimi oku' dediğinde gelen kutunu sesli özetler.",
+            fg=C_SUBTEXT, bg=C_BG, font=font_body(8), wraplength=555, justify="left",
+        ).pack(anchor="w", pady=(2, 10))
+
+        card = tk.Frame(pad, bg=C_CARD, padx=14, pady=12, highlightthickness=1, highlightbackground=C_BORDER)
+        card.pack(fill="x", pady=(0, 10))
+
+        r1 = tk.Frame(card, bg=C_CARD)
+        r1.pack(fill="x", pady=(0, 6))
+        tk.Label(r1, text="E-posta Adresi:", fg=C_SUBTEXT, bg=C_CARD, font=font_body_bold(8), width=18, anchor="w").pack(side="left")
+        em_var = tk.StringVar(value=str(get_app_config_value("mail_email", "") or ""))
+        tk.Entry(r1, textvariable=em_var, fg=C_TEXT, bg=C_PANEL, insertbackground=C_PRI, font=font_body(9), borderwidth=0, highlightthickness=1, highlightbackground=C_BORDER).pack(side="left", fill="x", expand=True, ipady=4)
+
+        r2 = tk.Frame(card, bg=C_CARD)
+        r2.pack(fill="x", pady=(0, 6))
+        tk.Label(r2, text="Uygulama Şifresi:", fg=C_SUBTEXT, bg=C_CARD, font=font_body_bold(8), width=18, anchor="w").pack(side="left")
+        pw_var = tk.StringVar(value=str(get_app_config_value("mail_app_password", "") or ""))
+        tk.Entry(r2, textvariable=pw_var, show="•", fg=C_TEXT, bg=C_PANEL, insertbackground=C_PRI, font=font_body(9), borderwidth=0, highlightthickness=1, highlightbackground=C_BORDER).pack(side="left", fill="x", expand=True, ipady=4)
+
+        r3 = tk.Frame(card, bg=C_CARD)
+        r3.pack(fill="x", pady=(0, 8))
+        tk.Label(r3, text="IMAP Sunucu (opsiyonel):", fg=C_SUBTEXT, bg=C_CARD, font=font_body(8), width=18, anchor="w").pack(side="left")
+        host_var = tk.StringVar(value=str(get_app_config_value("mail_imap_host", "") or ""))
+        tk.Entry(r3, textvariable=host_var, fg=C_TEXT, bg=C_PANEL, insertbackground=C_PRI, font=font_body(9), borderwidth=0, highlightthickness=1, highlightbackground=C_BORDER).pack(side="left", fill="x", expand=True, ipady=4)
+
+        status_lbl = tk.Label(
+            card,
+            text=("✅ E-posta yapılandırılmış." if mail_service.is_mail_configured() else "⏳ Henüz bağlı değil — aşağıdaki 1 dakikalık rehberi izle."),
+            fg=C_GREEN if mail_service.is_mail_configured() else C_GOLD,
+            bg=C_CARD, font=font_body_bold(8), wraplength=525, justify="left",
+        )
+        status_lbl.pack(anchor="w", pady=(0, 8))
+
+        btn_row = tk.Frame(card, bg=C_CARD)
+        btn_row.pack(fill="x")
+
+        def _test_save():
+            status_lbl.configure(text="⏳ Bağlantı test ediliyor...", fg=C_GOLD)
+            def _bg():
+                res = mail_service.test_mail_connection(em_var.get().strip(), pw_var.get().strip(), host_var.get().strip())
+                self._safe_ui(lambda: status_lbl.configure(
+                    text=res.get("message", ""),
+                    fg=C_GREEN if res.get("ok") else C_RED,
+                ) if status_lbl.winfo_exists() else None)
+                if res.get("ok"):
+                    self._safe_ui(lambda: self._show_toast("✅ E-posta bağlantısı hazır!"))
+            threading.Thread(target=_bg, daemon=True).start()
+
+        tk.Button(
+            btn_row, text="✓ Kaydet ve Test Et", command=_test_save,
+            fg="#050608", bg=C_PRI, font=font_body_bold(9), borderwidth=0, cursor="hand2", padx=12, pady=6,
+        ).pack(side="left", padx=(0, 6))
+        tk.Button(
+            btn_row, text="🔑 Gmail Uygulama Şifresi Al",
+            command=lambda: webbrowser.open("https://myaccount.google.com/apppasswords"),
+            fg=C_TEXT, bg=C_PANEL, font=font_body_bold(8), borderwidth=0,
+            highlightthickness=1, highlightbackground=C_BORDER, cursor="hand2", padx=10, pady=6,
+        ).pack(side="left", padx=(0, 6))
+        tk.Button(
+            btn_row, text="🔗 Google OAuth Ayarları",
+            command=lambda: (win.destroy(), self._open_advanced_settings_dialog()),
+            fg=C_PRI, bg=C_PANEL, font=font_body_bold(8), borderwidth=0,
+            highlightthickness=1, highlightbackground=C_BORDER, cursor="hand2", padx=10, pady=6,
+        ).pack(side="right")
+
+        tk.Label(pad, text="📖 Adım Adım Kurulum Rehberi", fg=C_PRI, bg=C_BG, font=font_body_bold(9)).pack(anchor="w", pady=(2, 4))
+        guide_txt = tk.Text(
+            pad, fg=C_TEXT, bg=C_CARD, font=font_body(9), wrap="word",
+            borderwidth=0, highlightthickness=1, highlightbackground=C_BORDER, padx=12, pady=10,
+        )
+        guide_txt.pack(fill="both", expand=True)
+        guide_txt.insert("1.0", mail_service.MAIL_SETUP_GUIDE_TR.strip())
+        guide_txt.configure(state="disabled")
+
+    def _hash_account_password(self, password: str, salt_hex: str = "") -> tuple[str, str]:
+        import hashlib, secrets
+        salt = bytes.fromhex(salt_hex) if salt_hex else secrets.token_bytes(16)
+        dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, 120000)
+        return salt.hex(), dk.hex()
+
+    def _ensure_startup_account_gate(self):
+        """İlk açılışta hesap yoksa Hesap Oluşturma; çıkış yapıldıysa Giriş Yapma ekranını açar."""
+        has_acc = bool(str(get_app_config_value("account_username", "") or "").strip()
+                       and str(get_app_config_value("account_password_hash", "") or "").strip())
+        logged_in = bool(get_app_config_value("account_logged_in", False))
+        remember = bool(get_app_config_value("account_remember_me", True))
+        if (not has_acc) or (not logged_in) or (not remember):
+            self._open_account_auth_modal(startup_gate=True)
+
+    def _open_account_auth_modal(self, startup_gate: bool = False):
+        """Modern V.O.R.I.O.N Hesap Oluşturma ve Giriş Yapma arayüzü."""
+        import hmac
+
+        has_acc = bool(str(get_app_config_value("account_username", "") or "").strip()
+                       and str(get_app_config_value("account_password_hash", "") or "").strip())
+        cur_user = str(get_app_config_value("account_username", "") or "")
+        cur_name = str(get_app_config_value("account_full_name", "") or "")
+        is_logged_in = bool(get_app_config_value("account_logged_in", False))
+
+        win = tk.Toplevel(self.root)
+        self._apply_window_icon(win)
+        win.title("V.O.R.I.O.N — Hesap & Giriş")
+        win.configure(bg=C_BG)
+        win.geometry("460x585")
+        win.transient(self.root)
+        win.grab_set()
+        if startup_gate:
+            win.protocol("WM_DELETE_WINDOW", lambda: None)
+
+        # Ortala
+        try:
+            self.root.update_idletasks()
+            rx = self.root.winfo_rootx() + max(40, (self.root.winfo_width() - 460) // 2)
+            ry = self.root.winfo_rooty() + max(30, (self.root.winfo_height() - 585) // 2)
+            win.geometry(f"460x585+{rx}+{ry}")
+        except Exception:
+            pass
+
+        outer = tk.Frame(win, bg=C_BG, padx=26, pady=20)
+        outer.pack(fill="both", expand=True)
+
+        # Üst Logo + Başlık
+        logo_path = resource_path("Icon", "vorion.png")
+        if logo_path.exists():
+            try:
+                im = Image.open(logo_path).resize((54, 54))
+                ph = ImageTk.PhotoImage(im)
+                lg = tk.Label(outer, image=ph, bg=C_BG)
+                lg._img_ref = ph  # type: ignore[attr-defined]
+                lg.pack(pady=(0, 6))
+            except Exception:
+                pass
+        tk.Label(outer, text="V.O.R.I.O.N", fg=C_PRI, bg=C_BG, font=font_display(18)).pack()
+        tk.Label(
+            outer,
+            text=("Hoş geldin! Kişisel hesabını oluştur veya giriş yap." if not has_acc else f"Tekrar hoş geldin{', ' + cur_name if cur_name else ''}!"),
+            fg=C_SUBTEXT, bg=C_BG, font=font_body(9),
+        ).pack(pady=(2, 14))
+
+        # Sekme Seçici (Hesap Oluştur / Giriş Yap)
+        tab_bar = tk.Frame(outer, bg=C_PANEL, padx=4, pady=4, highlightthickness=1, highlightbackground=C_BORDER)
+        tab_bar.pack(fill="x", pady=(0, 14))
+        mode_var = tk.StringVar(value=("login" if has_acc else "register"))
+
+        card = tk.Frame(outer, bg=C_CARD, padx=18, pady=16, highlightthickness=1, highlightbackground=C_BORDER)
+        card.pack(fill="both", expand=True)
+
+        msg_lbl = tk.Label(outer, text="", fg=C_RED, bg=C_BG, font=font_body_bold(8), wraplength=400, justify="center")
+        msg_lbl.pack(pady=(8, 0))
+
+        btn_reg_tab = tk.Button(tab_bar, text="✨ Hesap Oluştur", borderwidth=0, cursor="hand2", font=font_body_bold(9), pady=7)
+        btn_log_tab = tk.Button(tab_bar, text="🔐 Giriş Yap", borderwidth=0, cursor="hand2", font=font_body_bold(9), pady=7)
+        btn_reg_tab.pack(side="left", fill="x", expand=True, padx=(0, 3))
+        btn_log_tab.pack(side="right", fill="x", expand=True, padx=(3, 0))
+
+        def _render_form(tab: str):
+            mode_var.set(tab)
+            msg_lbl.configure(text="")
+            for w in card.winfo_children():
+                w.destroy()
+            is_reg = (tab == "register")
+            btn_reg_tab.configure(bg=C_PRI if is_reg else C_PANEL, fg="#050608" if is_reg else C_SUBTEXT)
+            btn_log_tab.configure(bg=C_PRI if not is_reg else C_PANEL, fg="#050608" if not is_reg else C_SUBTEXT)
+
+            def _field(label_txt: str, default_val: str = "", secret: bool = False) -> tk.StringVar:
+                tk.Label(card, text=label_txt, fg=C_SUBTEXT, bg=C_CARD, font=font_body_bold(8)).pack(anchor="w", pady=(4, 2))
+                v = tk.StringVar(value=default_val)
+                tk.Entry(
+                    card, textvariable=v, show="•" if secret else "",
+                    fg=C_TEXT, bg=C_PANEL, insertbackground=C_PRI,
+                    font=font_body(10), borderwidth=0, highlightthickness=1, highlightbackground=C_BORDER,
+                ).pack(fill="x", ipady=6, pady=(0, 4))
+                return v
+
+            rem_var = tk.BooleanVar(value=bool(get_app_config_value("account_remember_me", True)))
+
+            if is_reg:
+                name_v = _field("Ad Soyad", cur_name)
+                user_v = _field("Kullanıcı Adı (en az 3 karakter)", cur_user)
+                email_v = _field("E-posta (opsiyonel — şifre kurtarma & mail)", str(get_app_config_value("account_email", "") or ""))
+                pw1_v = _field("Şifre (en az 4 karakter)", "", secret=True)
+                pw2_v = _field("Şifre Tekrar", "", secret=True)
+                tk.Checkbutton(card, text="Beni hatırla (açılışta otomatik giriş yap)", variable=rem_var, fg=C_TEXT, bg=C_CARD, selectcolor=C_PANEL, font=font_body(8)).pack(anchor="w", pady=(4, 10))
+
+                def _do_register():
+                    nm = name_v.get().strip()
+                    u = user_v.get().strip()
+                    em = email_v.get().strip()
+                    p1 = pw1_v.get()
+                    p2 = pw2_v.get()
+                    if len(u) < 3:
+                        msg_lbl.configure(text="⚠ Kullanıcı adı en az 3 karakter olmalı.", fg=C_RED)
+                        return
+                    if len(p1) < 4:
+                        msg_lbl.configure(text="⚠ Şifre en az 4 karakter olmalı.", fg=C_RED)
+                        return
+                    if p1 != p2:
+                        msg_lbl.configure(text="⚠ Şifreler eşleşmiyor.", fg=C_RED)
+                        return
+                    salt_h, pw_h = self._hash_account_password(p1)
+                    save_app_config({
+                        "account_full_name": nm or u,
+                        "account_username": u,
+                        "account_email": em,
+                        "account_password_salt": salt_h,
+                        "account_password_hash": pw_h,
+                        "account_remember_me": bool(rem_var.get()),
+                        "account_logged_in": True,
+                    })
+                    # Telefon erişim hesabını da otomatik senkronize et
+                    if callable(getattr(self, "on_remote_save_account", None)):
+                        try:
+                            self.on_remote_save_account(u, p1, em, "")
+                        except Exception:
+                            pass
+                    self._show_toast(f"✅ Hoş geldin, {nm or u}! Hesabın oluşturuldu.")
+                    win.grab_release()
+                    win.destroy()
+
+                tk.Button(
+                    card, text="🚀 Hesabı Oluştur ve Başla", command=_do_register,
+                    fg="#050608", bg=C_PRI, activeforeground="#050608", activebackground=C_GOLD,
+                    font=font_body_bold(10), borderwidth=0, cursor="hand2", pady=9,
+                ).pack(fill="x")
+            else:
+                user_v = _field("Kullanıcı Adı", cur_user)
+                pw_v = _field("Şifre", "", secret=True)
+                tk.Checkbutton(card, text="Beni hatırla (açılışta otomatik giriş yap)", variable=rem_var, fg=C_TEXT, bg=C_CARD, selectcolor=C_PANEL, font=font_body(8)).pack(anchor="w", pady=(6, 12))
+
+                def _do_login():
+                    u = user_v.get().strip()
+                    p = pw_v.get()
+                    saved_u = str(get_app_config_value("account_username", "") or "")
+                    saved_s = str(get_app_config_value("account_password_salt", "") or "")
+                    saved_h = str(get_app_config_value("account_password_hash", "") or "")
+                    if not saved_u or not saved_h:
+                        msg_lbl.configure(text="⚠ Kayıtlı hesap yok. Lütfen önce 'Hesap Oluştur' sekmesini kullan.", fg=C_RED)
+                        return
+                    _, calc_h = self._hash_account_password(p, saved_s)
+                    if u.lower() == saved_u.lower() and hmac.compare_digest(calc_h, saved_h):
+                        save_app_config({
+                            "account_remember_me": bool(rem_var.get()),
+                            "account_logged_in": True,
+                        })
+                        self._show_toast(f"✅ Hoş geldin, {cur_name or saved_u}!")
+                        win.grab_release()
+                        win.destroy()
+                    else:
+                        msg_lbl.configure(text="❌ Kullanıcı adı veya şifre hatalı.", fg=C_RED)
+
+                tk.Button(
+                    card, text="🔐 Giriş Yap", command=_do_login,
+                    fg="#050608", bg=C_PRI, activeforeground="#050608", activebackground=C_GOLD,
+                    font=font_body_bold(10), borderwidth=0, cursor="hand2", pady=9,
+                ).pack(fill="x", pady=(0, 8))
+
+                if is_logged_in and not startup_gate:
+                    def _do_logout():
+                        save_app_config({"account_logged_in": False})
+                        self._show_toast("🚪 Çıkış yapıldı.")
+                        _render_form("login")
+                    tk.Button(
+                        card, text="🚪 Hesaptan Çıkış Yap", command=_do_logout,
+                        fg=C_RED, bg=C_PANEL, font=font_body_bold(8), borderwidth=0,
+                        highlightthickness=1, highlightbackground=C_BORDER, cursor="hand2", pady=7,
+                    ).pack(fill="x")
+
+        btn_reg_tab.configure(command=lambda: _render_form("register"))
+        btn_log_tab.configure(command=lambda: _render_form("login"))
+        _render_form(mode_var.get())
 
     # ── Sistem Tepsisi (Görev Çubuğu Simgesi + Arka Planda Çalışma) ──────────
     def _build_tray_icon_image(self):

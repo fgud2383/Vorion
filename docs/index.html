@@ -851,7 +851,7 @@
   <div class="drawer-backdrop hidden" id="drawerBackdrop" onclick="closeDrawer()"></div>
   <aside class="drawer" id="sideDrawer">
     <div class="drawer-hdr">
-      <span class="brand" style="font-size:14px;">V.O.R.I.O.N</span>
+      <span class="brand" style="font-size:14px;">V.O.R.I.O.N <span style="font-size:10px;padding:2px 6px;border-radius:6px;background:var(--card);border:1px solid var(--border);color:var(--amber);font-weight:700;vertical-align:middle;margin-left:4px;">v4.1</span></span>
       <button onclick="closeDrawer()" style="background:none;border:none;color:var(--muted);font-size:18px;cursor:pointer;">✕</button>
     </div>
     <button class="d-item" onclick="startNewChat()"><span>✏</span><span>Yeni Sohbet</span></button>
@@ -899,7 +899,7 @@
     <header>
       <div style="display:flex;align-items:center;gap:7px;min-width:0;">
         <button class="hdr-icon-btn" onclick="openDrawer()" aria-label="Menü">☰</button>
-        <div class="brand">V.O.R.I.O.N</div>
+        <div class="brand" style="display:flex;align-items:center;gap:6px;">V.O.R.I.O.N <span id="topVerBadge" style="font-size:10px;padding:2px 6px;border-radius:6px;background:var(--card);border:1px solid var(--border);color:var(--amber);font-weight:700;letter-spacing:0;">v4.1</span></div>
       </div>
       <div style="display:flex;align-items:center;gap:5px;flex-shrink:0;">
         <span id="bgTaskPill" class="bg-task-pill hidden">⏳ %0</span>
@@ -1223,16 +1223,30 @@
 
   <div id="toastBar" class="toast-bar hidden"></div>
 
-  <!-- Sade & Ferah Giriş Ekranı (QR Kod ile Bağlan eklendi, PC Uyandır yok) -->
+  <!-- Sade & Ferah Giriş / Hesap Oluşturma Ekranı -->
   <div class="overlay hidden" id="loginOverlay">
     <div class="modal-card">
       <div style="font-size:28px;margin-bottom:4px;">✦</div>
       <h2>V.O.R.I.O.N</h2>
-      <p>Kişisel asistanına ve bilgisayarına bağlanmak için giriş yap.</p>
-      <input class="pin-input" id="userInput" type="text" autocomplete="username" placeholder="Kullanıcı Adı" style="letter-spacing:normal;font-size:15px;font-weight:600;text-align:left;padding-left:14px;" />
-      <input class="pin-input" id="passInput" type="password" autocomplete="current-password" placeholder="Şifre" style="letter-spacing:0.12em;font-size:15px;text-align:left;padding-left:14px;" />
-      <input class="pin-input" id="loginTailscaleUrl" type="text" placeholder="🌐 Tailscale PC Adresi (opsiyonel, ör. http://100.x.y.z:8765)" style="letter-spacing:normal;font-size:12px;text-align:left;padding-left:14px;" />
-      <button class="primary-btn" id="loginBtn" style="margin-top:4px;">Giriş Yap</button>
+      <p id="authSubtitle">Kişisel asistanına ve bilgisayarına bağlanmak için giriş yap veya hesap oluştur.</p>
+      <div style="display:flex;gap:6px;background:var(--panel);padding:4px;border-radius:12px;border:1px solid var(--border);margin-bottom:12px;">
+        <button type="button" id="authTabLogin" class="rbtn active" onclick="switchMobileAuthTab('login')" style="flex:1;padding:7px;font-size:12px;">🔐 Giriş Yap</button>
+        <button type="button" id="authTabReg" class="rbtn" onclick="switchMobileAuthTab('register')" style="flex:1;padding:7px;font-size:12px;">✨ Hesap Oluştur</button>
+      </div>
+      <div id="authLoginPane">
+        <input class="pin-input" id="userInput" type="text" autocomplete="username" placeholder="Kullanıcı Adı" style="letter-spacing:normal;font-size:15px;font-weight:600;text-align:left;padding-left:14px;" />
+        <input class="pin-input" id="passInput" type="password" autocomplete="current-password" placeholder="Şifre" style="letter-spacing:0.12em;font-size:15px;text-align:left;padding-left:14px;" />
+        <input class="pin-input" id="loginTailscaleUrl" type="text" placeholder="🌐 Tailscale PC Adresi (opsiyonel, ör. http://100.x.y.z:8765)" style="letter-spacing:normal;font-size:12px;text-align:left;padding-left:14px;" />
+        <button class="primary-btn" id="loginBtn" style="margin-top:4px;">Giriş Yap</button>
+      </div>
+      <div id="authRegPane" class="hidden">
+        <input class="pin-input" id="regFullName" type="text" placeholder="Ad Soyad" style="letter-spacing:normal;font-size:14px;text-align:left;padding-left:14px;" />
+        <input class="pin-input" id="regUsername" type="text" autocomplete="username" placeholder="Kullanıcı Adı (en az 3 karakter)" style="letter-spacing:normal;font-size:14px;text-align:left;padding-left:14px;" />
+        <input class="pin-input" id="regEmail" type="email" placeholder="E-posta (opsiyonel)" style="letter-spacing:normal;font-size:14px;text-align:left;padding-left:14px;" />
+        <input class="pin-input" id="regPass1" type="password" placeholder="Şifre (en az 4 karakter)" style="letter-spacing:0.1em;font-size:14px;text-align:left;padding-left:14px;" />
+        <input class="pin-input" id="regPass2" type="password" placeholder="Şifre Tekrar" style="letter-spacing:0.1em;font-size:14px;text-align:left;padding-left:14px;" />
+        <button type="button" class="primary-btn" onclick="doMobileRegister()" style="margin-top:4px;">🚀 Hesabı Oluştur ve Başla</button>
+      </div>
       <button type="button" class="rbtn active" onclick="openQrScannerModal()" style="width:100%;padding:10px;font-size:12px;margin-top:8px;">📷 QR Kod ile Bağlan</button>
       <button type="button" class="rbtn" onclick="hideLogin();openApiKeyOnboardingModal()" style="width:100%;padding:9px;font-size:11px;margin-top:6px;color:var(--amber);border-color:var(--amber);">🔑 Gemini API Anahtarı Nasıl Alınır? (Ücretsiz)</button>
       <div style="text-align:center;margin-top:10px;">
@@ -3487,7 +3501,7 @@
       { id: 'light', name: 'Açık / Light', meta: '#F5F6F8' },
       { id: 'sepia', name: 'Sıcak Sepya / Okuma', meta: '#F4EDE2' },
     ];
-    const VORION_APP_VERSION = '4.0';
+    const VORION_APP_VERSION = '4.1';
     const DASH_DEFAULT_ORDER = ['actions', 'notes', 'pomodoro'];
     const DASH_ORDER_KEY = 'vorion_dashboard_order_v1';
     const DASH_NOTES_KEY = 'vorion_quick_notes_v1';
@@ -3507,6 +3521,79 @@
         try { window.VorionAndroid.setThemeAccentColor(accentMap[t.id] || '#F5A11C'); } catch (_) {}
       }
       if (!silent) appendMsg('SYS: 🎨 Tema değiştirildi → ' + t.name);
+    }
+
+    function switchMobileAuthTab(tab) {
+      const isReg = (tab === 'register');
+      document.getElementById('authLoginPane')?.classList.toggle('hidden', isReg);
+      document.getElementById('authRegPane')?.classList.toggle('hidden', !isReg);
+      document.getElementById('authTabLogin')?.classList.toggle('active', !isReg);
+      document.getElementById('authTabReg')?.classList.toggle('active', isReg);
+      const err = document.getElementById('loginErr');
+      if (err) err.textContent = '';
+    }
+
+    async function doMobileRegister() {
+      const err = document.getElementById('loginErr');
+      const fullName = (document.getElementById('regFullName')?.value || '').trim();
+      const uname = (document.getElementById('regUsername')?.value || '').trim();
+      const email = (document.getElementById('regEmail')?.value || '').trim();
+      const p1 = document.getElementById('regPass1')?.value || '';
+      const p2 = document.getElementById('regPass2')?.value || '';
+      if (uname.length < 3) { if (err) err.textContent = '⚠ Kullanıcı adı en az 3 karakter olmalı.'; return; }
+      if (p1.length < 4) { if (err) err.textContent = '⚠ Şifre en az 4 karakter olmalı.'; return; }
+      if (p1 !== p2) { if (err) err.textContent = '⚠ Şifreler eşleşmiyor.'; return; }
+      let pwHash = '';
+      try {
+        const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(uname + ':' + p1));
+        pwHash = Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+      } catch (_) {
+        pwHash = btoa(uname + ':' + p1);
+      }
+      localStorage.setItem('vorion_local_account', JSON.stringify({
+        full_name: fullName || uname,
+        username: uname,
+        email,
+        pw_hash: pwHash,
+        created_at: Date.now(),
+      }));
+      localStorage.setItem('vorion_user', uname);
+      showToast('✅ Hoş geldin, ' + (fullName || uname) + '! Hesabın oluşturuldu.');
+      enterStandaloneMode();
+    }
+
+    function isMobileMascotVisible() {
+      return localStorage.getItem('vorion_mascot_enabled') !== '0';
+    }
+
+    function _applyMobileMascotVisibility() {
+      const on = isMobileMascotVisible();
+      const svg = document.querySelector('#voiceBtn .vorion-mascot-svg');
+      if (svg) svg.style.display = on ? '' : 'none';
+      const btn = document.getElementById('voiceBtn');
+      if (btn) {
+        let fb = btn.querySelector('.mascot-off-mic');
+        if (!on) {
+          if (!fb) {
+            fb = document.createElement('span');
+            fb.className = 'mascot-off-mic';
+            fb.style.cssText = 'font-size:32px;line-height:1;';
+            fb.textContent = '🎙️';
+            btn.appendChild(fb);
+          }
+          fb.style.display = '';
+        } else if (fb) {
+          fb.style.display = 'none';
+        }
+      }
+    }
+
+    function toggleMobileMascotVisibility() {
+      const next = !isMobileMascotVisible();
+      localStorage.setItem('vorion_mascot_enabled', next ? '1' : '0');
+      _applyMobileMascotVisibility();
+      showToast('🤖 Vori maskotu ' + (next ? 'açıldı.' : 'kapatıldı.'));
+      openModuleToolsModal('memory');
     }
 
     function isMobileFocusReadingEnabled() {
@@ -5285,8 +5372,8 @@
           + '<div style="font-size:11px;color:var(--muted);">• Oturum anahtarları donanım AndroidKeyStore (AES-256-GCM) kasasında saklanır.<br/>• 5 hatalı PIN denemesinde otomatik kilit (30sn → 2dk → 10dk) ve 2 dk hareketsizlikte yeniden kilitleme aktiftir.</div>'
           + '<button type="button" class="rbtn ' + (window.VorionAndroid?.isScreenSecure?.() ? 'active' : '') + '" style="padding:8px;font-size:11px;" onclick="toggleScreenSecureMode()">'
           + (window.VorionAndroid?.isScreenSecure?.() ? '🛡 Ekran Görüntüsü Koruması: AÇIK' : '🛡 Ekran Görüntüsü Korumasını Aç (FLAG_SECURE)') + '</button>'
-          + '<button type="button" class="rbtn ' + (isMobileFocusReadingEnabled() ? 'active' : '') + '" style="padding:8px;font-size:11px;" onclick="toggleMobileFocusReadingSetting()">'
-          + (isMobileFocusReadingEnabled() ? '📖 Odaklanmada Vori Kitap Okusun: AÇIK' : '📖 Odaklanmada Vori Kitap Okusun: Kapalı') + '</button></div>'
+          + '<button type="button" class="rbtn ' + (isMobileMascotVisible() ? 'active' : '') + '" style="padding:8px;font-size:11px;" onclick="toggleMobileMascotVisibility()">'
+          + (isMobileMascotVisible() ? '🤖 Vori Maskotu: AÇIK' : '🤖 Vori Maskotu: KAPALI') + '</button></div>'
           + '<div id="pinCfgMsg" style="font-size:11px;color:var(--green);margin-top:6px;"></div>';
       }
       document.getElementById('moduleToolsModal')?.classList.remove('hidden');
@@ -5390,6 +5477,7 @@
       syncMobileBootstrap();
     }
     initVorionModulesUi();
+    _applyMobileMascotVisibility();
     startSmartRoutinesWatcher();
     setInterval(() => { if (!document.hidden) pollStatus(); }, 1800);
 

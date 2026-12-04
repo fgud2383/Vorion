@@ -2,6 +2,13 @@
 
 > ⚠️ **Not:** V.O.R.I.O.N'un tam sürümü henüz yayınlanmamıştır. Aşağıda listelenen tüm sürümler geliştirme aşamasındaki **Demo / Önizleme** sürümleridir.
 
+## [v4.1 "Carbon" (Demo)] — 2026-12-04 (Hesap Oluşturma & Giriş Ekranı, Konuşurken Eşzamanlı Yazma, Sol Üst Sürüm Rozeti, Vori Maskotu Aç/Kapat, Üst Bar Kuyruk Düzeltmesi & Kapsamlı E-posta Kurulum Rehberi)
+- **Açılış Hesap Oluşturma & Giriş Yapma Ekranı (`ui.py`, `mobile_ui/index.html`):** İlk açılışta modern karanlık/altın **✨ Hesap Oluştur** ve **🔐 Giriş Yap** ekranı açılır (PBKDF2-SHA256 güvenli şifre özeti, "Beni Hatırla" otomatik giriş ve telefon erişim hesabıyla otomatik senkronizasyon).
+- **Konuşurken Eşzamanlı Canlı Yazma (`main.py`, `ui.py`):** V.O.R.I.O.N sesli cevap verirken artık konuşmanın bitmesini beklemez; `write_ai_stream_chunk` / `finish_ai_stream_turn` ile sözcükler konuşmayla aynı anda ekrana akar.
+- **Sol Üst Sürüm Rozeti & "Kuyruk" Kesilme Düzeltmesi (`ui.py`, `mobile_ui/index.html`):** Hem PC hem mobil arayüzün sol üstünde `v4.1` sürüm rozeti gösterilir; üst menü çakışması giderilerek `⏳ Kuyruk` butonunun `rruk` şeklinde kesilmesi tamamen düzeltildi.
+- **Vori Maskotu Aç/Kapat Ayarı (`mascot_overlay.py`, `ui.py`, `mobile_ui/index.html`):** Kullanıcılar artık Ayarlar'dan **🤖 Vori Maskotu: AÇIK / KAPALI** seçeneğiyle maskotu tamamen açıp kapatabilir.
+- **Gelişmiş E-posta Entegrasyonu, Canlı Test & Adım Adım Rehber (`services/mail_service.py`, `tool_defs.py`, `main.py`, `ui.py`):** Ayarlar'a özel **📧 E-posta Kurulum & Test** penceresi, tek tıkla Gmail Uygulama Şifresi sayfası, canlı bağlantı testi, adım adım Türkçe kurulum rehberi ve sesli `check_emails` aracı eklendi.
+
 ## [v4.0 "Boron" (Demo)] — 2026-12-04 (Güncelleme Sonrası Açık Kalma, Android APK Güncelleyici Düzeltmesi, Gerçek CPU Ölçümü, QR Otomatik Kapanma, E-posta Günlük Özet Entegrasyonu & Kamera / Günlük Özet UI Düzeltmeleri)
 - **Güncelleme Sonrası Açık Kalma (`installer/vorion_installer.iss`):** Sessiz güncelleme sonrası V.O.R.I.O.N'un kapanıp tekrar açılmamasına yol açan `skipifsilent` bayrağı kaldırıldı (`nowait postinstall runasoriginaluser`); güncelleme biter bitmez yeni sürüm otomatik açılır.
 - **Android APK Güncelleyici Düzeltmesi (`MainActivity.java`, `mobile_ui/index.html`):** JS tarafındaki JSON yanıt hatası giderildi; Android 8+ bilinmeyen kaynak kurulum izni kontrolü (`canRequestPackageInstalls`) ve 6 katmana kadar HTTPS yönlendirme takibi eklendi.

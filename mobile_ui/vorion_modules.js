@@ -1141,7 +1141,7 @@
 
   // ── v3.6: Otomatik Güncelleme Kontrolcüsü (Demo prerelease destekli) ───────
   const updateChecker = {
-    APP_VERSION: '4.0',
+    APP_VERSION: '4.1',
     _parse(v) { return String(v || '0.0.0').replace(/^v/i, '').split('.').map(x => parseInt(x, 10) || 0); },
     _isNewer(latest, cur) {
       const a = this._parse(latest), b = this._parse(cur);

@@ -669,5 +669,18 @@ TOOL_DECLARATIONS = [
             },
             "required": ["action"]
         }
+    },
+    {
+        "name": "check_emails",
+        "description": (
+            "Kullanıcının bağlı e-posta hesabındaki (Gmail OAuth2 veya IMAP) okunmamış yeni e-postaları okur ve özetler. "
+            "'Gelen maillerimi oku', 'Yeni e-posta var mı?', 'Mail kutumu kontrol et' gibi isteklerde hemen çağır."
+        ),
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "limit": {"type": "INTEGER", "description": "Getirilecek en fazla okunmamış e-posta sayısı (varsayılan 5)"}
+            }
+        }
     }
 ]

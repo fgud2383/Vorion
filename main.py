@@ -216,6 +216,9 @@ class VorionLive:
         self.ui.on_webcam_toggle        = self._on_webcam_toggle_ui
         self.ui.on_timer_finished       = self._on_timer_finished
         self.ui.on_mascot_reading_toggle = lambda on: (self.mascot.set_focus_reading_enabled(on) if self.mascot else None)
+        self.ui.on_mascot_visibility_toggle = lambda on: (self.mascot.set_visible(on) if self.mascot else None)
+        if self.mascot and not bool(get_app_config_value("mascot_enabled", True)):
+            self.mascot.set_visible(False)
         self.ui.on_focus_mode_toggle    = lambda on: self._set_ui_and_mascot_state(
             "FOCUS" if on else "LISTENING",
             "📖 Odaklanma modu aktif — sessizce çalışıyoruz!" if on else "Dinliyorum!",
@@ -840,7 +843,8 @@ class VorionLive:
             time_ctx,
             "[SESLİ DİL & HIZLI KOMUT KURALI]\n"
             "Kullanıcı her zaman TÜRKÇE konuşur. 'Spotify aç', 'Steam aç' gibi uygulama isimlerini doğru anla ve hemen open_app aracını çağır. "
-            "Arka plan gürültüsü, '<noise>' veya anlamsız tek kelime gelirse sessizce yoksay. Kısa, doğal ve çok hızlı Türkçe yanıt ver.\n\n",
+            "Arka plan gürültüsü, '<noise>' veya anlamsız tek kelime gelirse sessizce yoksay. Kısa, doğal ve çok hızlı Türkçe yanıt ver. "
+            "Kullanıcı e-posta / Gmail bağlantısını nasıl yapacağını sorarsa şu net adımı söyle: Ayarlar sekmesindeki '📧 E-posta Entegrasyonu' kartına Gmail adresini ve myaccount.google.com/apppasswords sayfasından alınan 16 haneli Uygulama Şifresini yazıp 'Kaydet ve Test Et'e basabilir, ya da '📖 Kurulum Rehberi'ni açabilir.\n\n",
         ]
         if mem_str:
             parts.append(mem_str + "\n\n")
@@ -978,6 +982,19 @@ class VorionLive:
                     s = calendar_service.get_today_schedule_summary(include_google=False)
                     result = "\n".join(s.get("exam_lines") or ["Kayıtlı sınav haftası yok."])
                 self.ui._safe_ui(self.ui._render_schedule_body)
+            elif name == "check_emails":
+                from services import mail_service
+                lim = max(1, min(10, int(args.get("limit", 5) or 5)))
+                m_res = await loop.run_in_executor(None, lambda: mail_service.get_unread_emails(max_results=lim))
+                if m_res.get("emails"):
+                    result = m_res.get("spoken") or "\n".join(m_res.get("lines") or [])
+                elif m_res.get("ok"):
+                    result = "Gelen kutunda okunmamış yeni e-posta bulunmuyor."
+                else:
+                    result = (
+                        "E-posta henüz bağlı değil. Ayarlar sekmesindeki '📧 E-posta Entegrasyonu' bölümüne "
+                        "e-posta adresini ve 16 haneli Uygulama Şifresini girip 'Kaydet ve Test Et' butonuna basabilirsin."
+                    )
             elif name == "set_timer":
                 act = str(args.get("action", "start") or "start").strip().lower()
                 secs = int(float(args.get("duration_seconds", 0) or 0))
@@ -1215,11 +1232,17 @@ class VorionLive:
                         if sc.output_transcription and sc.output_transcription.text:
                             self._last_ai_turn_ts = time.monotonic()
                             self.set_speaking(True)
-                            txt, had_noise = self._clean_transcript_text(sc.output_transcription.text.strip())
+                            raw_piece = sc.output_transcription.text
+                            txt, had_noise = self._clean_transcript_text(raw_piece.strip())
                             if had_noise:
                                 output_noise = True
                             if txt:
+                                # Konuşurken eşzamanlı olarak ekrana canlı yaz!
+                                sep = " " if (out_buf and not raw_piece.startswith((" ", ".", ",", "!", "?", ":", ";"))) else ""
                                 out_buf.append(txt)
+                                fn_stream = getattr(self.ui, "write_ai_stream_chunk", None)
+                                if callable(fn_stream):
+                                    fn_stream(sep + txt)
 
                         if sc.input_transcription and sc.input_transcription.text:
                             raw_in = sc.input_transcription.text.strip()
@@ -1241,7 +1264,11 @@ class VorionLive:
 
                             full_out = " ".join(out_buf).strip()
                             if full_out:
-                                self.ui.write_log(f"VORION: {full_out}")
+                                fn_fin = getattr(self.ui, "finish_ai_stream_turn", None)
+                                if callable(fn_fin):
+                                    fn_fin(full_out)
+                                else:
+                                    self.ui.write_log(f"VORION: {full_out}")
                                 self._mascot_say(full_out, duration_ms=5500)
                             elif output_noise:
                                 # Sessiz arka plan gürültüsü veya boş çözümleme: hata basmadan sessizce dinlemeye devam et

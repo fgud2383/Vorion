@@ -43,8 +43,8 @@ class TestVorionV35Upgrades(unittest.TestCase):
 
     def test_auto_updater_version_and_current_version_export(self):
         from core import auto_updater
-        self.assertEqual(auto_updater.APP_VERSION, "4.0")
-        self.assertEqual(auto_updater.CURRENT_VERSION, "4.0")
+        self.assertEqual(auto_updater.APP_VERSION, "4.1")
+        self.assertEqual(auto_updater.CURRENT_VERSION, "4.1")
         self.assertTrue(auto_updater.IS_DEMO)
 
     def test_tailscale_helpers_and_wol_validation(self):
@@ -107,7 +107,7 @@ class TestVorionV35Upgrades(unittest.TestCase):
             'id="wolBroadcastInput"',
             'id="wolRelayInput"',
             'function addChat(',
-            "const VORION_APP_VERSION = '4.0'",
+            "const VORION_APP_VERSION = '4.1'",
             'id="updatePromptModal"',
             'function confirmMobileSelfUpdate(',
             'function checkPostUpdateWhatsNew(',
@@ -123,7 +123,7 @@ class TestVorionV35Upgrades(unittest.TestCase):
             self.assertIn(token, html, f"mobile_ui/index.html eksik: {token}")
 
         # vorion_modules.js eksik fonksiyonlar giderilmiş olmalı
-        for token in ("function isPcOnline()", "function getApiUrl(", "function getAuthToken()", "callStandaloneVision", "APP_VERSION: '4.0'", "releases?per_page=10", "getLockoutRemainingSec", "thinkingBudget"):
+        for token in ("function isPcOnline()", "function getApiUrl(", "function getAuthToken()", "callStandaloneVision", "APP_VERSION: '4.1'", "releases?per_page=10", "getLockoutRemainingSec", "thinkingBudget"):
             self.assertIn(token, js, f"vorion_modules.js eksik: {token}")
 
         # 3 kopyanın birebir eşleşmesi
@@ -166,7 +166,7 @@ class TestVorionV35Upgrades(unittest.TestCase):
 
         notes = (ROOT / ".github/release_notes.md").read_text(encoding="utf-8")
         self.assertIn("tam sürümü henüz çıkmamıştır", notes)
-        self.assertIn("v4.0", notes)
+        self.assertIn("v4.1", notes)
         self.assertIn("Demo", notes)
 
     def test_v36_reply_pipeline_auto_update_and_post_update_diff(self):
@@ -208,16 +208,16 @@ class TestVorionV35Upgrades(unittest.TestCase):
         with mock.patch("app_config.get_app_config_value", side_effect=_fake_get), \
              mock.patch("app_config.save_app_config", side_effect=_fake_save):
             auto_updater.record_pending_update_summary(
-                "3.9",
                 "4.0",
+                "4.1",
                 "- Soru-cevap motoru güçlendirildi.\n- Otomatik güncelleme eklendi.\n",
             )
             diff = auto_updater.consume_post_update_diff()
             self.assertIsNotNone(diff)
-            self.assertEqual(diff["from_version"], "3.9")
-            self.assertEqual(diff["to_version"], "4.0")
+            self.assertEqual(diff["from_version"], "4.0")
+            self.assertEqual(diff["to_version"], "4.1")
             self.assertTrue(any("Soru-cevap" in b for b in diff["bullets"]))
-            self.assertIn("3.9", diff["spoken_summary"])
+            self.assertIn("4.0", diff["spoken_summary"])
             # İkinci çağrıda tekrar gösterilmemeli
             self.assertIsNone(auto_updater.consume_post_update_diff())
 
@@ -395,11 +395,11 @@ class TestVorionV35Upgrades(unittest.TestCase):
         self.assertIn("setThemeAccentColor", html)
         self.assertIn("toggleMobileFocusReadingSetting", html)
         self.assertNotIn("\u23fb", html)
-        self.assertIn("VORION_APP_VERSION = '4.0'", html)
+        self.assertIn("VORION_APP_VERSION = '4.1'", html)
 
-        # 6. Android v4.0 themed notifications with V.O.R.I.O.N icon
+        # 6. Android v4.1 themed notifications with V.O.R.I.O.N icon
         fg = (ROOT / "android_app/app/src/main/java/com/vorionrobotics/vorion/VorionForegroundService.java").read_text(encoding="utf-8")
-        self.assertIn("V.O.R.I.O.N v4.0 Aktif", fg)
+        self.assertIn("V.O.R.I.O.N v4.1 Aktif", fg)
         self.assertNotIn("v2.1", fg)
         self.assertIn("setLargeIcon", fg)
         self.assertIn("setColor(accentColor)", fg)
@@ -450,6 +450,45 @@ class TestVorionV35Upgrades(unittest.TestCase):
         self.assertNotIn("30sn Dinle", html)
         lv = (ROOT / "services/live_vision.py").read_text(encoding="utf-8")
         self.assertIn("gereksiz cümleler ASLA kurma", lv)
+
+    def test_v41_version_badge_mascot_toggle_streaming_mail_guide_and_account_auth(self):
+        # 1. Version badge + non-overlapping navbar + Vori on/off toggle + streaming + mail modal + account auth on PC
+        ui_src = (ROOT / "ui.py").read_text(encoding="utf-8")
+        ast.parse(ui_src)
+        for tok in (
+            "self._top_ver_lbl",
+            "def _toggle_mascot_visibility(",
+            "def write_ai_stream_chunk(",
+            "def finish_ai_stream_turn(",
+            "def _open_mail_integration_modal(",
+            "def _ensure_startup_account_gate(",
+            "def _open_account_auth_modal(",
+            "pbkdf2_hmac",
+        ):
+            self.assertIn(tok, ui_src, f"ui.py v4.1 eksik: {tok}")
+
+        mascot_src = (ROOT / "mascot_overlay.py").read_text(encoding="utf-8")
+        ast.parse(mascot_src)
+        self.assertIn("def set_visible(", mascot_src)
+
+        # 2. Simultaneous speaking + writing & check_emails tool in main.py + tool_defs.py
+        main_src = (ROOT / "main.py").read_text(encoding="utf-8")
+        for tok in ("write_ai_stream_chunk", "finish_ai_stream_turn", "on_mascot_visibility_toggle", 'elif name == "check_emails":'):
+            self.assertIn(tok, main_src, f"main.py v4.1 eksik: {tok}")
+        td_src = (ROOT / "tool_defs.py").read_text(encoding="utf-8")
+        ast.parse(td_src)
+        self.assertIn('"name": "check_emails"', td_src)
+
+        # 3. Mail test & Turkish setup guide
+        ms_src = (ROOT / "services/mail_service.py").read_text(encoding="utf-8")
+        ast.parse(ms_src)
+        self.assertIn("MAIL_SETUP_GUIDE_TR", ms_src)
+        self.assertIn("def test_mail_connection(", ms_src)
+
+        # 4. Mobile: top version badge, Vori on/off toggle, Account Creation & Login tabs
+        html = (ROOT / "mobile_ui/index.html").read_text(encoding="utf-8")
+        for tok in ('id="topVerBadge"', "toggleMobileMascotVisibility", "switchMobileAuthTab", "doMobileRegister", 'id="authRegPane"'):
+            self.assertIn(tok, html, f"mobile_ui/index.html v4.1 eksik: {tok}")
 
 
 if __name__ == "__main__":

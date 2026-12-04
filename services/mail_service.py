@@ -206,3 +206,83 @@ def get_unread_emails(max_results: int = 4) -> dict[str, Any]:
         "spoken": spoken,
         "error": err,
     }
+
+
+MAIL_SETUP_GUIDE_TR = """📧 V.O.R.I.O.N E-posta Entegrasyonu — Adım Adım Kurulum Rehberi
+
+V.O.R.I.O.N gelen kutundaki okunmamış e-postaları yalnızca OKUMA (read-only) yetkisiyle kontrol eder ve Günlük Özet dinlemesinde veya "Maillerimi oku" dediğinde sesli özetler.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+YÖNTEM 1 (ÖNERİLEN — 1 DAKİKADA GMAIL KURULUMU)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+1. Tarayıcıda https://myaccount.google.com/security adresine git.
+2. "Google'da oturum açma" altında "2 Adımlı Doğrulama"yı AÇIK hale getir.
+3. Ardından https://myaccount.google.com/apppasswords sayfasını aç.
+4. Uygulama adı kutusuna  VORION  yaz ve "Oluştur" butonuna bas.
+5. Ekranda çıkan 16 haneli şifreyi (ör. abcd efgh ijkl mnop) kopyala.
+6. V.O.R.I.O.N → Ayarlar → "📧 E-posta Entegrasyonu" bölümüne:
+   • E-posta adresini (ör. adin@gmail.com)
+   • 16 haneli Uygulama Şifresini yapıştır (boşluklar otomatik temizlenir).
+7. "✓ Kaydet ve Test Et" butonuna bas — "✅ Bağlandı!" mesajını göreceksin.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+YÖNTEM 2 (OUTLOOK / HOTMAIL / YAHOO / KURUMSAL)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+• Outlook / Hotmail: account.microsoft.com/security → İki aşamalı doğrulama → Uygulama parolası oluştur → aynı kutuya yaz (IMAP sunucusu otomatik outlook.office365.com seçilir).
+• Yahoo: login.yahoo.com → Hesap Güvenliği → Uygulama şifresi oluştur.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+YÖNTEM 3 (GOOGLE İLE BAĞLAN — TEK TIKLA OAUTH2)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+• Ayarlar → "⚙ Gelişmiş API & Drive" bölümünden Google Client ID girip
+  "🔗 Google ile Bağlan" butonuna basarsan Drive + Takvim + Gmail birlikte bağlanır.
+
+💡 İPUCU: Bağladıktan sonra "Gelen maillerimi oku" diyebilir veya Günlük Özet'te "🎧 Dinle" butonuna basabilirsin!
+"""
+
+
+def test_mail_connection(email_addr: str = "", app_password: str = "", imap_host: str = "") -> dict[str, Any]:
+    """E-posta bağlantısını (IMAP veya Gmail OAuth2) canlı test eder ve anlaşılır Türkçe sonuç döndürür."""
+    em = (email_addr or str(get_app_config_value("mail_email", "") or "")).strip()
+    pw = (app_password or str(get_app_config_value("mail_app_password", "") or "")).replace(" ", "").strip()
+    host = (imap_host or str(get_app_config_value("mail_imap_host", "") or "")).strip() or infer_imap_host(em)
+
+    if em and pw:
+        save_mail_imap_config(em, pw, host)
+        try:
+            emails = _fetch_unread_imap(max_results=5)
+            cnt = len(emails)
+            preview = f" (Son: {emails[0]['sender']} — {emails[0]['subject'][:45]})" if emails else ""
+            return {
+                "ok": True,
+                "source": "imap",
+                "unread_count": cnt,
+                "message": f"✅ {em} bağlandı! {cnt} okunmamış e-posta bulundu.{preview}",
+            }
+        except Exception as exc:
+            low = str(exc).lower()
+            if "auth" in low or "invalid" in low or "application-specific" in low or "login" in low:
+                return {
+                    "ok": False,
+                    "message": "❌ Giriş reddedildi. Gmail/Outlook normal şifresi yerine 16 haneli 'Uygulama Şifresi' kullanmalısın (📖 Kurulum Rehberi'ne bak).",
+                }
+            return {"ok": False, "message": f"❌ IMAP bağlantı hatası ({host}): {exc}"}
+
+    # IMAP bilgileri yoksa Google OAuth2 kontrol et
+    try:
+        emails = _fetch_unread_gmail_oauth(max_results=5)
+        if str(get_app_config_value("google_drive_access_token", "") or "").strip():
+            return {
+                "ok": True,
+                "source": "gmail_oauth",
+                "unread_count": len(emails),
+                "message": f"✅ Gmail (Google OAuth2) bağlandı! {len(emails)} okunmamış e-posta var.",
+            }
+    except Exception as exc:
+        return {"ok": False, "message": f"❌ Google OAuth2 Gmail hatası: {exc}"}
+
+    return {
+        "ok": False,
+        "message": "E-posta ve 16 haneli Uygulama Şifresi girin (veya Gelişmiş Ayarlar'dan 'Google ile Bağlan' yapın).",
+    }
+

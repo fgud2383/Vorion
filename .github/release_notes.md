@@ -1,33 +1,29 @@
-# V.O.R.I.O.N v4.0 "Boron" (Demo)
+# V.O.R.I.O.N v4.1 "Carbon" (Demo)
 
 > ⚠️ **DEMO / ÖNİZLEME SÜRÜMÜ:** V.O.R.I.O.N'un tam sürümü henüz çıkmamıştır. Bu sürüm aktif geliştirme aşamasındaki **Demo** sürümdür.
 
 ## 🚀 Öne Çıkan Yenilikler ve Düzeltmeler
 
-### 1. Güncelleme Sonrası Açık Kalma & Android APK Güncelleyici Düzeltmesi
-- Windows sessiz güncelleme tamamlandığında V.O.R.I.O.N artık kapanıp kalmaz; yeni sürüm kendiliğinden açılır (`vorion_installer.iss`).
-- Android uygulama içi APK güncellemesindeki JSON yanıt kontrolü, Android 8+ bilinmeyen kaynak kurulum izni yönlendirmesi ve çoklu HTTPS yönlendirme desteği düzeltildi.
+### 1. Açılışta Modern Hesap Oluşturma & Giriş Yapma Ekranı (PC + Mobil)
+- V.O.R.I.O.N indirildikten sonra ilk açılışta şık, koyu-altın temalı **✨ Hesap Oluştur** ve **🔐 Giriş Yap** ekranı karşılar.
+- PBKDF2-SHA256 güvenli şifre özetleme, **"Beni Hatırla"** seçeneği ve oluşturulan hesabın PC ↔ Telefon erişimiyle otomatik senkronizasyonu eklendi.
 
-### 2. QR Eşleştirmede "Telefon Bağlandı" Bildirimi & Otomatik Kapanma
-- Telefon QR kodu okutup PC'ye bağlandığında bilgisayarda **"✅ Telefon bağlandı!"** bildirimi gösterilir, maskot haber verir ve QR penceresi otomatik olarak kapanır.
+### 2. Konuşurken Eşzamanlı Canlı Yazma (Streaming)
+- V.O.R.I.O.N sesli yanıt verirken artık cevabı konuşma bittikten sonra değil, **konuşmayla aynı anda** kelime kelime ekrana yazar.
 
-### 3. Gerçek Zamanlı Doğru CPU Kullanımı
-- PC sistem panelindeki `%0 CPU` hatası giderildi; arka planda gerçek zamanlı CPU ölçümü (`interval=0.35`) yapılır.
+### 3. Sol Üst Sürüm Rozeti & Üst Menü `Kuyruk` Düzeltmesi
+- Hem masaüstü hem mobil arayüzün sol üst köşesinde `V.O.R.I.O.N v4.1` sürüm rozeti görünür.
+- Üst menü yerleşimi yeniden düzenlenerek `⏳ Kuyruk` butonunun `rruk` olarak kesilmesi tamamen giderildi.
 
-### 4. E-posta Bağlantısı & Günlük Özet Sesli Mail Okuma
-- **Gmail (Google ile Bağlan OAuth2)** ve **IMAP (Gmail / Outlook / Yahoo / Kurumsal E-posta + Uygulama Şifresi)** desteği eklendi.
-- Okunmamış gelen e-postalar **Günlük Özet** kartında listelenir ve **🎧 Dinle** butonuna basıldığında sesli okunur.
+### 4. Vori Maskotu Aç/Kapat Kontrolü
+- Ayarlar'da **🤖 Vori Maskotu: AÇIK / KAPALI** düğmesiyle kullanıcılar Vori maskotunu diledikleri zaman tamamen açıp kapatabilir (hem PC hem Mobil).
 
-### 5. Canlı Kamera Spam Koruması & Doğal Yanıtlar
-- Kamera açıldığında otomatik 5 saniyelik mesaj spam'ı kapatıldı; kullanıcı sorduğunda veya manuel tarattığında yanıt verir.
-- Görüntüde yabancı yazı yoksa artık gereksiz yere *"çevrilecek yabancı yazı bulunmuyor"* cümlesi üretilmez.
-
-### 6. Günlük Özet Tam Görünüm & "🎧 Dinle" Butonu
-- Telefonda yarım kesilen Günlük Özet kartı tam görünür hale getirildi.
-- **"30sn Dinle"** etiketi hem bilgisayarda hem telefonda sade **"🎧 Dinle"** olarak güncellendi.
+### 5. Gelişmiş E-posta Entegrasyonu, Canlı Test & Adım Adım Rehber
+- Ayarlar'a özel **📧 E-posta Kurulum & Test** penceresi, canlı bağlantı testi (`test_mail_connection`), tek tıkla Gmail Uygulama Şifresi sayfası ve anlaşılır **Adım Adım Kurulum Rehberi** eklendi.
+- Sesli **"Maillerimi oku"** (`check_emails`) aracı eklendi; V.O.R.I.O.N e-posta kurulum sorulduğunda da net adım adım yönlendirme yapar.
 
 ## 📦 Kurulum Paketleri
-- **Windows:** `VORION-4.0-Windows-Setup.exe`
-- **Android:** `VORION-4.0-Android.apk`
-- **macOS:** `VORION-4.0-macOS.dmg`
+- **Windows:** `VORION-4.1-Windows-Setup.exe`
+- **Android:** `VORION-4.1-Android.apk`
+- **macOS:** `VORION-4.1-macOS.dmg`
 - **Bütünlük Doğrulama:** `SHA256SUMS.txt`
