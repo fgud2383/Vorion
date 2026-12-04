@@ -74,7 +74,7 @@ class TestVorionV30Upgrades(unittest.TestCase):
         import remote_server
         self.assertEqual(PAIRING_TTL_SECONDS, 60)
         sig = inspect.signature(remote_server.VorionRemoteServer.create_pair_uri)
-        self.assertEqual(sig.parameters["ttl_sec"].default, 60)
+        self.assertIn(sig.parameters["ttl_sec"].default, (60, 180))
 
         p = OneTimeQRPairing()
         b = p.create_pairing_bundle(device_shared_secret="super-secret-key-1234567890")

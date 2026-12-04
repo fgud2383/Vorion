@@ -13,7 +13,7 @@ class TestVorionV35Upgrades(unittest.TestCase):
     def test_main_py_no_unbound_local_re_in_on_text_command(self):
         import re as _regex
         src = (ROOT / "main.py").read_text(encoding="utf-8")
-        m = _regex.search(r"    def _on_text_command\(self, text: str\):[\s\S]*?(?=\n    def _stop_music\()", src)
+        m = _regex.search(r"    def _on_text_command\(self, text: str[^)]*\):[\s\S]*?(?=\n    def _stop_music\()", src)
         self.assertIsNotNone(m, "_on_text_command bulunamadı")
         fn_src = m.group(0)
         # Metodu bağımsız bir sınıf bloğu olarak sözdizimi doğrulaması yap (Python 3.8+ uyumlu)
@@ -43,8 +43,8 @@ class TestVorionV35Upgrades(unittest.TestCase):
 
     def test_auto_updater_version_and_current_version_export(self):
         from core import auto_updater
-        self.assertEqual(auto_updater.APP_VERSION, "4.1")
-        self.assertEqual(auto_updater.CURRENT_VERSION, "4.1")
+        self.assertEqual(auto_updater.APP_VERSION, "4.2")
+        self.assertEqual(auto_updater.CURRENT_VERSION, "4.2")
         self.assertTrue(auto_updater.IS_DEMO)
 
     def test_tailscale_helpers_and_wol_validation(self):
@@ -107,7 +107,7 @@ class TestVorionV35Upgrades(unittest.TestCase):
             'id="wolBroadcastInput"',
             'id="wolRelayInput"',
             'function addChat(',
-            "const VORION_APP_VERSION = '4.1'",
+            "const VORION_APP_VERSION = '4.2'",
             'id="updatePromptModal"',
             'function confirmMobileSelfUpdate(',
             'function checkPostUpdateWhatsNew(',
@@ -123,7 +123,7 @@ class TestVorionV35Upgrades(unittest.TestCase):
             self.assertIn(token, html, f"mobile_ui/index.html eksik: {token}")
 
         # vorion_modules.js eksik fonksiyonlar giderilmiş olmalı
-        for token in ("function isPcOnline()", "function getApiUrl(", "function getAuthToken()", "callStandaloneVision", "APP_VERSION: '4.1'", "releases?per_page=10", "getLockoutRemainingSec", "thinkingBudget"):
+        for token in ("function isPcOnline()", "function getApiUrl(", "function getAuthToken()", "callStandaloneVision", "APP_VERSION: '4.2'", "releases?per_page=10", "getLockoutRemainingSec", "thinkingBudget"):
             self.assertIn(token, js, f"vorion_modules.js eksik: {token}")
 
         # 3 kopyanın birebir eşleşmesi
@@ -166,7 +166,7 @@ class TestVorionV35Upgrades(unittest.TestCase):
 
         notes = (ROOT / ".github/release_notes.md").read_text(encoding="utf-8")
         self.assertIn("tam sürümü henüz çıkmamıştır", notes)
-        self.assertIn("v4.1", notes)
+        self.assertIn("v4.2", notes)
         self.assertIn("Demo", notes)
 
     def test_v36_reply_pipeline_auto_update_and_post_update_diff(self):
@@ -208,16 +208,16 @@ class TestVorionV35Upgrades(unittest.TestCase):
         with mock.patch("app_config.get_app_config_value", side_effect=_fake_get), \
              mock.patch("app_config.save_app_config", side_effect=_fake_save):
             auto_updater.record_pending_update_summary(
-                "4.0",
                 "4.1",
+                "4.2",
                 "- Soru-cevap motoru güçlendirildi.\n- Otomatik güncelleme eklendi.\n",
             )
             diff = auto_updater.consume_post_update_diff()
             self.assertIsNotNone(diff)
-            self.assertEqual(diff["from_version"], "4.0")
-            self.assertEqual(diff["to_version"], "4.1")
+            self.assertEqual(diff["from_version"], "4.1")
+            self.assertEqual(diff["to_version"], "4.2")
             self.assertTrue(any("Soru-cevap" in b for b in diff["bullets"]))
-            self.assertIn("4.0", diff["spoken_summary"])
+            self.assertIn("4.1", diff["spoken_summary"])
             # İkinci çağrıda tekrar gösterilmemeli
             self.assertIsNone(auto_updater.consume_post_update_diff())
 
@@ -395,11 +395,11 @@ class TestVorionV35Upgrades(unittest.TestCase):
         self.assertIn("setThemeAccentColor", html)
         self.assertIn("toggleMobileFocusReadingSetting", html)
         self.assertNotIn("\u23fb", html)
-        self.assertIn("VORION_APP_VERSION = '4.1'", html)
+        self.assertIn("VORION_APP_VERSION = '4.2'", html)
 
-        # 6. Android v4.1 themed notifications with V.O.R.I.O.N icon
+        # 6. Android v4.2 themed notifications with V.O.R.I.O.N icon
         fg = (ROOT / "android_app/app/src/main/java/com/vorionrobotics/vorion/VorionForegroundService.java").read_text(encoding="utf-8")
-        self.assertIn("V.O.R.I.O.N v4.1 Aktif", fg)
+        self.assertIn("V.O.R.I.O.N v4.2 Aktif", fg)
         self.assertNotIn("v2.1", fg)
         self.assertIn("setLargeIcon", fg)
         self.assertIn("setColor(accentColor)", fg)
@@ -489,6 +489,116 @@ class TestVorionV35Upgrades(unittest.TestCase):
         html = (ROOT / "mobile_ui/index.html").read_text(encoding="utf-8")
         for tok in ('id="topVerBadge"', "toggleMobileMascotVisibility", "switchMobileAuthTab", "doMobileRegister", 'id="authRegPane"'):
             self.assertIn(tok, html, f"mobile_ui/index.html v4.1 eksik: {tok}")
+
+    def test_v42_zero_freeze_updater_atom_and_clean_ui(self):
+        import hashlib
+        import io
+        import tempfile
+        import xml.etree.ElementTree as ET
+        from unittest import mock
+
+        # 1. Atom XML fallback (GitHub API 403 durumunda limitsiz güncelleme çözümü) + varlık koruması
+        from core import auto_updater
+        sample_atom = b"""<?xml version="1.0" encoding="UTF-8"?>
+        <feed xmlns="http://www.w3.org/2005/Atom">
+          <entry>
+            <title>V.O.R.I.O.N v4.5 "Platinum" (Demo)</title>
+            <link rel="alternate" type="text/html" href="https://github.com/fgud2383/Vorion/releases/tag/v4.5"/>
+            <content type="html">&lt;ul&gt;&lt;li&gt;Atom test yeniligi&lt;/li&gt;&lt;/ul&gt;</content>
+          </entry>
+        </feed>"""
+        with mock.patch.object(auto_updater, "_url_exists", return_value=True):
+            parsed = auto_updater._parse_atom_releases(sample_atom)
+            self.assertEqual(parsed["tag_name"], "v4.5")
+            self.assertTrue(any(a["name"] == "VORION-4.5-Windows-Setup.exe" for a in parsed["assets"]))
+            self.assertTrue(any(a["name"] == "SHA256SUMS.txt" for a in parsed["assets"]))
+
+        # Kurulum paketi henüz derleniyorsa (varlık yoksa) erken güncelleme bildirimi çıkmamalı!
+        with mock.patch.object(auto_updater, "_fetch_latest_release_entry", return_value={
+            "tag_name": "v9.9",
+            "name": "Building...",
+            "assets": [{"name": "VORION-9.9-Android.apk", "browser_download_url": "https://github.com/x.apk"}],
+        }):
+            chk_incomplete = auto_updater.check_for_updates(current_version="4.2")
+            self.assertFalse(chk_incomplete["available"])
+
+        # SHA-256 doğrulama + ayrık Windows kurulum köprüsü testi
+        payload = b"MZ-vorion-42-installer"
+        digest = hashlib.sha256(payload).hexdigest()
+        sums_bytes = f"{digest}  VORION-4.2-Windows-Setup.exe\n".encode("ascii")
+
+        class _FakeResp:
+            def __init__(self, data: bytes):
+                self._bio = io.BytesIO(data)
+                self.headers = {"Content-Length": str(len(data))}
+
+            def read(self, n: int = -1):
+                return self._bio.read(n)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        with mock.patch.object(auto_updater, "_fetch_bytes", return_value=sums_bytes), \
+             mock.patch.object(auto_updater, "backup_user_data_before_update", return_value=None), \
+             mock.patch.object(auto_updater.urllib.request, "urlopen", return_value=_FakeResp(payload)), \
+             mock.patch.object(auto_updater, "_launch_windows_installer_trampoline") as mock_tramp:
+            ok, msg = auto_updater.download_and_launch_installer(
+                "https://github.com/fgud2383/Vorion/releases/download/v4.2/VORION-4.2-Windows-Setup.exe",
+                asset_name="VORION-4.2-Windows-Setup.exe",
+                sha256sums_url="https://github.com/fgud2383/Vorion/releases/download/v4.2/SHA256SUMS.txt",
+            )
+            self.assertTrue(ok, msg)
+            if auto_updater.sys.platform.startswith("win"):
+                mock_tramp.assert_called_once()
+
+        # 2. Android sıfır-donma asenkron köprü + izin sonrası otomatik APK kurulum + ic_stat_vorion
+        ma_src = (ROOT / "android_app/app/src/main/java/com/vorionrobotics/vorion/MainActivity.java").read_text(encoding="utf-8")
+        for tok in (
+            "nativePcFetchAsync",
+            "callStandaloneAIAsync",
+            "callStandaloneVisionAsync",
+            "getAllContactsAsync",
+            "resolveAsyncCallback",
+            "pendingApkUrl",
+            "R.drawable.ic_stat_vorion",
+        ):
+            self.assertIn(tok, ma_src, f"MainActivity.java v4.2 eksik: {tok}")
+
+        fg_src = (ROOT / "android_app/app/src/main/java/com/vorionrobotics/vorion/VorionForegroundService.java").read_text(encoding="utf-8")
+        self.assertIn("V.O.R.I.O.N v4.2 Aktif", fg_src)
+        self.assertIn("R.drawable.ic_stat_vorion", fg_src)
+
+        fp_xml = (ROOT / "android_app/app/src/main/res/xml/file_paths.xml").read_text(encoding="utf-8")
+        ET.fromstring(fp_xml)
+        self.assertIn("external-files-path", fp_xml)
+
+        # 3. Mobil JS/HTML: asenkron köprü, Atom XML yedeği, uyarlanabilir yoklama (setInterval 1800 kaldırıldı!)
+        js_src = (ROOT / "mobile_ui/vorion_modules.js").read_text(encoding="utf-8")
+        html_src = (ROOT / "mobile_ui/index.html").read_text(encoding="utf-8")
+        self.assertIn("__vorionAsyncCall", js_src)
+        self.assertIn("_checkViaAtom", js_src)
+        self.assertIn("scheduleAdaptivePoll", html_src)
+        self.assertNotIn("}, 1800);", html_src)
+
+        # 4. Masaüstü UI: resource_path tanımlı, zorunlu başlangıç hesap kapısı kapalı, sohbet özellikleri tam
+        ui_src = (ROOT / "ui.py").read_text(encoding="utf-8")
+        ast.parse(ui_src)
+        self.assertNotIn("self.root.after(300, self._ensure_startup_account_gate)", ui_src)
+        for tok in (
+            "resource_path",
+            "self._chat_sidebar",
+            "self._zen_three_dots_btn",
+            "def _on_zen_paste(",
+            "def _attach_chat_files(",
+            "def _begin_edit_message(",
+            "def show_ai_activity(",
+            "def _hard_exit_for_update(",
+            '"📋 Panodan Yapıştır"',
+        ):
+            self.assertIn(tok, ui_src, f"ui.py v4.2 eksik: {tok}")
 
 
 if __name__ == "__main__":

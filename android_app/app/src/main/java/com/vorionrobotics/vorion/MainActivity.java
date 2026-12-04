@@ -76,6 +76,23 @@ public class MainActivity extends AppCompatActivity {
     private TextToSpeech tts;
     private boolean ttsReady = false;
     private long lastPausedMs = 0L;
+    private final java.util.concurrent.ExecutorService bgPool = java.util.concurrent.Executors.newFixedThreadPool(4);
+    private volatile String pendingApkUrl = null;
+    private volatile String pendingApkVer = null;
+
+    private void resolveAsyncCallback(final String reqId, final String rawJson) {
+        if (webView == null || reqId == null || reqId.isEmpty()) return;
+        final String qId = JSONObject.quote(reqId);
+        final String qPayload = JSONObject.quote(rawJson == null ? "{}" : rawJson);
+        runOnUiThread(() -> {
+            if (webView != null) {
+                webView.evaluateJavascript(
+                        "window.__resolveVorionAsync && window.__resolveVorionAsync(" + qId + "," + qPayload + ");",
+                        null
+                );
+            }
+        });
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -534,7 +551,7 @@ public class MainActivity extends AppCompatActivity {
                 } catch (Exception ignored) {}
                 String safeBody = body == null ? "" : body;
                 NotificationCompat.Builder nb = new NotificationCompat.Builder(MainActivity.this, channelId)
-                        .setSmallIcon(R.mipmap.ic_launcher)
+                        .setSmallIcon(R.drawable.ic_stat_vorion)
                         .setColor(getNotificationAccentColor())
                         .setContentTitle(title == null || title.isEmpty() ? "V.O.R.I.O.N" : title)
                         .setContentText(safeBody)
@@ -608,6 +625,44 @@ public class MainActivity extends AppCompatActivity {
         public String callStandaloneVision(String prompt, String imageBase64, String mimeType, String historyJson, String mode) {
             if (secureVault == null) return "{\"ok\":false,\"error\":\"Kasa hazır değil.\"}";
             return secureVault.callGeminiVisionStandalone(prompt, imageBase64, mimeType, historyJson, mode);
+        }
+
+        @JavascriptInterface
+        public String callStandaloneAIAsync(final String reqId, final String prompt, final String historyJson, final String systemPrompt, final boolean searchGrounding) {
+            bgPool.execute(() -> {
+                String out;
+                try {
+                    out = (secureVault == null)
+                            ? "{\"ok\":false,\"error\":\"Kasa hazır değil.\"}"
+                            : secureVault.callGeminiStandalone(prompt, historyJson, systemPrompt, searchGrounding);
+                } catch (Exception e) {
+                    out = "{\"ok\":false,\"error\":\"AI bağlantı hatası.\"}";
+                }
+                resolveAsyncCallback(reqId, out);
+            });
+            return "OK";
+        }
+
+        @JavascriptInterface
+        public String callStandaloneVisionAsync(final String reqId, final String prompt, final String imageBase64, final String mimeType, final String historyJson, final String mode) {
+            bgPool.execute(() -> {
+                String out;
+                try {
+                    out = (secureVault == null)
+                            ? "{\"ok\":false,\"error\":\"Kasa hazır değil.\"}"
+                            : secureVault.callGeminiVisionStandalone(prompt, imageBase64, mimeType, historyJson, mode);
+                } catch (Exception e) {
+                    out = "{\"ok\":false,\"error\":\"Görsel analiz hatası.\"}";
+                }
+                resolveAsyncCallback(reqId, out);
+            });
+            return "OK";
+        }
+
+        @JavascriptInterface
+        public String getAllContactsAsync(final String reqId) {
+            bgPool.execute(() -> resolveAsyncCallback(reqId, getAllContacts()));
+            return "OK";
         }
 
         @JavascriptInterface
@@ -690,6 +745,8 @@ public class MainActivity extends AppCompatActivity {
                 return "{\"ok\":false,\"error\":\"Geçersiz HTTPS APK bağlantısı.\"}";
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !getPackageManager().canRequestPackageInstalls()) {
+                pendingApkUrl = apkUrl.trim();
+                pendingApkVer = newVersion;
                 runOnUiThread(() -> {
                     try {
                         Intent permIntent = new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
@@ -698,37 +755,55 @@ public class MainActivity extends AppCompatActivity {
                         startActivity(permIntent);
                     } catch (Exception ignored) {}
                 });
-                emitApkProgress(-1, "Önce açılan ekrandan 'Bu kaynaktan izin ver' seçeneğini aç, sonra tekrar dokun.");
-                return "{\"ok\":false,\"error\":\"Bilinmeyen uygulama kurulum izni gerekiyor. Açılan ekrandan izin verip tekrar dene.\"}";
+                emitApkProgress(0, "Açılan ekrandan 'Bu kaynaktan izin ver' seçeneğini aç; geri döndüğünde otomatik indirilecek.");
+                return "{\"ok\":true,\"message\":\"İzin ekranı açıldı; onayladığında otomatik başlayacak.\"}";
             }
+            pendingApkUrl = null;
+            pendingApkVer = null;
             final String urlStr = apkUrl.trim();
             final String safeVer = (newVersion == null ? "latest" : newVersion.replaceAll("[^0-9A-Za-z._-]", ""));
             new Thread(() -> {
                 java.net.HttpURLConnection conn = null;
                 try {
-                    emitApkProgress(5, "Yeni sürüm (v" + safeVer + ") indiriliyor...");
-                    java.io.File dir = new java.io.File(getCacheDir(), "updates");
-                    if (!dir.exists()) dir.mkdirs();
-                    java.io.File outFile = new java.io.File(dir, "VORION-" + safeVer + ".apk");
+                    emitApkProgress(4, "Yeni sürüm (v" + safeVer + ") indiriliyor...");
+                    java.io.File baseDir = getExternalFilesDir("updates");
+                    if (baseDir == null) {
+                        baseDir = new java.io.File(getCacheDir(), "updates");
+                    }
+                    if (!baseDir.exists()) baseDir.mkdirs();
+                    java.io.File[] oldFiles = baseDir.listFiles();
+                    if (oldFiles != null) {
+                        for (java.io.File f : oldFiles) {
+                            if (f != null && f.isFile() && f.getName().endsWith(".apk")) {
+                                try { f.delete(); } catch (Exception ignored) {}
+                            }
+                        }
+                    }
+                    java.io.File outFile = new java.io.File(baseDir, "VORION-" + safeVer + ".apk");
 
                     String currentUrl = urlStr;
                     int code = -1;
-                    for (int hop = 0; hop < 6; hop++) {
+                    for (int hop = 0; hop < 8; hop++) {
                         conn = (java.net.HttpURLConnection) new java.net.URL(currentUrl).openConnection();
                         conn.setInstanceFollowRedirects(false);
                         conn.setConnectTimeout(15000);
                         conn.setReadTimeout(90000);
-                        conn.setRequestProperty("User-Agent", "VORION-Android-Updater/4.0");
+                        conn.setRequestProperty("User-Agent", "VORION-Android-Updater/4.2");
                         conn.setRequestProperty("Accept", "application/octet-stream, */*");
                         code = conn.getResponseCode();
                         if (code >= 300 && code < 400) {
                             String loc = conn.getHeaderField("Location");
                             conn.disconnect();
-                            if (loc == null || !loc.startsWith("https://")) {
+                            if (loc == null || loc.trim().isEmpty()) {
                                 emitApkProgress(-1, "Güvenli indirme yönlendirmesi alınamadı.");
                                 return;
                             }
-                            currentUrl = loc;
+                            String resolved = new java.net.URL(new java.net.URL(currentUrl), loc.trim()).toString();
+                            if (!resolved.startsWith("https://")) {
+                                emitApkProgress(-1, "Güvenlik: HTTPS dışı yönlendirme engellendi.");
+                                return;
+                            }
+                            currentUrl = resolved;
                             continue;
                         }
                         break;
@@ -739,20 +814,21 @@ public class MainActivity extends AppCompatActivity {
                     }
                     long total = conn.getContentLengthLong();
                     long read = 0;
-                    int lastPct = 5;
+                    int lastPct = 4;
                     long lastEmitMs = System.currentTimeMillis();
                     try (java.io.InputStream is = conn.getInputStream();
                          java.io.FileOutputStream fos = new java.io.FileOutputStream(outFile)) {
-                        byte[] buf = new byte[16384];
+                        byte[] buf = new byte[32768];
                         int n;
                         while ((n = is.read(buf)) > 0) {
                             fos.write(buf, 0, n);
                             read += n;
                             if (total > 0) {
                                 int pct = (int) Math.min(98, (read * 100L) / total);
-                                if (pct >= lastPct + 5) {
+                                if (pct >= lastPct + 4) {
                                     lastPct = pct;
-                                    emitApkProgress(pct, "İndiriliyor... %" + pct);
+                                    String mb = String.format(Locale.US, "%.1f / %.1f MB", read / 1048576.0, total / 1048576.0);
+                                    emitApkProgress(pct, "İndiriliyor... %" + pct + " (" + mb + ")");
                                 }
                             } else if (System.currentTimeMillis() - lastEmitMs > 600) {
                                 lastEmitMs = System.currentTimeMillis();
@@ -764,6 +840,7 @@ public class MainActivity extends AppCompatActivity {
                         emitApkProgress(-1, "İndirilen APK dosyası eksik görünüyor, tekrar dene.");
                         return;
                     }
+                    try { outFile.setReadable(true, false); } catch (Exception ignored) {}
                     emitApkProgress(100, "İndirme tamamlandı, kurulum açılıyor...");
                     Uri contentUri = FileProvider.getUriForFile(
                             MainActivity.this,
@@ -839,7 +916,7 @@ public class MainActivity extends AppCompatActivity {
                             largeLogo = BitmapFactory.decodeResource(getResources(), R.mipmap.ic_launcher);
                         } catch (Exception ignored) {}
                         NotificationCompat.Builder nb = new NotificationCompat.Builder(MainActivity.this, chId)
-                                .setSmallIcon(R.mipmap.ic_launcher)
+                                .setSmallIcon(R.drawable.ic_stat_vorion)
                                 .setColor(getNotificationAccentColor())
                                 .setContentTitle(t)
                                 .setContentText(b)
@@ -890,6 +967,21 @@ public class MainActivity extends AppCompatActivity {
          */
         @JavascriptInterface
         public String nativePcFetch(String targetUrl, String method, String bodyJson, String authToken) {
+            return nativePcFetchInternal(targetUrl, method, bodyJson, authToken, 2800, 12000);
+        }
+
+        @JavascriptInterface
+        public String nativePcFetchAsync(final String reqId, final String targetUrl, final String method, final String bodyJson, final String authToken, final int timeoutMs) {
+            final int cTimeout = Math.max(900, Math.min(4000, timeoutMs > 0 ? timeoutMs : 2500));
+            final int rTimeout = Math.max(2500, Math.min(18000, timeoutMs > 0 ? timeoutMs * 2 : 10000));
+            bgPool.execute(() -> {
+                String res = nativePcFetchInternal(targetUrl, method, bodyJson, authToken, cTimeout, rTimeout);
+                resolveAsyncCallback(reqId, res);
+            });
+            return "OK";
+        }
+
+        private String nativePcFetchInternal(String targetUrl, String method, String bodyJson, String authToken, int connectTimeoutMs, int readTimeoutMs) {
             try {
                 if (targetUrl == null || !isAllowedPcEndpoint(targetUrl.trim())) {
                     return new JSONObject().put("ok", false).put("status", 403)
@@ -899,8 +991,8 @@ public class MainActivity extends AppCompatActivity {
                 HttpURLConnection conn = (HttpURLConnection) url.openConnection();
                 String m = (method != null && !method.trim().isEmpty()) ? method.trim().toUpperCase(Locale.US) : "GET";
                 conn.setRequestMethod(m);
-                conn.setConnectTimeout(4500);
-                conn.setReadTimeout(14000);
+                conn.setConnectTimeout(connectTimeoutMs);
+                conn.setReadTimeout(readTimeoutMs);
                 conn.setUseCaches(false);
                 conn.setRequestProperty("Accept", "application/json");
                 conn.setRequestProperty("Connection", "keep-alive");
@@ -1002,6 +1094,13 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (pendingApkUrl != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && getPackageManager().canRequestPackageInstalls()) {
+            final String u = pendingApkUrl;
+            final String v = pendingApkVer;
+            pendingApkUrl = null;
+            pendingApkVer = null;
+            new WebAppBridge().downloadAndInstallApk(u, v);
+        }
         if (lastPausedMs > 0L && webView != null) {
             long awaySec = Math.max(0L, (System.currentTimeMillis() - lastPausedMs) / 1000L);
             lastPausedMs = 0L;

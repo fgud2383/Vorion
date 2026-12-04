@@ -1,59 +1,36 @@
 """
-V.O.R.I.O.N — Sessiz Otomatik Güncelleme Kontrolcüsü (v2.5.0)
-GitHub Releases API üzerinden yeni sürüm kontrolü yapar; arayüzü bloklamaz.
+V.O.R.I.O.N — Sessiz Otomatik Güncelleme Kontrolcüsü (v4.2)
+GitHub Releases API + Limitsiz Atom XML yedeği üzerinden yeni sürüm kontrolü yapar;
+yalnızca hedef kurulum dosyası (.exe/.dmg) yayında olduğunda bildirim üretir.
 """
 
 from __future__ import annotations
 
-import json
-import ssl
-import urllib.request
+import sys
 from typing import Any
 
-GITHUB_RELEASES_API = "https://api.github.com/repos/fgud2383/Vorion/releases?per_page=10"
+from core import auto_updater
+
+GITHUB_RELEASES_API = f"https://api.github.com/repos/{auto_updater.GITHUB_REPO}/releases?per_page=10"
 GITHUB_LATEST_RELEASE_API = GITHUB_RELEASES_API
 
 
 def _parse_version(ver: str) -> tuple[int, ...]:
-    clean = str(ver or "0.0.0").strip().lstrip("vV")
-    nums: list[int] = []
-    for part in clean.split("."):
-        digits = "".join(ch for ch in part if ch.isdigit())
-        nums.append(int(digits) if digits else 0)
-    while len(nums) < 3:
-        nums.append(0)
-    return tuple(nums[:4])
+    return auto_updater._parse_ver(ver)
 
 
-def _fetch_latest_json(timeout: float = 6.0) -> dict[str, Any]:
-    """Demo (prerelease) dahil en yüksek sürümlü taslak-olmayan GitHub sürümünü getirir."""
-    req = urllib.request.Request(
-        GITHUB_RELEASES_API,
-        headers={
-            "User-Agent": "VORION-UpdateChecker/3.6",
-            "Accept": "application/vnd.github+json",
-        },
-    )
-    ctx = ssl._create_unverified_context()
-    with urllib.request.urlopen(req, context=ctx, timeout=timeout) as resp:
-        parsed = json.loads(resp.read(1_000_000).decode("utf-8", errors="replace"))
-    if isinstance(parsed, dict):
-        return parsed
-    if isinstance(parsed, list):
-        candidates = [r for r in parsed if isinstance(r, dict) and not r.get("draft")]
-        if candidates:
-            candidates.sort(key=lambda r: _parse_version(str(r.get("tag_name") or "")), reverse=True)
-            return candidates[0]
-    return {}
+def _fetch_latest_json(timeout: float = 8.0) -> dict[str, Any]:
+    """Demo (prerelease) dahil en yüksek sürümlü GitHub sürümünü getirir (API + Atom XML yedekli)."""
+    return auto_updater._fetch_latest_release_entry()
 
 
 def check_latest(current_version: str) -> dict[str, Any]:
-    """GitHub Releases API üzerinden (Demo sürümler dahil) en yeni sürümü kontrol eder."""
+    """GitHub Releases API (veya 403 hız sınırında Atom XML) üzerinden en yeni hazır sürümü kontrol eder."""
     try:
-        data = _fetch_latest_json(timeout=6.0)
+        data = _fetch_latest_json(timeout=8.0)
         latest = str(data.get("tag_name") or "").strip().lstrip("vV")
         title = str(data.get("name") or f"V.O.R.I.O.N v{latest}").strip()
-        html_url = str(data.get("html_url") or "https://github.com/fgud2383/Vorion/releases").strip()
+        html_url = str(data.get("html_url") or f"https://github.com/{auto_updater.GITHUB_REPO}/releases").strip()
         notes = str(data.get("body") or "").strip()[:1800]
 
         win_url = ""
@@ -77,7 +54,12 @@ def check_latest(current_version: str) -> dict[str, Any]:
                 dmg_url = dl
                 dmg_name = name
 
-        update_available = bool(latest) and _parse_version(latest) > _parse_version(current_version)
+        has_platform_binary = bool(dmg_url) if sys.platform == "darwin" else bool(win_url)
+        update_available = (
+            bool(latest)
+            and _parse_version(latest) > _parse_version(current_version)
+            and has_platform_binary
+        )
         return {
             "ok": True,
             "update_available": update_available,
@@ -100,7 +82,7 @@ def check_latest(current_version: str) -> dict[str, Any]:
             "update_available": False,
             "current": str(current_version or ""),
             "latest": str(current_version or ""),
-            "url": "https://github.com/fgud2383/Vorion/releases",
+            "url": f"https://github.com/{auto_updater.GITHUB_REPO}/releases",
             "download_url_windows": "",
             "notes": "",
             "error": str(exc),

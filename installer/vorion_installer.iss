@@ -2,7 +2,7 @@
 ; Cikti: installer\Output\VORION-1.0.0-Windows-Setup.exe
 
 #define MyAppName "VORION"
-#define MyAppVersion "4.1"
+#define MyAppVersion "4.2"
 #define MyAppPublisher "Vorion Robotics"
 #define MyAppURL "https://www.instagram.com/vorionrobotics/"
 #define MyAppExeName "VORION.exe"

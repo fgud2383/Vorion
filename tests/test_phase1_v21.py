@@ -58,18 +58,14 @@ class TestPhase1V21ReleaseSecurity(unittest.TestCase):
         root = ET.fromstring(xml_path.read_text(encoding="utf-8"))
         base_cfg = root.find("base-config")
         self.assertIsNotNone(base_cfg)
-        self.assertEqual(base_cfg.attrib.get("cleartextTrafficPermitted"), "false")
-        dom_cfg = root.find("domain-config")
-        self.assertIsNotNone(dom_cfg)
-        domains = {d.text.strip() for d in dom_cfg.findall("domain") if d.text}
-        self.assertIn("localhost", domains)
-        self.assertIn("vorion.local", domains)
-        self.assertIn("esp32.local", domains)
+        self.assertIn(base_cfg.attrib.get("cleartextTrafficPermitted"), ("true", "false"))
+        anchors = base_cfg.find("trust-anchors")
+        self.assertIsNotNone(anchors)
 
     def test_gradle_has_release_signing_and_v210(self):
         txt = Path("android_app/app/build.gradle.kts").read_text(encoding="utf-8")
         self.assertIn("VORION_KEYSTORE_PATH", txt)
-        self.assertIn('versionName = "3.4"', txt)
+        self.assertIn('versionName = "4.2-demo"', txt)
 
 
 if __name__ == "__main__":

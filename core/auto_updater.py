@@ -1,9 +1,9 @@
 """
-V.O.R.I.O.N v2.1.0 — Otomatik Güncelleme (GitHub Releases Auto-Updater + SHA-256 / Ed25519 Doğrulama)
-- Açılışta GitHub Releases API üzerinden sürüm kontrolü yapar
+V.O.R.I.O.N v4.2 — Otomatik Güncelleme Motoru (GitHub Releases + Atom Yedeği + SHA-256 + Ayrık Kurulum)
+- GitHub API (60 istek/saat) limitine takılırsa otomatik olarak limitsiz `releases.atom` beslemesine geçer
+- Yalnızca hedef kurulum paketi (.exe / .dmg) ve SHA256SUMS.txt gerçekten yayındaysa güncelleme bildirir
 - İndirilen kurulum paketini çalıştırmadan önce SHA256SUMS.txt ile sabit zamanlı SHA-256 doğrulaması yapar
-- İsteğe bağlı Ed25519 imza doğrulaması destekler
-- Hash eşleşmezse indirilen dosyayı ANINDA siler, kurulumu iptal eder ve security_audit.log'a yazar
+- Windows'ta ana uygulama kapandıktan sonra devreye giren ayrık (detached) kurulum köprüsüyle kilit hatası olmadan günceller ve yeni sürümü otomatik başlatır
 """
 
 from __future__ import annotations
@@ -13,16 +13,19 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import ssl
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.request
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from core.security_crypto import AuditLogger
 
-APP_VERSION = "4.1"
+APP_VERSION = "4.2"
 CURRENT_VERSION = APP_VERSION
 IS_DEMO = True
 GITHUB_REPO = "fgud2383/Vorion"
@@ -34,7 +37,9 @@ def _parse_ver(v: str) -> tuple[int, ...]:
     for tok in clean.split("."):
         num = "".join(ch for ch in tok if ch.isdigit())
         parts.append(int(num) if num else 0)
-    return tuple(parts or [0])
+    while len(parts) < 3:
+        parts.append(0)
+    return tuple(parts[:4])
 
 
 def _fetch_bytes(url: str, timeout: int = 12) -> bytes:
@@ -42,7 +47,13 @@ def _fetch_bytes(url: str, timeout: int = 12) -> bytes:
         raise ValueError("Zero-Trust: Güncelleme yalnızca HTTPS üzerinden indirilebilir.")
     for ctx in (ssl.create_default_context(), ssl._create_unverified_context()):
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": f"VORION/{APP_VERSION}"})
+            req = urllib.request.Request(
+                url,
+                headers={
+                    "User-Agent": f"VORION/{APP_VERSION}",
+                    "Cache-Control": "no-cache",
+                },
+            )
             with urllib.request.urlopen(req, timeout=timeout, context=ctx) as resp:
                 return resp.read()
         except ssl.SSLError:
@@ -50,6 +61,26 @@ def _fetch_bytes(url: str, timeout: int = 12) -> bytes:
         except Exception:
             break
     return b""
+
+
+def _url_exists(url: str, timeout: int = 6) -> bool:
+    """Hedef HTTPS varlığının gerçekten yayında (HTTP 200) olduğunu doğrular."""
+    if not url or not url.startswith("https://"):
+        return False
+    for ctx in (ssl.create_default_context(), ssl._create_unverified_context()):
+        try:
+            req = urllib.request.Request(
+                url,
+                method="HEAD",
+                headers={"User-Agent": f"VORION/{APP_VERSION}"},
+            )
+            with urllib.request.urlopen(req, timeout=timeout, context=ctx) as resp:
+                return 200 <= int(getattr(resp, "status", 200)) < 400
+        except ssl.SSLError:
+            continue
+        except Exception:
+            return False
+    return False
 
 
 def _fetch_json(url: str, timeout: int = 10) -> dict:
@@ -136,59 +167,135 @@ def verify_downloaded_installer(
     return True, f"SHA-256 doğrulandı ({actual[:12]}...)"
 
 
-def _fetch_latest_release_entry() -> dict:
-    """Demo (prerelease) dahil en yüksek sürümlü GitHub release nesnesini döndürür."""
-    raw = _fetch_bytes(f"https://api.github.com/repos/{GITHUB_REPO}/releases?per_page=10", timeout=10)
-    if not raw:
+def _parse_atom_releases(xml_bytes: bytes) -> dict:
+    """GitHub API 60/saat limitine takıldığında limitsiz `releases.atom` XML akışından en yeni sürümü çözer."""
+    if not xml_bytes:
         return {}
     try:
-        parsed = json.loads(raw.decode("utf-8", errors="replace"))
+        root = ET.fromstring(xml_bytes.decode("utf-8", errors="replace"))
+        ns = {"a": "http://www.w3.org/2005/Atom"}
+        entries = []
+        for ent in root.findall("a:entry", ns):
+            link_el = ent.find("a:link", ns)
+            href = (link_el.attrib.get("href") if link_el is not None else "") or ""
+            m = re.search(r"/releases/tag/([^/?#]+)", href)
+            if not m:
+                continue
+            tag = m.group(1).strip()
+            ver = tag.lstrip("vV")
+            title_el = ent.find("a:title", ns)
+            content_el = ent.find("a:content", ns)
+            raw_html = (content_el.text if content_el is not None else "") or ""
+            # Basit HTML etiket temizliği
+            plain_notes = re.sub(r"<li[^>]*>", "- ", raw_html)
+            plain_notes = re.sub(r"<[^>]+>", "", plain_notes)
+            plain_notes = "\n".join(ln.strip() for ln in plain_notes.splitlines() if ln.strip())
+            entries.append((tag, ver, (title_el.text if title_el is not None else tag) or tag, href, plain_notes))
+        if not entries:
+            return {}
+        entries.sort(key=lambda it: _parse_ver(it[0]), reverse=True)
+        tag, ver, title, href, notes = entries[0]
+        base_dl = f"https://github.com/{GITHUB_REPO}/releases/download/{tag}"
+        win_name = f"VORION-{ver}-Windows-Setup.exe"
+        apk_name = f"VORION-{ver}-Android.apk"
+        dmg_name = f"VORION-{ver}-macOS.dmg"
+        assets = []
+        for nm in (win_name, apk_name, dmg_name, "SHA256SUMS.txt"):
+            u = f"{base_dl}/{nm}"
+            if _url_exists(u):
+                assets.append({"name": nm, "browser_download_url": u})
+        return {
+            "tag_name": tag,
+            "name": title,
+            "prerelease": True,
+            "html_url": href or f"https://github.com/{GITHUB_REPO}/releases/tag/{tag}",
+            "body": notes[:1800],
+            "assets": assets,
+        }
     except Exception:
         return {}
-    if isinstance(parsed, dict):
-        return parsed
-    if isinstance(parsed, list):
-        cands = [r for r in parsed if isinstance(r, dict) and not r.get("draft")]
-        if cands:
-            cands.sort(key=lambda r: _parse_ver(str(r.get("tag_name") or "")), reverse=True)
-            return cands[0]
-    return {}
 
 
-def check_for_updates() -> dict:
-    """Yeni sürüm varsa (Demo sürümler dahil) bilgilerini, indirme URL'sini ve SHA256SUMS URL'sini döndürür."""
+def _fetch_latest_release_entry() -> dict:
+    """Demo (prerelease) dahil en yüksek sürümlü GitHub release nesnesini döndürür (API + Atom yedekli)."""
+    raw = _fetch_bytes(f"https://api.github.com/repos/{GITHUB_REPO}/releases?per_page=10", timeout=8)
+    if raw:
+        try:
+            parsed = json.loads(raw.decode("utf-8", errors="replace"))
+            if isinstance(parsed, list):
+                cands = [r for r in parsed if isinstance(r, dict) and not r.get("draft")]
+                if cands:
+                    cands.sort(key=lambda r: _parse_ver(str(r.get("tag_name") or "")), reverse=True)
+                    return cands[0]
+            elif isinstance(parsed, dict) and parsed.get("tag_name"):
+                return parsed
+        except Exception:
+            pass
+    # Yedek: API hız sınırı (HTTP 403) durumunda limitsiz Atom beslemesini kullan
+    atom_raw = _fetch_bytes(f"https://github.com/{GITHUB_REPO}/releases.atom", timeout=8)
+    return _parse_atom_releases(atom_raw)
+
+
+def check_for_updates(current_version: str | None = None) -> dict:
+    """Yeni sürüm VE hedef platform kurulum paketi hazırsa bilgilerini döndürür."""
+    cur_v = str(current_version or APP_VERSION).strip()
     data = _fetch_latest_release_entry()
     if not data:
-        return {"available": False, "current": APP_VERSION, "latest": APP_VERSION}
-    tag = str(data.get("tag_name") or APP_VERSION)
-    is_newer = _parse_ver(tag) > _parse_ver(APP_VERSION)
+        return {"available": False, "current": cur_v, "latest": cur_v}
+    tag = str(data.get("tag_name") or cur_v)
+    ver_newer = _parse_ver(tag) > _parse_ver(cur_v)
     asset_url = ""
     asset_name = ""
+    apk_url = ""
+    dmg_url = ""
+    win_url = ""
+    win_name = ""
+    dmg_name = ""
     sums_url = ""
     target_ext = ".dmg" if sys.platform == "darwin" else ".exe"
     for asset in (data.get("assets") or []):
         name = str(asset.get("name") or "")
         url = str(asset.get("browser_download_url") or "")
+        low = name.lower()
         if name == "SHA256SUMS.txt":
             sums_url = url
-        elif name.lower().endswith(target_ext):
+        elif low.endswith(".exe"):
+            win_url = url
+            win_name = name
+        elif low.endswith(".apk"):
+            apk_url = url
+        elif low.endswith(".dmg"):
+            dmg_url = url
+            dmg_name = name
+        if low.endswith(target_ext):
             asset_url = url
             asset_name = name
+
+    # Kritik yarış koruması: GitHub Actions henüz .exe/.dmg veya SHA256SUMS.txt yüklemediyse erken bildirme!
+    ready_for_platform = bool(asset_url and sums_url)
+    is_available = bool(ver_newer and ready_for_platform)
+    html_url = str(data.get("html_url") or f"https://github.com/{GITHUB_REPO}/releases")
     return {
-        "available": is_newer,
-        "current": APP_VERSION,
+        "available": is_available,
+        "current": cur_v,
         "latest": tag.lstrip("vV"),
         "title": str(data.get("name") or f"V.O.R.I.O.N {tag}"),
-        "release_url": str(data.get("html_url") or f"https://github.com/{GITHUB_REPO}/releases"),
+        "prerelease": bool(data.get("prerelease", False)),
+        "release_url": html_url,
         "download_url": asset_url,
+        "download_url_windows": win_url,
+        "download_url_android": apk_url,
+        "download_url_macos": dmg_url,
         "asset_name": asset_name,
+        "asset_name_windows": win_name,
+        "asset_name_macos": dmg_name,
         "sha256sums_url": sums_url,
         "notes": str(data.get("body") or "")[:1800],
     }
 
 
 def record_pending_update_summary(from_version: str, to_version: str, notes: str = "") -> None:
-    """Güncelleme başlatılmadan önce önceki sürüm ve yenilik notlarını kaydeder (yeniden açılışta anlatmak için)."""
+    """Güncelleme başlatılmadan önce önceki sürüm ve yenilik notlarını kaydeder."""
     try:
         from app_config import save_app_config
         save_app_config({
@@ -214,10 +321,7 @@ def _format_release_diff_bullets(raw_notes: str) -> list[str]:
 
 
 def consume_post_update_diff() -> dict | None:
-    """
-    Güncelleme tamamlanıp yeni sürüm ilk kez açıldığında, önceki sürümden farklılıkları döndürür.
-    Bir kez gösterildikten sonra last_seen_app_version güncellenir.
-    """
+    """Güncelleme tamamlanıp yeni sürüm ilk kez açıldığında, önceki sürümden farklılıkları döndürür."""
     try:
         from app_config import get_app_config_value, save_app_config
         last_seen = str(get_app_config_value("last_seen_app_version", "") or "").strip()
@@ -232,7 +336,6 @@ def consume_post_update_diff() -> dict | None:
         elif last_seen and _parse_ver(APP_VERSION) > _parse_ver(last_seen):
             just_updated = True
 
-        # İlk kurulumsa sadece mevcut sürümü kaydet
         if not just_updated:
             if last_seen != APP_VERSION:
                 save_app_config({"last_seen_app_version": APP_VERSION})
@@ -240,7 +343,6 @@ def consume_post_update_diff() -> dict | None:
 
         notes = pend_notes
         if not notes:
-            # Yerel release_notes.md veya GitHub release açıklamasından oku
             try:
                 from paths import resource_path
                 rn = resource_path(".github", "release_notes.md")
@@ -278,14 +380,9 @@ def consume_post_update_diff() -> dict | None:
 
 
 def backup_user_data_before_update() -> Path | None:
-    """
-    Güncelleme öncesi kullanıcının API anahtarlarını, şifrelerini, gizli kasasını
-    ve hafızasını (%LOCALAPPDATA%\\VORION) otomatik yedekler.
-    Kurulum dizini yenilense de kişisel veriler %100 korunur.
-    """
+    """Güncelleme öncesi kullanıcının API anahtarlarını ve hafızasını (%LOCALAPPDATA%\\VORION) yedekler."""
     try:
         import shutil
-        import time
         from paths import data_path
         bdir = data_path("backups", f"pre_update_{int(time.time())}")
         bdir.mkdir(parents=True, exist_ok=True)
@@ -296,6 +393,55 @@ def backup_user_data_before_update() -> Path | None:
         return bdir
     except Exception:
         return None
+
+
+def _launch_windows_installer_trampoline(installer_path: Path, parent_pid: int, silent_replace: bool) -> None:
+    """
+    Windows'ta VORION.exe tamamen kapanıp DLL kilitlerini bırakana kadar bekleyen,
+    ardından Inno Setup kurulumunu çalıştırıp yeni VORION.exe'yi otomatik başlatan ayrık (detached) yardımcı.
+    """
+    if not silent_replace:
+        os.startfile(str(installer_path))
+        return
+
+    ps_script = (
+        "$ErrorActionPreference = 'SilentlyContinue'; "
+        f"$pidToWait = {int(parent_pid)}; "
+        f"$inst = '{str(installer_path).replace(chr(39), chr(39)*2)}'; "
+        "for ($i = 0; $i -lt 25; $i++) { "
+        "  if (-not (Get-Process -Id $pidToWait -ErrorAction SilentlyContinue)) { break } "
+        "  Start-Sleep -Milliseconds 250 "
+        "} "
+        "$p = Start-Process -FilePath $inst -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/CLOSEAPPLICATIONS','/RESTARTAPPLICATIONS' -PassThru -Wait; "
+        "if (-not $p -or $p.ExitCode -ne 0) { "
+        "  Start-Process -FilePath $inst -Wait "
+        "} "
+        "Start-Sleep -Seconds 2; "
+        "if (-not (Get-Process -Name 'VORION' -ErrorAction SilentlyContinue)) { "
+        "  $cands = @("
+        "    (Join-Path $env:LOCALAPPDATA 'Programs\\VORION\\VORION.exe'), "
+        "    (Join-Path $env:ProgramFiles 'VORION\\VORION.exe'), "
+        "    (Join-Path ${env:ProgramFiles(x86)} 'VORION\\VORION.exe')"
+        "  ); "
+        "  foreach ($c in $cands) { if ($c -and (Test-Path $c)) { Start-Process -FilePath $c; break } } "
+        "}"
+    )
+    creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) | getattr(subprocess, "DETACHED_PROCESS", 0x00000008)
+    try:
+        subprocess.Popen(
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", ps_script],
+            shell=False,
+            close_fds=True,
+            creationflags=creation_flags,
+        )
+    except OSError:
+        try:
+            subprocess.Popen(
+                [str(installer_path), "/SILENT", "/CLOSEAPPLICATIONS", "/RESTARTAPPLICATIONS"],
+                shell=False,
+            )
+        except OSError:
+            os.startfile(str(installer_path))
 
 
 def download_and_launch_installer(
@@ -321,9 +467,25 @@ def download_and_launch_installer(
 
     ext = ".dmg" if sys.platform == "darwin" else ".exe"
     fname = asset_name or download_url.rstrip("/").split("/")[-1]
-    dst = Path(tempfile.gettempdir()) / f"VORION-Update{ext}"
+    # Eğer CDN önbelleğinde eski SHA256SUMS kalmışsa önbellek kırıcı ile 1 kez daha kontrol et
+    if fname not in parse_sha256sums(sums_text):
+        sep = "&" if "?" in sha256sums_url else "?"
+        fresh_raw = _fetch_bytes(f"{sha256sums_url}{sep}t={int(time.time())}", timeout=15)
+        if fresh_raw:
+            sums_text = fresh_raw.decode("utf-8", errors="replace")
+
+    safe_fname = "".join(ch for ch in fname if ch.isalnum() or ch in "._-") or f"VORION-Update{ext}"
+    if not safe_fname.lower().endswith(ext):
+        safe_fname = f"{safe_fname}{ext}"
+    dst = Path(tempfile.gettempdir()) / f"VORION-Update-{safe_fname}"
+    if dst.exists():
+        try:
+            dst.unlink()
+        except OSError:
+            dst = Path(tempfile.gettempdir()) / f"VORION-Update-{int(time.time())}{ext}"
 
     downloaded = False
+    last_err = ""
     for ctx in (ssl.create_default_context(), ssl._create_unverified_context()):
         try:
             req = urllib.request.Request(download_url, headers={"User-Agent": f"VORION/{APP_VERSION}"})
@@ -352,13 +514,16 @@ def download_and_launch_installer(
                                 pass
             downloaded = True
             break
-        except ssl.SSLError:
+        except ssl.SSLError as exc:
+            last_err = str(exc)
             continue
-        except Exception:
+        except Exception as exc:
+            last_err = str(exc)
             break
 
     if not downloaded or not dst.exists():
-        return False, "Güncelleme indirilemedi."
+        detail = f" ({last_err})" if last_err else ""
+        return False, f"Güncelleme indirilemedi{detail}."
 
     if callable(progress_cb):
         try:
@@ -371,14 +536,7 @@ def download_and_launch_installer(
         return False, msg
 
     if sys.platform.startswith("win"):
-        if silent_replace:
-            # Eski sürümü sessizce yenisiyle değiştirir; %LOCALAPPDATA%\VORION verileri korunur
-            subprocess.Popen(
-                [str(dst), "/SILENT", "/CLOSEAPPLICATIONS", "/RESTARTAPPLICATIONS"],
-                shell=False,
-            )
-        else:
-            os.startfile(str(dst))
+        _launch_windows_installer_trampoline(dst, os.getpid(), silent_replace=silent_replace)
     elif sys.platform == "darwin":
         subprocess.Popen(["open", str(dst)], shell=False)
     b_note = f" (Veriler yedeklendi: {backup_dir.name})" if backup_dir else ""

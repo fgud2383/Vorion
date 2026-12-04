@@ -25,6 +25,36 @@
     try { return raw ? JSON.parse(raw) : fallback; } catch (e) { return fallback; }
   }
 
+  // Android WebView ana iş parçacığını ASLA dondurmayan asenkron Java köprüsü
+  const _asyncPending = new Map();
+  let _asyncSeq = 0;
+  global.__resolveVorionAsync = function (reqId, rawPayload) {
+    const entry = _asyncPending.get(reqId);
+    if (!entry) return;
+    _asyncPending.delete(reqId);
+    clearTimeout(entry.tid);
+    entry.resolve(typeof rawPayload === 'string' ? rawPayload : JSON.stringify(rawPayload || {}));
+  };
+  global.__vorionAsyncCall = function (starterFn, timeoutMs = 22000) {
+    return new Promise((resolve) => {
+      const reqId = 'vr_' + (++_asyncSeq) + '_' + Date.now();
+      const tid = setTimeout(() => {
+        if (_asyncPending.has(reqId)) {
+          _asyncPending.delete(reqId);
+          resolve('{"ok":false,"status":0,"error":"Zaman aşımı"}');
+        }
+      }, timeoutMs);
+      _asyncPending.set(reqId, { resolve, tid });
+      try {
+        starterFn(reqId);
+      } catch (e) {
+        clearTimeout(tid);
+        _asyncPending.delete(reqId);
+        resolve('{"ok":false,"status":0,"error":"Köprü hatası"}');
+      }
+    });
+  };
+
   function escapeHtml(s) {
     return String(s || '')
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -346,6 +376,18 @@
     const sysPrompt = expert.buildSystemPrompt();
     const grounding = useSearch === null ? searchGrounding.isEnabled() : !!useSearch;
 
+    if (global.VorionAndroid && typeof global.VorionAndroid.callStandaloneAIAsync === 'function') {
+      try {
+        const raw = await global.__vorionAsyncCall(
+          (reqId) => global.VorionAndroid.callStandaloneAIAsync(reqId, prompt, JSON.stringify(history || []), sysPrompt, grounding),
+          28000
+        );
+        const parsed = safeJsonParse(raw, {});
+        return { ok: !!parsed.ok, reply: parsed.reply || '', result: parsed.reply || '', error: parsed.error || '', need_key: !!parsed.need_key };
+      } catch (e) {
+        return { ok: false, error: 'Android bağımsız AI hatası.' };
+      }
+    }
     if (global.VorionAndroid && typeof global.VorionAndroid.callStandaloneAIExtended === 'function') {
       try {
         const raw = global.VorionAndroid.callStandaloneAIExtended(prompt, JSON.stringify(history || []), sysPrompt, grounding);
@@ -1139,9 +1181,9 @@
     },
   };
 
-  // ── v3.6: Otomatik Güncelleme Kontrolcüsü (Demo prerelease destekli) ───────
+  // ── v4.2: Otomatik Güncelleme Kontrolcüsü (API + Limitsiz Atom XML Yedeği + APK Varlık Koruması) ──
   const updateChecker = {
-    APP_VERSION: '4.1',
+    APP_VERSION: '4.2',
     _parse(v) { return String(v || '0.0.0').replace(/^v/i, '').split('.').map(x => parseInt(x, 10) || 0); },
     _isNewer(latest, cur) {
       const a = this._parse(latest), b = this._parse(cur);
@@ -1151,32 +1193,80 @@
       }
       return false;
     },
+    async _checkViaAtom() {
+      try {
+        const r = await fetch('https://github.com/fgud2383/Vorion/releases.atom', { cache: 'no-store' });
+        if (!r.ok) return null;
+        const xmlTxt = await r.text();
+        const doc = new DOMParser().parseFromString(xmlTxt, 'application/xml');
+        const entries = Array.from(doc.getElementsByTagName('entry'));
+        const parsed = [];
+        for (const ent of entries) {
+          const linkEl = ent.getElementsByTagName('link')[0];
+          const href = (linkEl && linkEl.getAttribute('href')) || '';
+          const m = href.match(/\/releases\/tag\/([^/?#]+)/);
+          if (!m) continue;
+          const tag = m[1];
+          const ver = tag.replace(/^v/i, '');
+          const title = (ent.getElementsByTagName('title')[0]?.textContent || ('V.O.R.I.O.N ' + tag)).trim();
+          const htmlBody = ent.getElementsByTagName('content')[0]?.textContent || '';
+          const notes = htmlBody.replace(/<li[^>]*>/gi, '- ').replace(/<[^>]+>/g, '').trim();
+          parsed.push({ tag, ver, title, href, notes });
+        }
+        if (!parsed.length) return null;
+        parsed.sort((a, b) => this._isNewer(a.tag, b.tag) ? -1 : (this._isNewer(b.tag, a.tag) ? 1 : 0));
+        const top = parsed[0];
+        const apkUrl = `https://github.com/fgud2383/Vorion/releases/download/${top.tag}/VORION-${top.ver}-Android.apk`;
+        return {
+          ok: true,
+          update_available: this._isNewer(top.ver, this.APP_VERSION),
+          latest: top.ver,
+          title: top.title,
+          notes: top.notes,
+          apk_url: apkUrl,
+          url: apkUrl,
+        };
+      } catch (_) {
+        return null;
+      }
+    },
     async check(force = false) {
       const last = Number(localStorage.getItem('vorion_upd_checked_at') || 0);
       if (!force && Date.now() - last < 30 * 60 * 1000) return { ok: true, update_available: false, cached: true };
       try {
-        const res = await fetch('https://api.github.com/repos/fgud2383/Vorion/releases?per_page=10', { headers: { 'Accept': 'application/vnd.github+json' } });
-        if (!res.ok) return { ok: false, update_available: false };
-        const list = await res.json();
-        const cands = (Array.isArray(list) ? list : []).filter(r => r && !r.draft);
-        if (!cands.length) return { ok: false, update_available: false };
-        cands.sort((a, b) => this._isNewer(a.tag_name, b.tag_name) ? -1 : (this._isNewer(b.tag_name, a.tag_name) ? 1 : 0));
-        const data = cands[0];
+        const res = await fetch('https://api.github.com/repos/fgud2383/Vorion/releases?per_page=10', {
+          headers: { 'Accept': 'application/vnd.github+json' },
+          cache: 'no-store',
+        });
+        if (res.ok) {
+          const list = await res.json();
+          const cands = (Array.isArray(list) ? list : []).filter(r => r && !r.draft);
+          if (cands.length) {
+            cands.sort((a, b) => this._isNewer(a.tag_name, b.tag_name) ? -1 : (this._isNewer(b.tag_name, a.tag_name) ? 1 : 0));
+            const data = cands[0];
+            localStorage.setItem('vorion_upd_checked_at', String(Date.now()));
+            const latest = String(data.tag_name || '').replace(/^v/i, '');
+            const apk = (data.assets || []).find(a => String(a.name || '').toLowerCase().endsWith('.apk'));
+            const apkUrl = (apk && apk.browser_download_url) || '';
+            return {
+              ok: true,
+              update_available: Boolean(apkUrl) && this._isNewer(latest, this.APP_VERSION),
+              latest,
+              title: String(data.name || ('V.O.R.I.O.N v' + latest)),
+              notes: String(data.body || ''),
+              apk_url: apkUrl,
+              url: apkUrl || data.html_url || 'https://github.com/fgud2383/Vorion/releases',
+            };
+          }
+        }
+      } catch (e) {}
+      // API hız sınırı (HTTP 403) veya ağ hatası durumunda limitsiz Atom yedeği
+      const atomRes = await this._checkViaAtom();
+      if (atomRes) {
         localStorage.setItem('vorion_upd_checked_at', String(Date.now()));
-        const latest = String(data.tag_name || '').replace(/^v/i, '');
-        const apk = (data.assets || []).find(a => String(a.name || '').toLowerCase().endsWith('.apk'));
-        return {
-          ok: true,
-          update_available: this._isNewer(latest, this.APP_VERSION),
-          latest,
-          title: String(data.name || ('V.O.R.I.O.N v' + latest)),
-          notes: String(data.body || ''),
-          apk_url: (apk && apk.browser_download_url) || '',
-          url: (apk && apk.browser_download_url) || data.html_url || 'https://github.com/fgud2383/Vorion/releases',
-        };
-      } catch (e) {
-        return { ok: false, update_available: false };
+        return atomRes;
       }
+      return { ok: false, update_available: false };
     },
   };
 
@@ -1263,7 +1353,31 @@
           if (d && d.ok) return d;
         } catch (e) {}
       }
-      // Android donanım kasası üzerinden bağımsız canlı kamera vizyonu
+      // Android donanım kasası üzerinden bağımsız canlı kamera vizyonu (asenkron — arayüzü dondurmaz!)
+      if (global.VorionAndroid && typeof global.VorionAndroid.callStandaloneVisionAsync === 'function') {
+        try {
+          const raw = await global.__vorionAsyncCall(
+            (reqId) => global.VorionAndroid.callStandaloneVisionAsync(
+              reqId,
+              question || '',
+              image_b64 || '',
+              'image/jpeg',
+              JSON.stringify(history.slice(-6)),
+              mode
+            ),
+            28000
+          );
+          const parsed = safeJsonParse(raw, {});
+          if (parsed && (parsed.guidance || parsed.reply || parsed.error)) {
+            return {
+              ok: !!parsed.ok,
+              guidance: parsed.guidance || parsed.reply || '',
+              error: parsed.error || '',
+              need_key: !!parsed.need_key,
+            };
+          }
+        } catch (e) {}
+      }
       if (global.VorionAndroid && typeof global.VorionAndroid.callStandaloneVision === 'function') {
         try {
           const raw = global.VorionAndroid.callStandaloneVision(

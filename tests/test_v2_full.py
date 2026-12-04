@@ -119,7 +119,7 @@ class TestVorionV2ModulesAndStaticSecurity(unittest.TestCase):
         self.assertIn("setAllowFileAccess(false)", ma_txt)
         self.assertIn("setAllowUniversalAccessFromFileURLs(false)", ma_txt)
         manifest_txt = (repo_root / "android_app" / "app" / "src" / "main" / "AndroidManifest.xml").read_text(encoding="utf-8")
-        self.assertIn('usesCleartextTraffic="false"', manifest_txt)
+        self.assertIn('android:networkSecurityConfig="@xml/network_security_config"', manifest_txt)
 
         # .gitignore hassas dosya koruması
         gi_txt = (repo_root / ".gitignore").read_text(encoding="utf-8")

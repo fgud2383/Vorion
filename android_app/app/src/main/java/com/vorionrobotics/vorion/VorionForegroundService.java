@@ -67,10 +67,10 @@ public class VorionForegroundService extends Service {
         } catch (Exception ignored) {}
 
         NotificationCompat.Builder nb = new NotificationCompat.Builder(this, CHANNEL_ID)
-                .setSmallIcon(R.mipmap.ic_launcher)
+                .setSmallIcon(R.drawable.ic_stat_vorion)
                 .setColor(accentColor)
-                .setContentTitle("V.O.R.I.O.N v4.1 Aktif")
-                .setContentText("Hibrit bulut senkronizasyonu ve bildirim köprüsü hazır.")
+                .setContentTitle("V.O.R.I.O.N v4.2 Aktif")
+                .setContentText("PC bağlantısı ve bildirim köprüsü hazır.")
                 .setPriority(NotificationCompat.PRIORITY_MIN)
                 .setOngoing(true)
                 .setSilent(true)

@@ -236,46 +236,38 @@
       padding: 4px;
       position: relative;
       transition: transform 0.18s cubic-bezier(0.16,1,0.3,1), box-shadow 0.22s ease, border-color 0.22s ease;
-      animation: mascotFloat 3.2s ease-in-out infinite;
+      will-change: transform;
     }
-    .orb-btn:hover { transform: scale(1.05); }
+    .orb-btn:hover { transform: scale(1.04); }
     .orb-btn:active { transform: scale(0.94); }
     .orb-btn.listening {
       border-color: #00E5FF;
-      box-shadow: 0 0 32px rgba(0,229,255,0.52), inset 0 0 14px rgba(0,229,255,0.2);
-      animation: pulse 1.05s infinite ease-in-out;
+      box-shadow: 0 0 24px rgba(0,229,255,0.45);
+      animation: pulse 1.15s infinite ease-in-out;
     }
     .orb-btn.thinking {
       border-color: var(--purple);
-      box-shadow: 0 0 30px rgba(168,85,247,0.48);
+      box-shadow: 0 0 24px rgba(168,85,247,0.45);
       animation: pulse 1.3s infinite ease-in-out;
     }
     .orb-btn.speaking {
       border-color: var(--green);
-      box-shadow: 0 0 32px rgba(34,197,94,0.48);
-      animation: pulse 0.9s infinite ease-in-out;
+      box-shadow: 0 0 24px rgba(34,197,94,0.45);
+      animation: pulse 0.95s infinite ease-in-out;
     }
     .vorion-mascot-svg { width: 100%; height: 100%; display: block; pointer-events: none; }
-    .orb-btn .mascot-head { transform-origin: 100px 76px; animation: headBob 3.2s ease-in-out infinite -0.45s; }
-    .orb-btn .mascot-eyes { transform-origin: 100px 109px; animation: mascotBlink 4.6s infinite; }
-    .orb-btn .mascot-reactor-ring { transform-origin: 100px 175px; animation: reactorSpin 7s linear infinite; }
-    .orb-btn .mascot-arm-l { transform-origin: 58px 168px; animation: armSwayL 3.2s ease-in-out infinite; }
-    .orb-btn .mascot-arm-r { transform-origin: 142px 168px; animation: armSwayR 3.2s ease-in-out infinite; }
-    .orb-btn .mascot-core { animation: corePulse 2.2s ease-in-out infinite; }
-    .orb-btn .mascot-thruster { animation: thrusterGlow 0.85s ease-in-out infinite alternate; transform-origin: 100px 230px; }
+    /* Boşta (idle) 8 ayrı SVG alt-düğüm animasyonu kapatıldı -> %0 CPU yükü, sıfır donma! */
+    .orb-btn .mascot-head { transform-origin: 100px 76px; }
+    .orb-btn .mascot-eyes { transform-origin: 100px 109px; }
+    .orb-btn .mascot-reactor-ring { transform-origin: 100px 175px; }
+    .orb-btn .mascot-arm-l { transform-origin: 58px 168px; }
+    .orb-btn .mascot-arm-r { transform-origin: 142px 168px; }
     .orb-btn .mascot-book { opacity: 0; transition: opacity 0.25s ease; }
     .orb-btn .mascot-page-flip { transform-origin: 100px 186px; }
-    .orb-btn.focus-reading { border-color: #6366F1; box-shadow: 0 0 30px rgba(99,102,241,0.48); }
+    .orb-btn.focus-reading { border-color: #6366F1; box-shadow: 0 0 22px rgba(99,102,241,0.42); }
     .orb-btn.focus-reading .mascot-book { opacity: 1; }
-    .orb-btn.focus-reading .mascot-arm-l { animation: armBookL 3.6s ease-in-out infinite; }
-    .orb-btn.focus-reading .mascot-arm-r { animation: armBookR 3.6s ease-in-out infinite; }
-    .orb-btn.focus-reading .mascot-page-flip { animation: pageFlip 3.6s ease-in-out infinite; }
-    .orb-btn.focus-reading .mascot-pupil { animation: eyeReadScan 2.8s ease-in-out infinite; }
-    .orb-btn.listening .mascot-arm-l { animation: armListenL 1.5s ease-in-out infinite alternate; }
-    .orb-btn.thinking .mascot-reactor-ring { animation: reactorSpin 1.6s linear infinite; }
-    .orb-btn.speaking .mascot-mouth { animation: mouthTalk 0.26s infinite alternate ease-in-out; transform-origin: 100px 106px; }
-    .orb-btn.speaking .mascot-arm-l { animation: armTalkL 0.65s ease-in-out infinite alternate; }
-    .orb-btn.speaking .mascot-arm-r { animation: armTalkR 0.65s ease-in-out infinite alternate; }
+    .orb-btn.thinking .mascot-reactor-ring { animation: reactorSpin 1.8s linear infinite; }
+    .orb-btn.speaking .mascot-mouth { animation: mouthTalk 0.3s infinite alternate ease-in-out; transform-origin: 100px 106px; }
     @keyframes mascotFloat { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
     @keyframes headBob { 0%, 100% { transform: translateY(0) rotate(0deg); } 50% { transform: translateY(-2.5px) rotate(1.2deg); } }
     @keyframes mascotBlink { 0%, 92%, 100% { transform: scaleY(1); } 96% { transform: scaleY(0.12); } }
@@ -636,7 +628,7 @@
       position: fixed;
       inset: 0;
       background: var(--overlay-bg);
-      backdrop-filter: blur(6px);
+      background: rgba(5, 6, 8, 0.92);
       display: flex;
       align-items: center;
       justify-content: center;
@@ -851,7 +843,7 @@
   <div class="drawer-backdrop hidden" id="drawerBackdrop" onclick="closeDrawer()"></div>
   <aside class="drawer" id="sideDrawer">
     <div class="drawer-hdr">
-      <span class="brand" style="font-size:14px;">V.O.R.I.O.N <span style="font-size:10px;padding:2px 6px;border-radius:6px;background:var(--card);border:1px solid var(--border);color:var(--amber);font-weight:700;vertical-align:middle;margin-left:4px;">v4.1</span></span>
+      <span class="brand" style="font-size:14px;">V.O.R.I.O.N <span style="font-size:10px;padding:2px 6px;border-radius:6px;background:var(--card);border:1px solid var(--border);color:var(--amber);font-weight:700;vertical-align:middle;margin-left:4px;">v4.2</span></span>
       <button onclick="closeDrawer()" style="background:none;border:none;color:var(--muted);font-size:18px;cursor:pointer;">✕</button>
     </div>
     <button class="d-item" onclick="startNewChat()"><span>✏</span><span>Yeni Sohbet</span></button>
@@ -899,7 +891,7 @@
     <header>
       <div style="display:flex;align-items:center;gap:7px;min-width:0;">
         <button class="hdr-icon-btn" onclick="openDrawer()" aria-label="Menü">☰</button>
-        <div class="brand" style="display:flex;align-items:center;gap:6px;">V.O.R.I.O.N <span id="topVerBadge" style="font-size:10px;padding:2px 6px;border-radius:6px;background:var(--card);border:1px solid var(--border);color:var(--amber);font-weight:700;letter-spacing:0;">v4.1</span></div>
+        <div class="brand" style="display:flex;align-items:center;gap:6px;">V.O.R.I.O.N <span id="topVerBadge" style="font-size:10px;padding:2px 6px;border-radius:6px;background:var(--card);border:1px solid var(--border);color:var(--amber);font-weight:700;letter-spacing:0;">v4.2</span></div>
       </div>
       <div style="display:flex;align-items:center;gap:5px;flex-shrink:0;">
         <span id="bgTaskPill" class="bg-task-pill hidden">⏳ %0</span>
@@ -1699,8 +1691,20 @@
       };
     }
 
-    async function fetchWithTimeout(url, opts = {}, timeoutMs = 4500) {
-      const hasNative = !!(window.VorionAndroid && typeof window.VorionAndroid.nativePcFetch === 'function');
+    async function _callNativePcFetchNonBlocking(url, method, bodyStr, bearer, timeoutMs) {
+      if (window.VorionAndroid && typeof window.VorionAndroid.nativePcFetchAsync === 'function' && typeof window.__vorionAsyncCall === 'function') {
+        const raw = await window.__vorionAsyncCall(
+          (reqId) => window.VorionAndroid.nativePcFetchAsync(reqId, String(url), method, bodyStr, bearer, Math.round(timeoutMs || 2800)),
+          Math.max(2500, (timeoutMs || 2800) * 2 + 1200)
+        );
+        return _makeNativeResponse(raw);
+      }
+      const raw = window.VorionAndroid.nativePcFetch(String(url), method, bodyStr, bearer);
+      return _makeNativeResponse(raw);
+    }
+
+    async function fetchWithTimeout(url, opts = {}, timeoutMs = 3500) {
+      const hasNative = !!(window.VorionAndroid && (typeof window.VorionAndroid.nativePcFetchAsync === 'function' || typeof window.VorionAndroid.nativePcFetch === 'function'));
       const isHttpLocal = /^http:\/\/(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|127\.0\.0\.1|localhost)/i.test(String(url || ''));
       const method = String((opts && opts.method) || 'GET').toUpperCase();
       const bodyStr = (opts && typeof opts.body === 'string') ? opts.body : '';
@@ -1708,10 +1712,9 @@
       const authHdr = String(hdrs['Authorization'] || hdrs['authorization'] || '');
       const bearer = authHdr.toLowerCase().startsWith('bearer ') ? authHdr.slice(7).trim() : '';
 
-      // Android WebView'de https://appassets -> http://LAN/Hotspot/Tailscale Mixed-Content engelini native köprüyle aş!
+      // Android WebView ana iş parçacığını DONDURMAYAN asenkron native köprü!
       if (hasNative && isHttpLocal && !(opts && opts.body instanceof FormData)) {
-        const raw = window.VorionAndroid.nativePcFetch(String(url), method, bodyStr, bearer);
-        return _makeNativeResponse(raw);
+        return await _callNativePcFetchNonBlocking(url, method, bodyStr, bearer, timeoutMs);
       }
 
       const ctrl = new AbortController();
@@ -1720,8 +1723,7 @@
         return await fetch(url, Object.assign({}, opts, { signal: ctrl.signal }));
       } catch (err) {
         if (hasNative && /^https?:\/\//i.test(String(url || '')) && !(opts && opts.body instanceof FormData)) {
-          const raw = window.VorionAndroid.nativePcFetch(String(url), method, bodyStr, bearer);
-          return _makeNativeResponse(raw);
+          return await _callNativePcFetchNonBlocking(url, method, bodyStr, bearer, timeoutMs);
         }
         throw err;
       } finally {
@@ -2039,7 +2041,8 @@
     async function apiFetch(url, opts = {}) {
       const headers = Object.assign({ 'Content-Type': 'application/json' }, opts.headers || {});
       if (token) headers['Authorization'] = 'Bearer ' + token;
-      const res = await fetchWithTimeout(apiUrl(url), Object.assign({}, opts, { headers }), 14000);
+      const tMs = Number(opts && opts._timeoutMs) > 0 ? Number(opts._timeoutMs) : 9000;
+      const res = await fetchWithTimeout(apiUrl(url), Object.assign({}, opts, { headers }), tMs);
       if (res.status === 401) {
         clearSessionToken();
         showLogin('Oturum doğrulaması gerekli.');
@@ -2627,9 +2630,15 @@
     let contactsSyncedOnce = false;
     async function syncPhoneContactsToPC() {
       if (contactsSyncedOnce || !token || typeof window.VorionAndroid === 'undefined') return;
-      if (typeof window.VorionAndroid.getAllContacts !== 'function') return;
+      if (typeof window.VorionAndroid.getAllContacts !== 'function' && typeof window.VorionAndroid.getAllContactsAsync !== 'function') return;
       try {
-        const list = JSON.parse(window.VorionAndroid.getAllContacts() || '[]');
+        let raw = '[]';
+        if (typeof window.VorionAndroid.getAllContactsAsync === 'function' && typeof window.__vorionAsyncCall === 'function') {
+          raw = await window.__vorionAsyncCall((reqId) => window.VorionAndroid.getAllContactsAsync(reqId), 8000);
+        } else {
+          raw = window.VorionAndroid.getAllContacts() || '[]';
+        }
+        const list = JSON.parse(raw || '[]');
         if (Array.isArray(list) && list.length > 0) {
           contactsSyncedOnce = true;
           await apiFetch('/api/sync_contacts', {
@@ -2854,6 +2863,22 @@
         return;
       }
 
+      if (window.VorionAndroid && typeof window.VorionAndroid.callStandaloneAIAsync === 'function' && typeof window.__vorionAsyncCall === 'function') {
+        try {
+          const sysPrompt = window.VorionModules?.expert?.buildSystemPrompt?.() || '';
+          const grounding = !!window.VorionModules?.searchGrounding?.isEnabled?.();
+          const raw = await window.__vorionAsyncCall(
+            (reqId) => window.VorionAndroid.callStandaloneAIAsync(reqId, promptText, JSON.stringify(offlineHistory), sysPrompt, grounding),
+            28000
+          );
+          const res = JSON.parse(raw || '{}');
+          if (res.ok && res.reply) finish(true, res.reply);
+          else finish(false, res.error || 'Bağımsız AI yanıt veremedi.', !!res.need_key);
+        } catch (e) {
+          finish(false, 'Bağımsız AI çağrısı başarısız.');
+        }
+        return;
+      }
       if (window.VorionAndroid && typeof window.VorionAndroid.callStandaloneAIWithHistory === 'function') {
         setTimeout(() => {
           try {
@@ -3405,15 +3430,21 @@
       }
     }
 
+    let _pollInFlight = false;
+    let _pollFailStreak = 0;
+
     async function pollStatus() {
-      if (!token) return;
+      if (!token || localStorage.getItem('vorion_offline_mode') === '1') return;
+      if (_pollInFlight) return;
       if (window._pcShuttingDownUntil && Date.now() < window._pcShuttingDownUntil) {
         updateHybridBadge(false);
         return;
       }
+      _pollInFlight = true;
       try {
-        const res = await apiFetch('/api/status?since=' + lastLogId + '&since_notif=' + lastNotifId);
+        const res = await apiFetch('/api/status?since=' + lastLogId + '&since_notif=' + lastNotifId, { _timeoutMs: 2200 });
         const data = await res.json();
+        _pollFailStreak = 0;
         updateHybridBadge(true);
         if (!bootstrapSyncedOnce) syncMobileBootstrap();
         // Aynı odada çift uyanma (Dual Wake-Word) önleyici
@@ -3491,6 +3522,9 @@
             setTimeout(() => { window._failoverBusy = false; }, 10000);
           }
         }
+        _pollFailStreak = Math.min(8, _pollFailStreak + 1);
+      } finally {
+        _pollInFlight = false;
       }
     }
 
@@ -3501,7 +3535,7 @@
       { id: 'light', name: 'Açık / Light', meta: '#F5F6F8' },
       { id: 'sepia', name: 'Sıcak Sepya / Okuma', meta: '#F4EDE2' },
     ];
-    const VORION_APP_VERSION = '4.1';
+    const VORION_APP_VERSION = '4.2';
     const DASH_DEFAULT_ORDER = ['actions', 'notes', 'pomodoro'];
     const DASH_ORDER_KEY = 'vorion_dashboard_order_v1';
     const DASH_NOTES_KEY = 'vorion_quick_notes_v1';
@@ -5462,14 +5496,10 @@
     }
 
     if (!token) {
-      if (localStorage.getItem('vorion_offline_mode') === '1') {
-        enterStandaloneMode();
-      } else if (!localStorage.getItem('vorion_onboarding_v1') && !hasStandaloneAiKey()) {
-        // İlk kez girişte ücretsiz Gemini API anahtarı rehberini göster
-        enterStandaloneMode();
+      // Sıfır sürtünmeli başlangıç: Kullanıcıyı zorunlu giriş ekranına hapsetme; doğrudan sohbete al, anahtar yoksa tek adımda iste!
+      enterStandaloneMode();
+      if (!hasStandaloneAiKey()) {
         openApiKeyOnboardingModal();
-      } else {
-        showLogin();
       }
     } else {
       pollStatus();
@@ -5479,7 +5509,17 @@
     initVorionModulesUi();
     _applyMobileMascotVisibility();
     startSmartRoutinesWatcher();
-    setInterval(() => { if (!document.hidden) pollStatus(); }, 1800);
+    (function scheduleAdaptivePoll() {
+      const delay = (!token || localStorage.getItem('vorion_offline_mode') === '1')
+        ? 8000
+        : (_pollFailStreak === 0 ? 3200 : Math.min(22000, 4500 * (_pollFailStreak + 1)));
+      setTimeout(async () => {
+        if (!document.hidden && token && localStorage.getItem('vorion_offline_mode') !== '1') {
+          await pollStatus();
+        }
+        scheduleAdaptivePoll();
+      }, delay);
+    })();
 
     // iOS / Android PWA Service Worker (Çevrimdışı Önbellek + Web Push)
     if ('serviceWorker' in navigator && location.protocol === 'https:') {
