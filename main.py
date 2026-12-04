@@ -215,6 +215,11 @@ class VorionLive:
         self.ui.on_effects_state_change = self._on_effects_state_change
         self.ui.on_webcam_toggle        = self._on_webcam_toggle_ui
         self.ui.on_timer_finished       = self._on_timer_finished
+        self.ui.on_mascot_reading_toggle = lambda on: (self.mascot.set_focus_reading_enabled(on) if self.mascot else None)
+        self.ui.on_focus_mode_toggle    = lambda on: self._set_ui_and_mascot_state(
+            "FOCUS" if on else "LISTENING",
+            "📖 Odaklanma modu aktif — sessizce çalışıyoruz!" if on else "Dinliyorum!",
+        )
         self._paused                    = False
 
         # Mobil PWA & Uzaktan Tünel Sunucusu
@@ -527,49 +532,10 @@ class VorionLive:
                 pass
         return False
 
-    def _on_text_command(self, text: str, attachments: list | None = None, skip_user_echo: bool = False):
+    def _on_text_command(self, text: str):
         if self._paused:
             return
-        if not skip_user_echo:
-            self.ui.write_log(f"Siz: {text}")
-
-        _act_show = getattr(self.ui, "show_ai_activity", None)
-        _act_hide = getattr(self.ui, "hide_ai_activity", None)
-
-        # Sohbete eklenen resim / PDF / belge analizi (Gemini Vision & Native PDF)
-        if attachments:
-            has_img = any(str(a.get("kind") or "") == "image" for a in attachments)
-            has_pdf = any(str(a.get("name") or "").lower().endswith(".pdf") for a in attachments)
-            status_lbl = (
-                "Görsel analiz ediliyor..." if has_img
-                else ("PDF belgesi okunuyor..." if has_pdf else "Dosya inceleniyor...")
-            )
-            if callable(_act_show):
-                _act_show(status_lbl)
-            try:
-                from services import gemini_extended
-                res = gemini_extended.gemini_chat_multimodal(
-                    text,
-                    attachments,
-                    system_instruction=load_system_prompt(),
-                )
-                if res.get("ok") and res.get("reply"):
-                    reply_txt = str(res["reply"]).strip()
-                    self._last_ai_turn_ts = time.monotonic()
-                    self.ui.write_log(f"VORION: {reply_txt}")
-                    self._mascot_say(reply_txt[:140], duration_ms=5500)
-                else:
-                    err_m = str(res.get("error") or "Görsel/belge analiz edilemedi.")
-                    self.ui.write_log(f"ERR: {err_m}")
-            except Exception as exc:
-                self.ui.write_log(f"ERR: Dosya analiz hatası: {exc}")
-            finally:
-                if callable(_act_hide):
-                    _act_hide()
-            return
-
-        if callable(_act_show):
-            _act_show("Düşünüyor...")
+        self.ui.write_log(f"Siz: {text}")
 
         # Son paylaşılan YouTube linkini bağlamda hatırla
         try:
@@ -862,25 +828,46 @@ class VorionLive:
         sys_p   = load_system_prompt()
         now     = datetime.datetime.now()
         time_ctx = f"[ŞU ANKİ ZAMAN]\n{now.strftime('%A, %d %B %Y — %H:%M')}\n\n"
-        parts = [time_ctx]
+        parts = [
+            time_ctx,
+            "[SESLİ DİL & HIZLI KOMUT KURALI]\n"
+            "Kullanıcı her zaman TÜRKÇE konuşur. 'Spotify aç', 'Steam aç' gibi uygulama isimlerini doğru anla ve hemen open_app aracını çağır. "
+            "Arka plan gürültüsü, '<noise>' veya anlamsız tek kelime gelirse sessizce yoksay. Kısa, doğal ve çok hızlı Türkçe yanıt ver.\n\n",
+        ]
         if mem_str:
             parts.append(mem_str + "\n\n")
         parts.append(sys_p)
 
-        return types.LiveConnectConfig(
-            response_modalities=["AUDIO"],
-            output_audio_transcription=types.AudioTranscriptionConfig(),
-            input_audio_transcription=self._build_input_transcription_config(),
-            system_instruction="\n".join(parts),
-            tools=[{"function_declarations": TOOL_DECLARATIONS}],
-            speech_config=types.SpeechConfig(
+        cfg_kwargs = {
+            "response_modalities": ["AUDIO"],
+            "output_audio_transcription": types.AudioTranscriptionConfig(),
+            "input_audio_transcription": self._build_input_transcription_config(),
+            "system_instruction": "\n".join(parts),
+            "tools": [{"function_declarations": TOOL_DECLARATIONS}],
+            "speech_config": types.SpeechConfig(
                 voice_config=types.VoiceConfig(
                     prebuilt_voice_config=types.PrebuiltVoiceConfig(
                         voice_name=str(get_app_config_value("voice", "Charon") or "Charon")
                     )
                 )
             ),
-        )
+        }
+        try:
+            if hasattr(types, "RealtimeInputConfig") and hasattr(types, "AutomaticActivityDetection"):
+                cfg_kwargs["realtime_input_config"] = types.RealtimeInputConfig(
+                    automatic_activity_detection=types.AutomaticActivityDetection(
+                        silence_duration_ms=420,
+                        prefix_padding_ms=100,
+                    )
+                )
+        except Exception:
+            pass
+        try:
+            if hasattr(types, "ThinkingConfig"):
+                cfg_kwargs["thinking_config"] = types.ThinkingConfig(thinking_budget=0)
+        except Exception:
+            pass
+        return types.LiveConnectConfig(**cfg_kwargs)
 
     async def _execute_tool(self, fc) -> types.FunctionResponse:
         name = fc.name
@@ -1152,7 +1139,8 @@ class VorionLive:
 
     async def _listen_audio(self):
         from core.vad_engine import VoiceActivityDetector
-        vad = VoiceActivityDetector(sample_rate=SEND_SAMPLE_RATE, aggressiveness=1, min_rms=130.0, hangover_sec=0.38, onset_frames=1)
+        # Daha temiz gürültü filtresi: arka plan fan/klavye seslerinin '<noise>' / yanlış dil olarak gitmesini önler
+        vad = VoiceActivityDetector(sample_rate=SEND_SAMPLE_RATE, aggressiveness=2, min_rms=185.0, hangover_sec=0.35, onset_frames=2)
         silent_pcm = b"\x00" * (CHUNK_SIZE * 2)
         while True:
             if pya is None:
@@ -1182,7 +1170,7 @@ class VorionLive:
                         continue
                     if vad.is_speech(data):
                         was_speaking = True
-                        silence_tail_chunks = 6  # ~0.38 sn hızlı sessizlik kuyruğu (düşük gecikmeli anlık yanıt!)
+                        silence_tail_chunks = 5  # ~0.32 sn hızlı sessizlik kuyruğu
                         await self.out_queue.put({"data": data, "mime_type": "audio/pcm"})
                     elif was_speaking:
                         if silence_tail_chunks > 0:
@@ -1226,9 +1214,12 @@ class VorionLive:
                                 out_buf.append(txt)
 
                         if sc.input_transcription and sc.input_transcription.text:
-                            txt = sc.input_transcription.text.strip()
-                            if txt:
-                                in_buf.append(txt)
+                            raw_in = sc.input_transcription.text.strip()
+                            # '<noise>' etiketini ve arka plan gürültüsünden oluşan Arapça/Farsça/CJK halüsinasyonları temizle
+                            cleaned_in = re.sub(r"<\s*noise\s*>", "", raw_in, flags=re.IGNORECASE).strip()
+                            has_foreign_script = bool(re.search(r"[\u0600-\u06FF\u0400-\u04FF\u4E00-\u9FFF]", cleaned_in))
+                            if cleaned_in and not has_foreign_script:
+                                in_buf.append(cleaned_in)
                                 self.ui.mark_user_activity(True)
 
                         if sc.turn_complete:

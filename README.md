@@ -17,7 +17,7 @@
 
 </div>
 
-> ⚠️ **DEMO / ÖNİZLEME BİLDİRİMİ:** V.O.R.I.O.N'un **tam sürümü henüz çıkmamıştır**. Şu ana kadar GitHub Releases üzerinde paylaşılan **tüm sürümler (v3.8 dahil)** aktif geliştirme aşamasındaki **Demo (Önizleme)** sürümleridir. Özellikler hızla geliştirilmeye ve test edilmeye devam etmektedir.
+> ⚠️ **DEMO / ÖNİZLEME BİLDİRİMİ:** V.O.R.I.O.N'un **tam sürümü henüz çıkmamıştır**. Şu ana kadar GitHub Releases üzerinde paylaşılan **tüm sürümler (v3.9 dahil)** aktif geliştirme aşamasındaki **Demo (Önizleme)** sürümleridir. Özellikler hızla geliştirilmeye ve test edilmeye devam etmektedir.
 
 ---
 

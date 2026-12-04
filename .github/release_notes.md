@@ -1,28 +1,32 @@
-> ⚠️ **DEMO / ÖNİZLEME SÜRÜMÜ:** V.O.R.I.O.N'un **tam sürümü henüz çıkmamıştır**. Şu ana kadar yayınlanan tüm sürümler aktif geliştirme aşamasındaki **Demo (Önizleme)** sürümleridir.
+# V.O.R.I.O.N v3.9 "Beryllium" (Demo)
 
-## V.O.R.I.O.N v3.8 "Helium" (Demo) — Sürüm Notları
+> ⚠️ **DEMO / ÖNİZLEME SÜRÜMÜ:** V.O.R.I.O.N'un tam sürümü henüz çıkmamıştır. Bu sürüm aktif geliştirme aşamasındaki **Demo** sürümdür.
 
-### Önceki Sürümden (v3.7) Başlıca Farklılıklar
-- **Telefondan "PC sunucusuna bağlanılamadı" Hatası Kökten Çözüldü:**
-  - Android WebView içindeki `https://appassets` → `http://10.x / 192.168.x / 100.x` Mixed-Content & Private Network Access engeli, yalnızca yerel ağ / Tailscale / Cloudflare adreslerine izin veren **native Android HTTP köprüsü (`nativePcFetch`)** ile tamamen aşıldı.
-  - PC tarafında Cloudflare Tüneli artık **`--protocol http2`** (TCP 443) ile çalışır — Türk mobil operatör 4.5G/hotspot ve kampüs ağlarında UDP/QUIC engeline takılmadan ~1–2 saniyede HTTPS bağlantısı kurar.
-  - PC'de QR penceresi açıldığında HTTPS tüneli henüz hazır değilse, hazır olduğu anda QR kodu otomatik yenilenir.
-  - Mobil bildirim balonları (`toast-bar`) okunaklı dikdörtgen karta güncellendi.
-- **Güçlendirilmiş Telefon V.O.R.I.O.N Güvenliği:**
-  - **Donanım Destekli Kasa (`AndroidKeyStore` AES-256-GCM):** PC oturum token'ı artık düz `localStorage` yerine donanım şifreli kasada (`saveAuthTokenVault`) saklanır.
-  - **Parmak İzi / Yüz / Cihaz Kilidi (`KeyguardManager`):** 4 haneli PIN ekranında tek dokunuşla biyometrik kilit açma eklendi.
-  - **Brute-Force PIN Koruması & Hareketsizlik Kilidi:** 5 hatalı PIN denemesinde artan kilitleme (`30 sn → 2 dk → 10 dk`) ve 2 dakika arka planda kalınca otomatik yeniden kilitleme eklendi.
-  - **Ekran Görüntüsü Koruması (`FLAG_SECURE`):** Mobil güvenlik ayarlarından tek tıkla ekran görüntüsü ve kayıt engeli açılabilir.
-  - **WebView Origin Kilidi & CSP:** Harici linkler yetkili WebView içinde değil sistem tarayıcısında açılır; sunucuya `Content-Security-Policy` başlığı eklendi.
-- **3×–5× Daha Hızlı PC & Telefon Yanıt Motoru:**
-  - **Zero-Thinking Hızlı Mod (`thinkingBudget: 0`):** Hem PC (`gemini_extended.py`) hem Android (`SecureVault.java`) hem PWA (`vorion_modules.js`) günlük sohbetlerde Gemini 2.5 Flash'ın gizli düşünme beklemesini sıfırlayıp yanıt süresini ~4 saniyeden **<1 saniyeye** düşürür; derin kod/matematik sorularında tam akıl yürütme korunur.
-  - **PC Hızlı Ses Algılama (VAD):** Konuşma sonu beklemesi (`hangover` + sessizlik kuyruğu) ~1.9 sn'den **~0.75 sn'ye** indirildi; yazılı yanıt bekçisi `3.0 sn` oldu.
-  - **Mobil Doğrudan Hızlı Sohbet Hattı:** Normal sohbet soruları polling beklemeden doğrudan `/api/ai_chat` ile tek istekte anında yanıtlanır.
+## 🚀 Öne Çıkan Yenilikler ve Düzeltmeler
 
----
+### 1. Hızlı & Doğru Türkçe Sesli Yanıt Motoru (`main.py`)
+- Arka plan gürültüsünün `<noise>` veya yabancı dil metni (`mente`, `much`, Farsça vb.) olarak algılanıp oturumu kilitlemesi engellendi (`min_rms=185`, `onset_frames=2`, gürültü ve yabancı alfabe filtresi).
+- Gemini Live tarafında hızlı sunucu VAD (`silence_duration_ms=420`) ve `ThinkingConfig(thinking_budget=0)` ile sesli yanıt gecikmesi büyük ölçüde düşürüldü.
 
-### İndirme Paketleri *(Demo)*
-- **Windows:** `VORION-3.8-Windows-Setup.exe`
-- **Android:** `VORION-3.8-Android.apk`
-- **macOS:** `VORION-3.8-macOS.dmg`
-- **Doğrulama:** `SHA256SUMS.txt`
+### 2. Spotify & Steam Başlatma Düzeltmesi (`actions/open_app.py`)
+- Windows'ta Microsoft Store / WindowsApps ve `%APPDATA%\Spotify\Spotify.exe` kurulumları için çok katmanlı Spotify başlatıcı, UWP `shell:AppsFolder` ve `spotify:` URI desteği eklendi.
+- Türkçe sesli telaffuz varyasyonları (`spotifay`, `spotifi`, `stim`, `sitim`, `istim`) doğrudan uygulamaya yönlendirilir.
+
+### 3. Animasyonlu Mobil Vori & Odaklanma Modunda Kitap Okuyan Vori
+- Telefon ana ekranındaki Vori maskotu masaüstündeki gibi göz kırpar, reaktör halkasını döndürür ve konuşurken hareket eder.
+- **Odaklanma Modu** açıldığında Vori hem bilgisayarda hem telefonda elinde kitap tutup sayfa çevirerek okur. İstenirse Ayarlar'dan **📖 Odaklanmada Vori Kitap Okusun** seçeneğiyle açılıp kapatılabilir.
+
+### 4. PC Kapatma İkonu, Özel Süre & Temiz Bağlantı Kesme
+- Android'de bozuk kutu olarak görünen `⏻` simgesi yerine her cihazda net görünen SVG güç simgesi kullanıldı.
+- Kapatma penceresine kullanıcının istediği süreyi dakika cinsinden yazabileceği özel zamanlayıcı (`1–1440 dk`) eklendi.
+- PC anında kapatılırken sunucu ve tünel temiz şekilde kapanır; telefon uygulaması anında **PC Bağlı değil / Bağımsız Mod** durumuna geçer.
+
+### 5. Android v3.9 Temalı Bildirimler & V.O.R.I.O.N Logosu
+- Kalıcı arka plan bildirimi **`V.O.R.I.O.N v3.9 Aktif`** olarak güncellendi.
+- Tüm Android bildirimleri (arka plan servisi, anlık bildirimler ve zamanlanmış hatırlatmalar) V.O.R.I.O.N simgesini (`setLargeIcon`) ve kullanıcının seçtiği **aktif tema rengini** (`setColor`) otomatik uygular.
+
+## 📦 Kurulum Paketleri
+- **Windows:** `VORION-3.9-Windows-Setup.exe`
+- **Android:** `VORION-3.9-Android.apk`
+- **macOS:** `VORION-3.9-macOS.dmg`
+- **Bütünlük Doğrulama:** `SHA256SUMS.txt`

@@ -2,6 +2,13 @@
 
 > ⚠️ **Not:** V.O.R.I.O.N'un tam sürümü henüz yayınlanmamıştır. Aşağıda listelenen tüm sürümler geliştirme aşamasındaki **Demo / Önizleme** sürümleridir.
 
+## [v3.9 "Beryllium" (Demo)] — 2026-12-04 (Hızlı & Doğru Türkçe Ses Motoru, Spotify/Steam Başlatma Düzeltmesi, Odak Modunda Kitap Okuyan Vori, Özel PC Kapatma Süresi & Temalı v3.9 Android Bildirimleri)
+- **Sesli Yanıt Hızı & Doğru Türkçe Algılama (`main.py`):** Mikrofon VAD eşiği optimize edildi (`min_rms=185`, `onset_frames=2`, `hangover_sec=0.35`), Gemini Live sunucu VAD (`silence_duration_ms=420`) ve `ThinkingConfig(thinking_budget=0)` eklendi; `<noise>` ve Farsça/Rusça/Çince arka plan gürültü halüsinasyonları filtrelenerek *"Steam'i aç"* gibi komutların doğru ve gecikmesiz çalışması sağlandı.
+- **Spotify & Steam Başlatma Düzeltmesi (`actions/open_app.py`):** Windows Microsoft Store / `%APPDATA%\Spotify\Spotify.exe` / UWP `shell:AppsFolder` ve `spotify:` protokolü desteği eklendi; Türkçe telaffuz varyasyonları (`spotifay`, `stim`, `istim`) doğrudan eşleştirildi.
+- **Animasyonlu Mobil Vori & Odaklanmada Kitap Okuyan Vori (PC + Mobil):** Mobil Vori maskotuna göz kırpma, dönen reaktör halkası, kafa hareketi ve konuşma jestleri eklendi; **Odaklanma Modu** açıldığında Vori hem masaüstünde hem telefonda elinde kitap açıp sayfa çevirerek okur (Ayarlar'dan istenirse açılıp kapatılabilir).
+- **PC Kapatma İyileştirmeleri (`remote_server.py`, `mobile_ui/index.html`):** Android'de bozuk kutu olarak görünen `⏻` simgesi net SVG güç ikonuyla değiştirildi; kullanıcı artık istediği dakikayı (1–1440 dk) elle yazabilir; PC anında kapatılırken telefon bağlantısı temiz biçimde kesilip `Bağımsız Mod`a geçer.
+- **Android v3.9 Temalı Bildirimler & V.O.R.I.O.N Logosu (`VorionForegroundService.java`, `MainActivity.java`):** Kalıcı arka plan bildirimi `V.O.R.I.O.N v3.9 Aktif` olarak güncellendi; tüm Android bildirimlerine büyük V.O.R.I.O.N logosu (`setLargeIcon`) ve kullanıcının seçtiği aktif tema vurgu rengi (`setColor`) eklendi.
+
 ## [v3.8 "Helium" (Demo)] — 2026-12-03 (Hotspot/LAN/4.5G Bağlantı Düzeltmesi, Güçlendirilmiş Android Güvenliği & 3×–5× Hızlı Yanıt Motoru)
 - **Telefon ↔ PC Bağlantı Düzeltmesi:** Android `MainActivity.java` içine Mixed-Content/PNA engelini aşan sıkı allowlist'li `nativePcFetch` eklendi; `remote_server.py` Cloudflare tüneli `--protocol http2` moduna alındı; QR penceresi HTTPS tünel hazır olunca otomatik yenilenir.
 - **Güçlendirilmiş Mobil Güvenlik:** PC oturum token'ı `AndroidKeyStore` (AES-256-GCM) kasasına taşındı; Parmak İzi / Yüz / Cihaz Kilidi (`authenticateDevice`), `FLAG_SECURE` ekran görüntüsü koruması, 5 deneme brute-force PIN kilidi (`30s→2m→10m`), 2 dk hareketsizlikte yeniden kilitleme, WebView harici origin kilidi ve sunucu CSP eklendi.

@@ -1141,7 +1141,7 @@
 
   // ── v3.6: Otomatik Güncelleme Kontrolcüsü (Demo prerelease destekli) ───────
   const updateChecker = {
-    APP_VERSION: '3.8',
+    APP_VERSION: '3.9',
     _parse(v) { return String(v || '0.0.0').replace(/^v/i, '').split('.').map(x => parseInt(x, 10) || 0); },
     _isNewer(latest, cur) {
       const a = this._parse(latest), b = this._parse(cur);
@@ -1219,12 +1219,17 @@
 
   // ── v2.5.0: Mobil → PC Uzaktan İşlemler (Kapatma, Link Aç, Live Vision, RAG, QR) ─
   const pcRemote = {
-    async shutdown(action) {
+    async shutdown(action, minutes = null) {
       if (!isPcOnline()) return { ok: false, message: 'PC bağlı değil.' };
-      const r = await fetch(getApiUrl('/api/pc_shutdown'), {
+      const payload = { action };
+      if (minutes !== null && minutes !== undefined && String(minutes).trim() !== '') {
+        payload.minutes = Number(minutes);
+      }
+      const fetchFn = typeof global.apiFetch === 'function' ? global.apiFetch : (u, o) => fetch(getApiUrl(u), o);
+      const r = await fetchFn('/api/pc_shutdown', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + getAuthToken() },
-        body: JSON.stringify({ action }),
+        body: JSON.stringify(payload),
       });
       return await r.json();
     },

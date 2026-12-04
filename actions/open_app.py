@@ -59,6 +59,8 @@ APP_ALIASES = {
     "dosya gezgini":     "explorer",
     "file explorer":     "explorer",
     "spotify":           "Spotify",
+    "spotifay":          "Spotify",
+    "spotifi":           "Spotify",
     "vscode":            "code",
     "vs code":           "code",
     "code":              "code",
@@ -96,6 +98,9 @@ APP_ALIASES = {
     "müzik":             "mswindowsmusic:",
     "notion":            "Notion",
     "steam":             "steam",
+    "stim":              "steam",
+    "sitim":             "steam",
+    "istim":             "steam",
     "epic games":        "EpicGamesLauncher",
     "valorant":          "RiotClientServices",
     "lol":               "RiotClientServices",
@@ -105,7 +110,7 @@ APP_ALIASES = {
 
 URI_SCHEMES = {
     "ms-settings:", "ms-photos:", "bingmaps:", "outlookmail:",
-    "outlookcal:", "ms-windows-store:", "mswindowsmusic:", "steam:",
+    "outlookcal:", "ms-windows-store:", "mswindowsmusic:", "steam:", "spotify:",
 }
 
 
@@ -189,6 +194,62 @@ def _launch_steam_windows() -> tuple[bool, str]:
         return False, f"Steam bulunamadı veya açılamadı: {exc}"
 
 
+def _launch_windows_uwp_by_name(query: str) -> tuple[bool, str]:
+    """Windows Microsoft Store / Başlat Menüsü uygulamalarını (Spotify, WhatsApp vb.) AppID ile başlatır."""
+    clean = "".join(ch for ch in str(query or "") if ch.isalnum() or ch in " ._-").strip()
+    if not clean:
+        return False, ""
+    try:
+        ps_cmd = (
+            f"$a = Get-StartApps | Where-Object {{ $_.Name -like '*{clean}*' }} | Select-Object -First 1; "
+            "if ($a) { Write-Output $a.AppID }"
+        )
+        res = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", ps_cmd],
+            capture_output=True, text=True, timeout=6,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        app_id = (res.stdout or "").strip().splitlines()[0].strip() if res.stdout else ""
+        if app_id:
+            subprocess.Popen(["explorer.exe", f"shell:AppsFolder\\{app_id}"], shell=False)
+            return True, f"{query} başlatıldı."
+    except Exception:
+        pass
+    return False, ""
+
+
+def _launch_spotify_windows() -> tuple[bool, str]:
+    """Spotify'ı masaüstü exe, WindowsApps (Microsoft Store), spotify: protokolü veya UWP AppID ile kesin açar."""
+    from pathlib import Path
+    appdata = os.environ.get("APPDATA", "")
+    localapp = os.environ.get("LOCALAPPDATA", "")
+    candidates = [
+        Path(appdata) / "Spotify" / "Spotify.exe" if appdata else None,
+        Path(localapp) / "Microsoft" / "WindowsApps" / "Spotify.exe" if localapp else None,
+        Path(localapp) / "Spotify" / "Spotify.exe" if localapp else None,
+        Path(r"C:\Program Files\Spotify\Spotify.exe"),
+    ]
+    for exe in candidates:
+        if exe and exe.is_file():
+            try:
+                subprocess.Popen([str(exe)], shell=False)
+                return True, f"Spotify açıldı ({exe.name})."
+            except Exception:
+                pass
+
+    # Microsoft Store / UWP AppID
+    ok_uwp, msg_uwp = _launch_windows_uwp_by_name("Spotify")
+    if ok_uwp:
+        return True, msg_uwp
+
+    # spotify: URI protokolü (Windows Store Spotify için en güvenilir yol)
+    try:
+        os.startfile("spotify:")
+        return True, "Spotify açıldı."
+    except Exception as exc:
+        return False, f"Spotify masaüstü uygulaması bulunamadı ({exc})."
+
+
 def open_app(app_name: str) -> str:
     if not app_name:
         return "Uygulama adı belirtilmedi."
@@ -204,9 +265,12 @@ def open_app(app_name: str) -> str:
             return f"'{app_name}' açılamadı: {e}"
         return f"'{app_name}' Mac üzerinde bulunamadı."
 
-    # Steam özel güvenilir başlatıcı (Registry + kurulum yolları + steam://)
-    if normalized == "steam":
+    # Steam & Spotify özel güvenilir başlatıcılar (Registry + WindowsApps/Store + URI protokolü)
+    if normalized in ("steam", "stim", "sitim", "istim"):
         ok, msg = _launch_steam_windows()
+        return msg
+    if normalized in ("spotify", "spotifay", "spotifi"):
+        ok, msg = _launch_spotify_windows()
         return msg
 
     resolved = APP_ALIASES.get(normalized, normalized or app_name)
@@ -241,6 +305,11 @@ def open_app(app_name: str) -> str:
             return f"{app_name} açıldı."
     except Exception:
         pass
+
+    # Windows Store / Başlat Menüsü (UWP) yedeği
+    ok_uwp, msg_uwp = _launch_windows_uwp_by_name(resolved)
+    if ok_uwp:
+        return msg_uwp
 
     # os.startfile son çare
     try:

@@ -117,6 +117,11 @@ class MascotOverlay:
         self._cur_sh_r = -8.0
         self._cur_el_l = -18.0
         self._cur_el_r = 18.0
+        try:
+            from app_config import get_app_config_value
+            self.focus_reading_enabled = bool(get_app_config_value("mascot_focus_reading", True))
+        except Exception:
+            self.focus_reading_enabled = True
 
         self.win = tk.Toplevel(root)
         self.win.overrideredirect(True)
@@ -148,6 +153,9 @@ class MascotOverlay:
         self.canvas.bind("<ButtonRelease-1>", self._on_mouse_up)
 
         self._animate()
+
+    def set_focus_reading_enabled(self, enabled: bool):
+        self.focus_reading_enabled = bool(enabled)
 
     def set_state(self, new_state: str, message: str = ""):
         if self._closed:
@@ -297,6 +305,10 @@ class MascotOverlay:
         if st == "SPEAKING":
             g = 24 * math.sin(ph * 2.3)
             return 34 + g, -34 + 24 * math.sin(ph * 2.3 + 1.5), -32 + g * 0.4, 32 - g * 0.4
+        if st == "FOCUS" and self.focus_reading_enabled:
+            # İki kolla önde açık kitap tutma pozu (hafif sayfa çevirme salınımıyla)
+            page_turn = 10.0 * max(0.0, math.sin(ph * 0.65) - 0.72) * 3.5
+            return -28.0, 28.0 - page_turn, 52.0, -52.0 - page_turn
         if st == "ERROR":
             sh = 6 * math.sin(ph * 4.2)
             return 48 + sh, -48 - sh, -28, 28
@@ -533,6 +545,11 @@ class MascotOverlay:
             e = 0.5
         if self.state == "THINKING":
             px, py = math.sin(self.phase * 1.6) * 4, -2.0
+        elif self.state == "FOCUS" and self.focus_reading_enabled:
+            # Kitap satırlarını soldan sağa okuyan göz hareketi
+            scan = (self.phase * 0.45) % 2.0
+            px = -3.2 + (scan * 3.2 if scan < 1.0 else (2.0 - scan) * 3.2)
+            py = 2.6
         elif self.state == "ERROR":
             px, py = 0.0, 1.0
         else:
@@ -581,10 +598,48 @@ class MascotOverlay:
         self._draw_articulated_arm(69, 148, -1, self._cur_sh_l, self._cur_el_l, accent)
         self._draw_articulated_arm(131, 148, 1, self._cur_sh_r, self._cur_el_r, accent)
 
+        # 5. Odaklanma Modunda Kitap Okuma Animasyonu (ayarlardan açılıp kapatılabilir)
+        if self.state == "FOCUS" and self.focus_reading_enabled:
+            self._draw_reading_book(accent)
+
         if self.state == "THINKING":
             for i, (x, y, r) in enumerate([(154, 42, 3), (164, 31, 4), (175, 20, 5)]):
                 lit = math.sin(self.phase * 2.5 - i * 0.9) > 0
                 self._circle(x, y, r, extra_dy=hdy, fill=accent if lit else "#3A2A55", outline="")
+
+
+    def _draw_reading_book(self, accent: str):
+        """Odaklanma modunda Vori'nin elinde açık kitap okuma ve sayfa çevirme animasyonu."""
+        c = self.canvas
+        s = self.scale
+        by = 160.0 + math.sin(self.phase * 1.1) * 1.2
+        # Kitap kapağı (dış cilt)
+        cover_l = [(62, by + 2), (99, by + 8), (99, by + 35), (60, by + 29)]
+        cover_r = [(101, by + 8), (138, by + 2), (140, by + 29), (101, by + 35)]
+        c.create_polygon(*self._flat(cover_l), fill="#78350F", outline=ORANGE, width=max(1.2, 1.8 * s))
+        c.create_polygon(*self._flat(cover_r), fill="#78350F", outline=ORANGE, width=max(1.2, 1.8 * s))
+        # Krem rengi sayfalar
+        page_l = [(65, by), (98, by + 6), (98, by + 31), (64, by + 25)]
+        page_r = [(102, by + 6), (135, by), (136, by + 25), (102, by + 31)]
+        c.create_polygon(*self._flat(page_l), fill="#F8F4EA", outline="#D6CFC2", width=max(0.8, 1.1 * s))
+        c.create_polygon(*self._flat(page_r), fill="#F8F4EA", outline="#D6CFC2", width=max(0.8, 1.1 * s))
+        # Sayfa satırları
+        for row_i in range(4):
+            ry = by + 7 + row_i * 5.2
+            c.create_line(*self._flat([(69, ry), (93, ry + 3.5)]), fill="#94A3B8", width=max(0.8, 1.1 * s))
+            c.create_line(*self._flat([(107, ry + 3.5), (131, ry)]), fill="#94A3B8", width=max(0.8, 1.1 * s))
+        # Periyodik sayfa çevirme animasyonu
+        flip = math.sin(self.phase * 0.65)
+        if flip > 0.72:
+            t_f = (flip - 0.72) / 0.28  # 0 -> 1
+            fx = 132 - t_f * 64
+            fy = by - math.sin(t_f * math.pi) * 9.0
+            turn_pts = [(100, by + 6), (fx, fy), (fx, fy + 24), (100, by + 31)]
+            c.create_polygon(*self._flat(turn_pts), fill="#FFFDF7", outline=ORANGE_SOFT, width=max(0.9, 1.2 * s))
+        # Kitap üstünde hafif parlayan odak kıvılcımları
+        for i, sx in enumerate((76, 100, 124)):
+            sy = by - 7 - ((self.phase * 7 + i * 9) % 16)
+            self._circle(sx, sy, 1.6, fill=accent if i == 1 else ORANGE_SOFT, outline="")
 
 
 if __name__ == "__main__":

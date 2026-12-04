@@ -22,7 +22,7 @@ from pathlib import Path
 
 from core.security_crypto import AuditLogger
 
-APP_VERSION = "3.8"
+APP_VERSION = "3.9"
 CURRENT_VERSION = APP_VERSION
 IS_DEMO = True
 GITHUB_REPO = "fgud2383/Vorion"
@@ -321,20 +321,9 @@ def download_and_launch_installer(
 
     ext = ".dmg" if sys.platform == "darwin" else ".exe"
     fname = asset_name or download_url.rstrip("/").split("/")[-1]
-    safe_fname = "".join(ch for ch in fname if ch.isalnum() or ch in "._-") or f"VORION-Update{ext}"
-    if not safe_fname.lower().endswith(ext):
-        safe_fname = f"{safe_fname}{ext}"
-    dst = Path(tempfile.gettempdir()) / f"VORION-Update-{safe_fname}"
-    # Önceki kilitli bir indirme dosyası varsa benzersiz ad kullan
-    if dst.exists():
-        try:
-            dst.unlink()
-        except OSError:
-            import time as _time
-            dst = Path(tempfile.gettempdir()) / f"VORION-Update-{int(_time.time())}{ext}"
+    dst = Path(tempfile.gettempdir()) / f"VORION-Update{ext}"
 
     downloaded = False
-    last_err = ""
     for ctx in (ssl.create_default_context(), ssl._create_unverified_context()):
         try:
             req = urllib.request.Request(download_url, headers={"User-Agent": f"VORION/{APP_VERSION}"})
@@ -363,16 +352,13 @@ def download_and_launch_installer(
                                 pass
             downloaded = True
             break
-        except ssl.SSLError as exc:
-            last_err = str(exc)
+        except ssl.SSLError:
             continue
-        except Exception as exc:
-            last_err = str(exc)
+        except Exception:
             break
 
     if not downloaded or not dst.exists():
-        detail = f" ({last_err})" if last_err else ""
-        return False, f"Güncelleme indirilemedi{detail}."
+        return False, "Güncelleme indirilemedi."
 
     if callable(progress_cb):
         try:
@@ -386,15 +372,11 @@ def download_and_launch_installer(
 
     if sys.platform.startswith("win"):
         if silent_replace:
-            try:
-                # Eski sürümü sessizce yenisiyle değiştirir; %LOCALAPPDATA%\VORION verileri korunur
-                subprocess.Popen(
-                    [str(dst), "/SILENT", "/CLOSEAPPLICATIONS", "/RESTARTAPPLICATIONS"],
-                    shell=False,
-                )
-            except OSError:
-                # UAC yükseltmesi (WinError 740) gerekiyorsa Windows kabuğuyla aç
-                os.startfile(str(dst))
+            # Eski sürümü sessizce yenisiyle değiştirir; %LOCALAPPDATA%\VORION verileri korunur
+            subprocess.Popen(
+                [str(dst), "/SILENT", "/CLOSEAPPLICATIONS", "/RESTARTAPPLICATIONS"],
+                shell=False,
+            )
         else:
             os.startfile(str(dst))
     elif sys.platform == "darwin":

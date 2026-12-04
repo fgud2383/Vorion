@@ -821,7 +821,7 @@ class VorionRemoteServer:
             "remaining_sec": int(self._shutdown_scheduled_at - now) if active else 0,
         }
 
-    def schedule_pc_shutdown(self, action: str) -> dict:
+    def schedule_pc_shutdown(self, action: str, minutes: int | None = None) -> dict:
         act = str(action or "").strip().lower()
         mapping = {"now": 0, "30m": 1800, "60m": 3600}
         if act == "cancel":
@@ -838,10 +838,23 @@ class VorionRemoteServer:
             except Exception as exc:
                 return {"ok": False, "message": f"İptal edilemedi: {exc}", "scheduled_at": 0}
 
-        if act not in mapping:
-            return {"ok": False, "message": "Geçersiz kapatma seçeneği (now, 30m, 60m, cancel).", "scheduled_at": 0}
+        sec: int | None = None
+        if minutes is not None and str(minutes).strip() != "":
+            try:
+                m_val = max(0, min(1440, int(float(minutes))))
+                sec = m_val * 60
+            except Exception:
+                sec = None
+        elif act in mapping:
+            sec = mapping[act]
+        elif act.endswith("m") and act[:-1].isdigit():
+            sec = max(0, min(1440, int(act[:-1]))) * 60
+        elif act.isdigit():
+            sec = max(0, min(1440, int(act))) * 60
 
-        sec = mapping[act]
+        if sec is None:
+            return {"ok": False, "message": "Geçersiz kapatma süresi (now, 30m, 60m, custom dakika veya cancel).", "scheduled_at": 0}
+
         try:
             if sys.platform.startswith("win"):
                 subprocess.run(["shutdown", "/s", "/t", str(sec)], capture_output=True, timeout=5, check=False)
@@ -856,8 +869,11 @@ class VorionRemoteServer:
             self._shutdown_scheduled_at = float(scheduled_at) if sec > 0 else 0.0
             label = "şimdi" if sec == 0 else (f"{sec // 60} dakika sonra")
             msg = f"Bilgisayar {label} kapanacak şekilde ayarlandı."
-            self.push_log(f"SYS: ⏻ {msg}")
-            return {"ok": True, "message": msg, "scheduled_at": scheduled_at}
+            self.push_log(f"SYS: PC Kapatma: {msg}")
+            # Hemen kapatılıyorsa istemci yanıtı aldıktan 0.65 sn sonra uzaktan sunucuyu kapat ki telefondaki bağlantı temizce kopsun
+            if sec == 0:
+                threading.Timer(0.65, self.stop).start()
+            return {"ok": True, "message": msg, "scheduled_at": scheduled_at, "disconnect_now": sec == 0}
         except Exception as exc:
             return {"ok": False, "message": f"Kapatma komutu çalıştırılamadı: {exc}", "scheduled_at": 0}
 
@@ -1922,7 +1938,10 @@ class VorionRemoteServer:
                     return
 
                 if path == "/api/pc_shutdown":
-                    res = server_ref.schedule_pc_shutdown(str(body.get("action", "") or ""))
+                    res = server_ref.schedule_pc_shutdown(
+                        str(body.get("action", "") or ""),
+                        minutes=body.get("minutes"),
+                    )
                     self._send_json(200 if res.get("ok") else 400, res)
                     return
 

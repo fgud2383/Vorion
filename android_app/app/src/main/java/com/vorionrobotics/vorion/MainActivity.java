@@ -11,6 +11,9 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Color;
 import android.media.AudioManager;
 import android.net.Uri;
 import android.os.BatteryManager;
@@ -478,6 +481,43 @@ public class MainActivity extends AppCompatActivity {
             }
         }
 
+        private int getNotificationAccentColor() {
+            try {
+                String hex = secureVault != null ? secureVault.getSecret("theme_accent_hex") : "";
+                if (hex != null) {
+                    hex = hex.trim();
+                    if (!hex.isEmpty()) {
+                        if (!hex.startsWith("#")) hex = "#" + hex;
+                        return Color.parseColor(hex);
+                    }
+                }
+            } catch (Exception ignored) {}
+            return 0xFFF5A11C;
+        }
+
+        @JavascriptInterface
+        public boolean setThemeAccentColor(String hexColor) {
+            try {
+                if (hexColor == null || hexColor.trim().isEmpty()) return false;
+                String clean = hexColor.trim();
+                if (!clean.startsWith("#")) clean = "#" + clean;
+                Color.parseColor(clean); // Validate hex color
+                if (secureVault != null) {
+                    secureVault.saveSecret("theme_accent_hex", clean);
+                }
+                Intent svc = new Intent(MainActivity.this, VorionForegroundService.class);
+                svc.putExtra(VorionForegroundService.EXTRA_ACCENT_HEX, clean);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    startForegroundService(svc);
+                } else {
+                    startService(svc);
+                }
+                return true;
+            } catch (Exception ignored) {
+                return false;
+            }
+        }
+
         @JavascriptInterface
         public void showNotification(String title, String body) {
             try {
@@ -488,18 +528,22 @@ public class MainActivity extends AppCompatActivity {
                     NotificationChannel ch = new NotificationChannel(channelId, "V.O.R.I.O.N Bildirimleri", NotificationManager.IMPORTANCE_HIGH);
                     nm.createNotificationChannel(ch);
                 }
-                android.graphics.Bitmap largeIcon = null;
+                Bitmap largeLogo = null;
                 try {
-                    largeIcon = android.graphics.BitmapFactory.decodeResource(getResources(), R.mipmap.ic_launcher);
+                    largeLogo = BitmapFactory.decodeResource(getResources(), R.mipmap.ic_launcher);
                 } catch (Exception ignored) {}
+                String safeBody = body == null ? "" : body;
                 NotificationCompat.Builder nb = new NotificationCompat.Builder(MainActivity.this, channelId)
-                        .setSmallIcon(R.drawable.ic_stat_vorion)
-                        .setColor(0xFFF5A623)
+                        .setSmallIcon(R.mipmap.ic_launcher)
+                        .setColor(getNotificationAccentColor())
                         .setContentTitle(title == null || title.isEmpty() ? "V.O.R.I.O.N" : title)
-                        .setContentText(body == null ? "" : body)
+                        .setContentText(safeBody)
+                        .setStyle(new NotificationCompat.BigTextStyle().bigText(safeBody))
                         .setPriority(NotificationCompat.PRIORITY_HIGH)
                         .setAutoCancel(true);
-                if (largeIcon != null) nb.setLargeIcon(largeIcon);
+                if (largeLogo != null) {
+                    nb.setLargeIcon(largeLogo);
+                }
                 nm.notify((int) (System.currentTimeMillis() & 0x7fffffff), nb.build());
             } catch (Exception ignored) {}
         }
@@ -759,18 +803,21 @@ public class MainActivity extends AppCompatActivity {
                 new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
                     try {
                         if (nm == null) return;
-                        android.graphics.Bitmap largeIcon = null;
+                        Bitmap largeLogo = null;
                         try {
-                            largeIcon = android.graphics.BitmapFactory.decodeResource(getResources(), R.mipmap.ic_launcher);
+                            largeLogo = BitmapFactory.decodeResource(getResources(), R.mipmap.ic_launcher);
                         } catch (Exception ignored) {}
                         NotificationCompat.Builder nb = new NotificationCompat.Builder(MainActivity.this, chId)
+                                .setSmallIcon(R.mipmap.ic_launcher)
+                                .setColor(getNotificationAccentColor())
                                 .setContentTitle(t)
                                 .setContentText(b)
-                                .setSmallIcon(R.drawable.ic_stat_vorion)
-                                .setColor(0xFFF5A623)
+                                .setStyle(new NotificationCompat.BigTextStyle().bigText(b))
                                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                                 .setAutoCancel(true);
-                        if (largeIcon != null) nb.setLargeIcon(largeIcon);
+                        if (largeLogo != null) {
+                            nb.setLargeIcon(largeLogo);
+                        }
                         nm.notify((int) (System.currentTimeMillis() & 0x7fffffff), nb.build());
                     } catch (Exception ignored) {}
                 }, delayMs);
