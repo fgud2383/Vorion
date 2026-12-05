@@ -727,6 +727,7 @@ class VorionUI:
         self._bind_task_queue_listener()
         if str(get_app_config_value("desktop_pin_hash", "") or "").strip():
             self.root.after(250, self._show_pin_lock_overlay)
+        self.root.after(300, self._ensure_startup_account_gate)
 
         # ── Global Shortcuts ─────────────────────────────────────────────────
         self.root.bind("<F4>",        lambda e: self._toggle_mute())
@@ -837,7 +838,7 @@ class VorionUI:
         try:
             from core.auto_updater import APP_VERSION as _UI_VER
         except Exception:
-            _UI_VER = "4.2"
+            _UI_VER = "4.3"
         self._top_ver_lbl = tk.Label(
             left, text=f"v{_UI_VER}",
             fg=C_PRI, bg=C_CARD, font=font_body_bold(8),
@@ -845,7 +846,7 @@ class VorionUI:
         )
         self._top_ver_lbl.pack(side="left", padx=(6, 0), pady=17)
 
-        # Zone 3: Sadeleştirilmiş Sağ Üst Bar (Mikrofon + Gizle + Kapat; ekstra ayarlar ⋮ menüsünde!)
+        # Zone 3: v4.1 Klasik Sağ Üst Bar (Kuyruk · Gizle · Mikrofon · Komuta · Gizli · Tema · Tam Ekran · Kapat)
         right = tk.Frame(hdr, bg=C_BG)
         right.pack(side="right", padx=(0, 14), fill="y")
 
@@ -857,12 +858,45 @@ class VorionUI:
         )
         self._top_close_btn.pack(side="right", padx=(6, 0), pady=12)
 
-        # Yedek referans butonlar (üst barı kalabalıklaştırmaz; ⋮ menüsü ve kısayollarla erişilir)
-        self._top_fs_btn = tk.Button(right, text="⛶", command=self._toggle_fullscreen, borderwidth=0)
-        self._theme_top_btn = tk.Button(right, text="🎨", command=self._open_theme_menu, borderwidth=0)
-        self._eph_top_btn = tk.Button(right, text="🕶", command=self._toggle_ephemeral_mode, borderwidth=0)
-        self._view_mode_btn = tk.Button(right, text="🎛 Komuta" if self._zen_mode else "✨ Sade", command=self._toggle_view_mode, borderwidth=0)
-        self._bg_task_lbl = tk.Button(right, text="⏳ Kuyruk", command=self._open_task_queue_popover, borderwidth=0)
+        self._top_fs_btn = tk.Button(
+            right, text="⛶", command=self._toggle_fullscreen,
+            fg=C_SUBTEXT, bg=C_CARD, activeforeground=C_PRI, activebackground=C_HOVER,
+            font=font_body_bold(10), borderwidth=0, cursor="hand2",
+            highlightthickness=1, highlightbackground=C_BORDER, width=3,
+        )
+        self._top_fs_btn.pack(side="right", padx=(6, 0), pady=12)
+
+        self._theme_top_btn = tk.Button(
+            right, text="🎨", command=self._open_theme_menu,
+            fg=C_SUBTEXT, bg=C_CARD, activeforeground=C_PRI, activebackground=C_HOVER,
+            font=font_body_bold(10), borderwidth=0, cursor="hand2",
+            highlightthickness=1, highlightbackground=C_BORDER, width=3,
+        )
+        self._theme_top_btn.pack(side="right", padx=(6, 0), pady=12)
+
+        self._eph_top_btn = tk.Button(
+            right, text="🕶", command=self._toggle_ephemeral_mode,
+            fg=C_SUBTEXT, bg=C_CARD, activeforeground=C_PRI, activebackground=C_HOVER,
+            font=font_body_bold(10), borderwidth=0, cursor="hand2",
+            highlightthickness=1, highlightbackground=C_BORDER, width=3,
+        )
+        self._eph_top_btn.pack(side="right", padx=(6, 0), pady=12)
+
+        self._view_mode_btn = tk.Button(
+            right, text="🎛 Komuta" if self._zen_mode else "✨ Sade",
+            command=self._toggle_view_mode,
+            fg=C_PRI, bg=C_CARD, activeforeground=C_GOLD, activebackground=C_HOVER,
+            font=font_body_bold(8), borderwidth=0, cursor="hand2",
+            highlightthickness=1, highlightbackground=C_BORDER, padx=10, pady=5,
+        )
+        self._view_mode_btn.pack(side="right", padx=(6, 0), pady=12)
+
+        self._top_mic_btn = tk.Button(
+            right, text="●  Mikrofon Açık", command=self._toggle_mute,
+            fg="#050608", bg=C_PRI, activeforeground="#050608", activebackground=C_GOLD,
+            font=font_body_bold(9), borderwidth=0, cursor="hand2", padx=12, pady=5,
+        )
+        self._top_mic_btn.pack(side="right", padx=(6, 0), pady=12)
 
         tk.Button(
             right, text="—  Gizle", command=self._hide_to_tray,
@@ -871,12 +905,13 @@ class VorionUI:
             highlightthickness=1, highlightbackground=C_BORDER, padx=10, pady=5,
         ).pack(side="right", padx=(6, 0), pady=12)
 
-        self._top_mic_btn = tk.Button(
-            right, text="●  Mikrofon Açık", command=self._toggle_mute,
-            fg="#050608", bg=C_PRI, activeforeground="#050608", activebackground=C_GOLD,
-            font=font_body_bold(9), borderwidth=0, cursor="hand2", padx=12, pady=5,
+        self._bg_task_lbl = tk.Button(
+            right, text="⏳ Kuyruk", command=self._open_task_queue_popover,
+            fg=C_GOLD, bg=C_PANEL, activeforeground=C_PRI, activebackground=C_HOVER,
+            font=font_body_bold(8), borderwidth=0, cursor="hand2",
+            highlightthickness=1, highlightbackground=C_BORDER, padx=8, pady=5,
         )
-        self._top_mic_btn.pack(side="right", padx=(6, 0), pady=12)
+        self._bg_task_lbl.pack(side="right", padx=(6, 0), pady=12)
 
         # Zone 2: Center Navigation Links (packed so it never overlaps/clips Kuyruk)
         center = tk.Frame(hdr, bg=C_BG)
@@ -906,15 +941,31 @@ class VorionUI:
 
     def _switch_nav(self, nav_id: str):
         self._active_nav = nav_id
+        # Açık açılır pencereleri (tema / menü) sekme değişiminde güvenle kapat
+        for attr in ("_theme_popup_win", "_three_dots_popup", "_plus_popup"):
+            pop = getattr(self, attr, None)
+            if pop is not None:
+                try:
+                    if pop.winfo_exists():
+                        pop.destroy()
+                except Exception:
+                    pass
+                setattr(self, attr, None)
         for nid, (btn, bar) in self._nav_btns.items():
             active = (nid == nav_id)
-            btn.configure(fg=C_PRI if active else C_SUBTEXT)
-            bar.configure(bg=C_PRI if active else C_BG)
+            try:
+                btn.configure(fg=C_PRI if active else C_SUBTEXT)
+                bar.configure(bg=C_PRI if active else C_BG)
+            except Exception:
+                pass
         for vid, frame in self._views.items():
-            if vid == nav_id:
-                frame.pack(fill="both", expand=True)
-            else:
-                frame.pack_forget()
+            try:
+                if vid == nav_id:
+                    frame.pack(fill="both", expand=True)
+                else:
+                    frame.pack_forget()
+            except Exception:
+                pass
         if nav_id == "study":
             self._refresh_study_sidebar()
         elif nav_id == "memory":
@@ -956,134 +1007,22 @@ class VorionUI:
         # Bottom Command Bar (Komuta Merkezi görünümünde gösterilir)
         self._build_bottom_command_bar(root_v)
 
-        # ── CLAUDE & GEMINI İLHAMLI MODERN YUMUŞAK GÖRÜNÜM (ZEN — VARSAYILAN) ──
+        # ── v4.1 KLASİK ORTALANMIŞ SADE GÖRÜNÜM (ZEN — VARSAYILAN) ──────────
         self._zen_stage = tk.Frame(root_v, bg=C_BG)
         self._active_session_id = ""
         self._pending_attachments: list[dict] = []
         self._editing_msg_id: str | None = None
         self._last_user_prompt: str = ""
         self._last_sys_log_line: str = ""
-        self._chat_sidebar_visible = True
+        self._chat_sidebar_visible = False
         self._ai_activity_active = False
         self._ai_activity_angle = 0.0
         self._ai_activity_after_id = None
         self._three_dots_popup = None
+        self._theme_popup_win = None
 
-        zen_body = tk.Frame(self._zen_stage, bg=C_BG)
-        zen_body.pack(fill="both", expand=True)
-
-        # ── SOL KENAR ÇUBUĞU (Gemini tarzı: Yeni Sohbet, Resimler, Not Defteri, Geçmiş) ──
-        self._chat_sidebar = tk.Frame(
-            zen_body, bg=C_PANEL, width=236,
-            highlightthickness=1, highlightbackground=C_BORDER,
-        )
-        self._chat_sidebar.pack(side="left", fill="y")
-        self._chat_sidebar.pack_propagate(False)
-
-        sb_top = tk.Frame(self._chat_sidebar, bg=C_PANEL, padx=10, pady=10)
-        sb_top.pack(fill="x")
-
-        def _sb_nav_btn(parent, text, cmd, accent=False):
-            b = tk.Button(
-                parent, text=text, command=cmd, anchor="w",
-                fg="#050608" if accent else C_TEXT,
-                bg=C_PRI if accent else C_PANEL,
-                activeforeground="#050608" if accent else C_PRI,
-                activebackground=C_GOLD if accent else C_HOVER,
-                font=font_body_bold(9), borderwidth=0, cursor="hand2",
-                padx=12, pady=7,
-            )
-            b.pack(fill="x", pady=2)
-            return b
-
-        _sb_nav_btn(sb_top, "✏️   Yeni sohbet", self._new_chat_session, accent=True)
-        _sb_nav_btn(sb_top, "🖼️   Resimler", self._open_images_gallery_modal)
-        _sb_nav_btn(sb_top, "📓   Not defteri", lambda: self._switch_nav("study"))
-        _sb_nav_btn(sb_top, "📅   Planlandı", self._open_university_schedule_modal)
-
-        tk.Frame(self._chat_sidebar, bg=C_DIVIDER, height=1).pack(fill="x", padx=12, pady=(2, 6))
-
-        sb_hist_hdr = tk.Frame(self._chat_sidebar, bg=C_PANEL, padx=12)
-        sb_hist_hdr.pack(fill="x", pady=(0, 4))
-        tk.Label(sb_hist_hdr, text="GEÇMİŞ SOHBETLER", fg=C_MID, bg=C_PANEL, font=font_body_bold(7)).pack(side="left")
-
-        sb_search_wrap = tk.Frame(self._chat_sidebar, bg=C_CARD, highlightbackground=C_BORDER, highlightthickness=1)
-        sb_search_wrap.pack(fill="x", padx=10, pady=(0, 6))
-        self._sb_search_var = tk.StringVar()
-        sb_search = tk.Entry(
-            sb_search_wrap, textvariable=self._sb_search_var,
-            fg=C_TEXT, bg=C_CARD, insertbackground=C_PRI,
-            borderwidth=0, font=font_body(8),
-        )
-        sb_search.pack(fill="x", padx=8, pady=5)
-        self._sb_search_var.trace_add("write", lambda *_: self._refresh_chat_sidebar())
-
-        sb_list_wrap = tk.Frame(self._chat_sidebar, bg=C_PANEL)
-        sb_list_wrap.pack(fill="both", expand=True, padx=6, pady=(0, 8))
-        sb_canvas = tk.Canvas(sb_list_wrap, bg=C_PANEL, highlightthickness=0, borderwidth=0)
-        sb_scroll = tk.Scrollbar(
-            sb_list_wrap, orient="vertical", command=sb_canvas.yview,
-            bg=C_HOVER, troughcolor=C_PANEL, width=5, borderwidth=0, highlightthickness=0,
-        )
-        self._sb_sessions_inner = tk.Frame(sb_canvas, bg=C_PANEL)
-        self._sb_sessions_inner.bind(
-            "<Configure>", lambda _e: sb_canvas.configure(scrollregion=sb_canvas.bbox("all")),
-        )
-        self._sb_canvas_win = sb_canvas.create_window((0, 0), window=self._sb_sessions_inner, anchor="nw")
-        sb_canvas.bind("<Configure>", lambda e: sb_canvas.itemconfigure(self._sb_canvas_win, width=e.width))
-        sb_canvas.configure(yscrollcommand=sb_scroll.set)
-        sb_canvas.pack(side="left", fill="both", expand=True)
-        sb_scroll.pack(side="right", fill="y")
-
-        # ── SAĞ ANA SOHBET ALANI ────────────────────────────────────────────
-        zen_center = tk.Frame(zen_body, bg=C_BG)
-        zen_center.pack(side="left", fill="both", expand=True, padx=24, pady=(10, 14))
-
-        z_topbar = tk.Frame(zen_center, bg=C_BG)
-        z_topbar.pack(fill="x", pady=(0, 6))
-
-        tk.Button(
-            z_topbar, text="☰", command=self._toggle_chat_sidebar,
-            fg=C_SUBTEXT, bg=C_PANEL, activeforeground=C_PRI, activebackground=C_HOVER,
-            font=font_body_bold(11), borderwidth=0, cursor="hand2",
-            highlightthickness=1, highlightbackground=C_BORDER, padx=9, pady=3,
-        ).pack(side="left", padx=(0, 10))
-
-        self._zen_greet_lbl = tk.Label(
-            z_topbar, text="✦  Merhaba, bugün ne yapalım?",
-            fg=C_TEXT, bg=C_BG, font=font_display(17), anchor="w",
-        )
-        self._zen_greet_lbl.pack(side="left")
-
-        z_top_right = tk.Frame(z_topbar, bg=C_BG)
-        z_top_right.pack(side="right")
-
-        self._zen_three_dots_btn = tk.Button(
-            z_top_right, text="⋮", command=lambda: self._open_chat_three_dots_menu(self._zen_three_dots_btn),
-            fg=C_TEXT, bg=C_PANEL, activeforeground=C_PRI, activebackground=C_HOVER,
-            font=font_body_bold(13), borderwidth=0, cursor="hand2",
-            highlightthickness=1, highlightbackground=C_BORDER, padx=9, pady=2,
-        )
-        self._zen_three_dots_btn.pack(side="right", padx=(6, 0))
-
-        def _top_pill(txt, cmd):
-            b = tk.Button(
-                z_top_right, text=txt, command=cmd,
-                fg=C_TEXT, bg=C_PANEL, activeforeground="#050608", activebackground=C_PRI,
-                font=font_body_bold(8), borderwidth=0, cursor="hand2",
-                highlightthickness=1, highlightbackground=C_BORDER, padx=10, pady=5,
-            )
-            b.pack(side="right", padx=3)
-            return b
-
-        _top_pill("📓 Not Defteri", lambda: self._switch_nav("study"))
-        _top_pill("🖼️ Resimler", self._open_images_gallery_modal)
-        _top_pill("✏️ Yeni Sohbet", self._new_chat_session)
-
-        self._zen_state_pill = tk.Label(
-            z_top_right, text="● Dinliyor", fg=C_PRI, bg=C_BG, font=font_body_bold(8),
-        )
-        self._zen_state_pill.pack(side="right", padx=(0, 8))
+        zen_center = tk.Frame(self._zen_stage, bg=C_BG)
+        zen_center.pack(fill="both", expand=True, padx=40, pady=(14, 18))
 
         zen_col = tk.Frame(zen_center, bg=C_BG, width=860)
         zen_col.pack(fill="y", expand=True)
@@ -1091,10 +1030,28 @@ class VorionUI:
         self._zen_col = zen_col
 
         def _resize_zen_col(ev):
-            target_w = min(880, max(520, ev.width - 36))
-            if abs(zen_col.winfo_width() - target_w) > 8:
-                zen_col.configure(width=target_w)
+            try:
+                if not zen_col.winfo_exists():
+                    return
+                target_w = min(860, max(540, ev.width - 48))
+                if abs(zen_col.winfo_width() - target_w) > 8:
+                    zen_col.configure(width=target_w)
+            except Exception:
+                pass
         zen_center.bind("<Configure>", _resize_zen_col)
+
+        # Karşılama & Durum Satırı (v4.1 temiz, çerçevesiz tasarım)
+        z_hero = tk.Frame(zen_col, bg=C_BG)
+        z_hero.pack(fill="x", pady=(6, 10))
+        self._zen_greet_lbl = tk.Label(
+            z_hero, text="✦  Merhaba, bugün ne yapalım?",
+            fg=C_TEXT, bg=C_BG, font=font_display(20), anchor="w",
+        )
+        self._zen_greet_lbl.pack(side="left")
+        self._zen_state_pill = tk.Label(
+            z_hero, text="● Dinliyor", fg=C_PRI, bg=C_BG, font=font_body_bold(9),
+        )
+        self._zen_state_pill.pack(side="right", pady=(6, 0))
 
         self._expert_chip_btns: dict[str, tk.Button] = {}
         self._lang_coach_var = tk.StringVar(value=self._lang_coach_target)
@@ -1914,10 +1871,12 @@ class VorionUI:
             self._study_output.insert(tk.END, text[pos:], base_tag)
 
     def _render_rich_markdown(self, md_text: str):
-        """Ham Markdown'ı (###, **, ```, ---, -) temiz ve modern V.O.R.I.O.N görünümüne dönüştürür."""
+        """Ham Markdown'ı (###, **, ```, ---, -) ve LaTeX formüllerini ($...$, $$...$$, \\frac) temiz Unicode görünümüne dönüştürür."""
         import re as _re
+        from services.math_formatter import format_math_in_text
         in_code = False
-        for raw_line in (md_text or "").splitlines():
+        cleaned_md = format_math_in_text(md_text or "")
+        for raw_line in cleaned_md.splitlines():
             line = raw_line.rstrip()
             stripped = line.strip()
             if stripped.startswith("```"):
@@ -2269,6 +2228,8 @@ class VorionUI:
     def _study_new_chat(self):
         ch = study.create_chat("Yeni Sohbet")
         self._study_chat_id = ch["id"]
+        self._study_mode = "study"
+        self._study_selected_file = ""
         self._switch_study_subtab("tutor")
         self._render_study_welcome()
         self._refresh_study_sidebar()
@@ -2284,6 +2245,9 @@ class VorionUI:
         if not ch:
             return
         self._study_chat_id = chat_id
+        self._study_mode = "study"
+        chat_fids = study.get_chat_file_ids(chat_id)
+        self._study_selected_file = chat_fids[0] if chat_fids else ""
         self._switch_study_subtab("tutor")
         self._study_output.configure(state="normal")
         self._study_output.delete("1.0", tk.END)
@@ -2297,6 +2261,7 @@ class VorionUI:
                 self._study_output.insert(tk.END, "\n", "body")
         self._study_output.see(tk.END)
         self._study_output.configure(state="disabled")
+        self._refresh_study_sidebar()
 
     def _refresh_study_sidebar(self):
         if not hasattr(self, "_sb_notebooks_box"):
@@ -2349,7 +2314,12 @@ class VorionUI:
             files = study.list_files(only_images=True)
         else:
             self._study_title_lbl.configure(text=f"🎓 Ders & Özet · {active_nb_title}")
-            files = study.list_files(notebook_id=self._study_nb_id)
+            all_nb_files = study.list_files(notebook_id=self._study_nb_id)
+            if self._study_chat_id:
+                allowed = set(study.get_chat_file_ids(self._study_chat_id))
+                files = [f for f in all_nb_files if f["id"] in allowed]
+            else:
+                files = []
 
         # Files strip
         for w in self._study_files_strip.winfo_children():
@@ -2435,7 +2405,10 @@ class VorionUI:
         self._refresh_study_sidebar()
 
     def _study_delete_file(self, file_id: str):
-        study.delete_file(file_id)
+        if self._study_mode == "study" and self._study_chat_id:
+            study.detach_file_from_chat(self._study_chat_id, file_id)
+        else:
+            study.delete_file(file_id)
         if self._study_selected_file == file_id:
             self._study_selected_file = ""
         self._refresh_study_sidebar()
@@ -2454,9 +2427,14 @@ class VorionUI:
         try:
             p = Path(path)
             rec = study.save_uploaded_file(p.name, p.read_bytes(), notebook_id=self._study_nb_id)
+            if not self._study_chat_id:
+                ch = study.create_chat(p.stem[:40] or "Yeni Sohbet")
+                self._study_chat_id = ch["id"]
+            study.attach_file_to_chat(self._study_chat_id, rec["id"])
+            self._study_mode = "study"
             self._study_selected_file = rec["id"]
             self._refresh_study_sidebar()
-            self._append_study_text("sys", f"✓ '{rec['name']}' yüklendi. Şimdi '📝 Özet Çıkar', '🎓 Ders Anlat' veya '🎯 Quiz Üret' diyebilirsin.")
+            self._append_study_text("sys", f"✓ '{rec['name']}' bu sohbete eklendi. Şimdi '📝 Akıllı Özet', '🎓 Adım Adım Anlat' veya '🎯 İnteraktif Quiz' diyebilirsin.")
         except Exception as exc:
             self._append_study_text("sys", f"Yükleme hatası: {exc}")
 
@@ -3135,224 +3113,202 @@ class VorionUI:
         else:
             self._send_quick_command(sample)
 
-    # ── VIEW 4A: MOBİL UZAKTAN ERİŞİM ────────────────────────────────────────
+    # ── VIEW 4A: MOBİL UZAKTAN ERİŞİM (MODERN & SADE) ───────────────────────
     def _build_remote_view(self):
         v = tk.Frame(self._content_host, bg=C_BG)
         self._views["remote"] = v
 
         hdr = tk.Frame(v, bg=C_BG)
         hdr.pack(fill="x", padx=28, pady=(20, 12))
-        tk.Label(hdr, text="Mobil Uzaktan Erişim (Linksiz · 4G/5G)", fg=C_TEXT, bg=C_BG, font=font_display(18)).pack(anchor="w")
+        hdr_top = tk.Frame(hdr, bg=C_BG)
+        hdr_top.pack(fill="x")
+        tk.Label(hdr_top, text="Mobil Erişim & Telefon Bağlantısı", fg=C_TEXT, bg=C_BG, font=font_display(18)).pack(side="left")
+        self._remote_status_lbl = tk.Label(hdr_top, text="● Kapalı", fg=C_SUBTEXT, bg=C_PANEL, font=font_body_bold(9), padx=10, pady=4, highlightthickness=1, highlightbackground=C_BORDER)
+        self._remote_status_lbl.pack(side="right")
         tk.Label(
             hdr,
-            text="Kendi kullanıcı adın ve şifreni belirle; telefon uygulamasından link girmeden kilometrelerce uzaktan bilgisayarına bağlan.",
+            text="Telefon uygulamasından tek tık QR kod tarayarak veya uzak hesabınla bilgisayarına bağlan.",
             fg=C_SUBTEXT, bg=C_BG, font=font_body(9),
-        ).pack(anchor="w", pady=(3, 0))
+        ).pack(anchor="w", pady=(4, 0))
         tk.Frame(v, bg=C_BORDER, height=1).pack(fill="x", padx=28)
 
         cols = tk.Frame(v, bg=C_BG)
         cols.pack(fill="both", expand=True, padx=28, pady=18)
         cols.grid_rowconfigure(0, weight=1)
-        cols.grid_columnconfigure(0, weight=6)
-        cols.grid_columnconfigure(1, weight=5)
+        cols.grid_columnconfigure(0, weight=5)
+        cols.grid_columnconfigure(1, weight=6)
 
-        # Left: Account + Start/Stop Control
+        # ── SOL SÜTUN: Hızlı QR Eşleştirme + Bağlantı Kontrolü + Tailscale ──
         rm_card, rm_in = self._make_card(cols, padx=22, pady=20)
         rm_card.grid(row=0, column=0, sticky="nsew", padx=(0, 14))
 
-        rm_hdr = tk.Frame(rm_in, bg=C_CARD)
-        rm_hdr.pack(fill="x", pady=(0, 12))
-        tk.Label(rm_hdr, text="📱  Hesap ve Bağlantı Kontrolü", fg=C_PRI, bg=C_CARD, font=font_display(13)).pack(side="left")
+        tk.Label(rm_in, text="📱  Hızlı Bağlantı (Önerilen)", fg=C_PRI, bg=C_CARD, font=font_display(13)).pack(anchor="w", pady=(0, 6))
+        self._remote_hint_lbl = tk.Label(
+            rm_in,
+            text="Telefonunda V.O.R.I.O.N uygulamasını aç ve QR kodunu okut — Wi-Fi, 4.5G veya Tailscale üzerinden otomatik bağlanır.",
+            fg=C_SUBTEXT, bg=C_CARD, font=font_body(9), anchor="w", justify="left", wraplength=440,
+        )
+        self._remote_hint_lbl.pack(fill="x", pady=(0, 14))
+
         tk.Button(
-            rm_hdr, text="📱 QR Kod ile Eşleştir", command=self._open_qr_pairing_modal,
+            rm_in, text="📷  QR Kod ile Telefonu Eşleştir", command=self._open_qr_pairing_modal,
             fg="#050608", bg=C_PRI, activeforeground="#050608", activebackground=C_GOLD,
-            font=font_body_bold(8), borderwidth=0, cursor="hand2", padx=10, pady=4,
-        ).pack(side="right", padx=(8, 0))
-        self._remote_status_lbl = tk.Label(rm_hdr, text="● Kapalı", fg=C_SUBTEXT, bg=C_CARD, font=font_body_bold(9))
-        self._remote_status_lbl.pack(side="right")
+            font=font_body_bold(11), borderwidth=0, cursor="hand2", pady=11,
+        ).pack(fill="x", pady=(0, 10))
+
+        self._remote_toggle_btn = tk.Button(
+            rm_in, text="▶  Uzaktan Erişimi Başlat", command=self._click_remote_toggle,
+            fg=C_TEXT, bg=C_PANEL, activeforeground=C_PRI, activebackground=C_HOVER,
+            font=font_body_bold(10), borderwidth=0, highlightthickness=1, highlightbackground=C_BORDER,
+            cursor="hand2", pady=9,
+        )
+        self._remote_toggle_btn.pack(fill="x", pady=(0, 14))
+
+        # 🌐 Tailscale & Güvenlik Duvarı Kutusu
+        ts_box = tk.Frame(rm_in, bg=C_PANEL, highlightbackground=C_BORDER, highlightthickness=1)
+        ts_box.pack(fill="x", pady=(0, 14))
+        ts_in = tk.Frame(ts_box, bg=C_PANEL)
+        ts_in.pack(fill="x", padx=14, pady=12)
+        tk.Label(ts_in, text="🌐  Tailscale & Uzaktan Uyandırma (WOL)", fg=C_PRI, bg=C_PANEL, font=font_body_bold(9)).pack(anchor="w")
+        self._tailscale_url_val = ""
+        self._tailscale_info_lbl = tk.Label(
+            ts_in,
+            text="Tailscale kontrol ediliyor...",
+            fg=C_SUBTEXT, bg=C_PANEL, font=font_body(8), anchor="w", justify="left", wraplength=420,
+        )
+        self._tailscale_info_lbl.pack(fill="x", pady=(4, 10))
+
+        ts_btns = tk.Frame(ts_in, bg=C_PANEL)
+        ts_btns.pack(fill="x", pady=(0, 6))
+        tk.Button(
+            ts_btns, text="⚡ Tailscale Bağla", command=self._connect_tailscale_now,
+            fg="#050608", bg=C_GREEN, activeforeground="#050608", activebackground=C_PRI,
+            font=font_body_bold(8), borderwidth=0, cursor="hand2", padx=10, pady=5,
+        ).pack(side="left", padx=(0, 6))
+        tk.Button(
+            ts_btns, text="📋 URL Kopyala", command=self._copy_tailscale_url,
+            fg=C_TEXT, bg=C_CARD, activeforeground=C_PRI, activebackground=C_HOVER,
+            font=font_body_bold(8), borderwidth=0, cursor="hand2", padx=10, pady=5,
+        ).pack(side="left", padx=(0, 6))
+        tk.Button(
+            ts_btns, text="📖 Rehber", command=self._open_tailscale_guide_modal,
+            fg=C_PRI, bg=C_CARD, activeforeground="#050608", activebackground=C_PRI,
+            font=font_body_bold(8), borderwidth=0, cursor="hand2", padx=10, pady=5,
+        ).pack(side="left")
+
+        tk.Button(
+            ts_in, text="🛡  Güvenlik Duvarı Port 8765 İzni Ver",
+            command=self._allow_firewall_port_8765,
+            fg=C_SUBTEXT, bg=C_CARD, activeforeground=C_PRI, activebackground=C_HOVER,
+            font=font_body(8), borderwidth=0, cursor="hand2", padx=10, pady=5,
+        ).pack(anchor="w")
+
+        tk.Button(
+            rm_in, text="🚨  Acil Bağlantı Kes / Anahtarı Yenile", command=self._click_emergency_rotate,
+            fg=C_RED, bg="#1B0D10", activeforeground="#FFFFFF", activebackground=C_RED,
+            font=font_body_bold(9), borderwidth=0, highlightthickness=1, highlightbackground="#5C1D28",
+            cursor="hand2", pady=8,
+        ).pack(side="bottom", fill="x")
+
+        # ── SAĞ SÜTUN: Sekmeli Uzak Hesap & Şifre Yönetimi ──────────────────
+        g_card, g_in = self._make_card(cols, padx=22, pady=20)
+        g_card.grid(row=0, column=1, sticky="nsew")
+
+        tk.Label(g_in, text="🔐  Uzak Erişim Hesabı & Şifre", fg=C_PRI, bg=C_CARD, font=font_display(13)).pack(anchor="w", pady=(0, 10))
+
+        rm_tabs = tk.Frame(g_in, bg=C_PANEL, padx=4, pady=4, highlightthickness=1, highlightbackground=C_BORDER)
+        rm_tabs.pack(fill="x", pady=(0, 14))
 
         self._rm_user_var = tk.StringVar()
         self._rm_pass_var = tk.StringVar()
         self._rm_gmail_var = tk.StringVar()
         self._rm_gmail_app_var = tk.StringVar()
-        tk.Label(rm_in, text="Kullanıcı Adı", fg=C_SUBTEXT, bg=C_CARD, font=font_body_bold(8), anchor="w").pack(fill="x")
-        tk.Entry(
-            rm_in, textvariable=self._rm_user_var, fg=C_TEXT, bg=C_PANEL,
-            insertbackground=C_PRI, borderwidth=0, font=font_body(10),
-            highlightthickness=1, highlightbackground=C_BORDER, highlightcolor=C_PRI,
-        ).pack(fill="x", pady=(3, 8), ipady=6)
-
-        tk.Label(rm_in, text="Şifre (en az 4 karakter)", fg=C_SUBTEXT, bg=C_CARD, font=font_body_bold(8), anchor="w").pack(fill="x")
-        tk.Entry(
-            rm_in, textvariable=self._rm_pass_var, show="*", fg=C_TEXT, bg=C_PANEL,
-            insertbackground=C_PRI, borderwidth=0, font=font_body(10),
-            highlightthickness=1, highlightbackground=C_BORDER, highlightcolor=C_PRI,
-        ).pack(fill="x", pady=(3, 8), ipady=6)
-
-        tk.Label(rm_in, text="Gmail Adresi (Şifremi Unuttum için)", fg=C_SUBTEXT, bg=C_CARD, font=font_body_bold(8), anchor="w").pack(fill="x")
-        tk.Entry(
-            rm_in, textvariable=self._rm_gmail_var, fg=C_TEXT, bg=C_PANEL,
-            insertbackground=C_PRI, borderwidth=0, font=font_body(10),
-            highlightthickness=1, highlightbackground=C_BORDER, highlightcolor=C_PRI,
-        ).pack(fill="x", pady=(3, 8), ipady=6)
-
-        tk.Label(rm_in, text="Gmail Uygulama Şifresi (16 hane — DPAPI/Keychain şifreli)", fg=C_SUBTEXT, bg=C_CARD, font=font_body_bold(8), anchor="w").pack(fill="x")
-        tk.Entry(
-            rm_in, textvariable=self._rm_gmail_app_var, show="*", fg=C_TEXT, bg=C_PANEL,
-            insertbackground=C_PRI, borderwidth=0, font=font_body(10),
-            highlightthickness=1, highlightbackground=C_BORDER, highlightcolor=C_PRI,
-        ).pack(fill="x", pady=(3, 10), ipady=6)
-
-        tk.Button(
-            rm_in, text="💾  Hesabı Kaydet", command=self._click_remote_save_account,
-            fg="#050608", bg=C_GOLD, activeforeground="#050608", activebackground=C_PRI,
-            font=font_body_bold(10), borderwidth=0, cursor="hand2", pady=8,
-        ).pack(fill="x", pady=(0, 8))
-
-        self._rm_acc_msg = tk.Label(
-            rm_in, text="Hesap ayarlanmadı — önce kullanıcı adı ve şifre kaydet.",
-            fg=C_GOLD, bg=C_CARD, font=font_body(8), anchor="w", justify="left", wraplength=500,
-        )
-        self._rm_acc_msg.pack(fill="x", pady=(0, 12))
-
-        tk.Frame(rm_in, bg=C_DIVIDER, height=1).pack(fill="x", pady=(0, 12))
-
-        self._remote_toggle_btn = tk.Button(
-            rm_in, text="▶  Uzaktan Erişimi Başlat (Linksiz)", command=self._click_remote_toggle,
-            fg="#050608", bg=C_PRI, activeforeground="#050608", activebackground=C_GOLD,
-            font=font_body_bold(11), borderwidth=0, cursor="hand2", pady=10,
-        )
-        self._remote_toggle_btn.pack(fill="x", pady=(0, 8))
-
-        self._remote_hint_lbl = tk.Label(
-            rm_in,
-            text="Link kopyalaman gerekmez — telefon uygulamasından kullanıcı adı/şifre, QR kod veya Tailscale IP ile bağlan.",
-            fg=C_SUBTEXT, bg=C_CARD, font=font_body(8), anchor="w", justify="left", wraplength=520,
-        )
-        self._remote_hint_lbl.pack(fill="x", pady=(0, 8))
-
-        # 🌐 Tailscale & Wake-on-LAN Bilgi Kutusu
-        ts_box = tk.Frame(rm_in, bg=C_PANEL, highlightbackground=C_BORDER, highlightthickness=1)
-        ts_box.pack(fill="x", pady=(0, 10))
-        ts_in = tk.Frame(ts_box, bg=C_PANEL)
-        ts_in.pack(fill="x", padx=12, pady=8)
-        ts_top = tk.Frame(ts_in, bg=C_PANEL)
-        ts_top.pack(fill="x")
-        tk.Label(ts_top, text="🌐 Tailscale & Her Zaman WOL", fg=C_PRI, bg=C_PANEL, font=font_body_bold(9)).pack(side="left")
-        tk.Button(
-            ts_top, text="📋 URL Kopyala", command=self._copy_tailscale_url,
-            fg=C_TEXT, bg=C_CARD, activeforeground=C_PRI, activebackground=C_HOVER,
-            font=font_body_bold(8), borderwidth=0, cursor="hand2", padx=7, pady=2,
-        ).pack(side="right", padx=(4, 0))
-        tk.Button(
-            ts_top, text="📖 Nasıl Kurulur?", command=self._open_tailscale_guide_modal,
-            fg=C_PRI, bg=C_CARD, activeforeground="#050608", activebackground=C_PRI,
-            font=font_body_bold(8), borderwidth=0, cursor="hand2", padx=7, pady=2,
-        ).pack(side="right", padx=(4, 0))
-        tk.Button(
-            ts_top, text="⚡ Tailscale Bağla", command=self._connect_tailscale_now,
-            fg="#050608", bg=C_GREEN, activeforeground="#050608", activebackground=C_PRI,
-            font=font_body_bold(8), borderwidth=0, cursor="hand2", padx=7, pady=2,
-        ).pack(side="right")
-        self._tailscale_url_val = ""
-        self._tailscale_info_lbl = tk.Label(
-            ts_in,
-            text="Tailscale kontrol ediliyor... (Telefon ve PC aynı Tailscale ağındayken uzaktan doğrudan bağlanır ve WOL çalışır.)",
-            fg=C_SUBTEXT, bg=C_PANEL, font=font_body(8), anchor="w", justify="left", wraplength=490,
-        )
-        self._tailscale_info_lbl.pack(fill="x", pady=(4, 4))
-        ts_bot = tk.Frame(ts_in, bg=C_PANEL)
-        ts_bot.pack(fill="x")
-        tk.Button(
-            ts_bot, text="🛡 Güvenlik Duvarı Port 8765 İzni Ver (QR / Wi-Fi / Tailscale)",
-            command=self._allow_firewall_port_8765,
-            fg=C_TEXT, bg=C_CARD, activeforeground=C_PRI, activebackground=C_HOVER,
-            font=font_body(8), borderwidth=0, cursor="hand2", padx=8, pady=3,
-        ).pack(side="left")
-
-        sec_row = tk.Frame(rm_in, bg=C_CARD)
-        sec_row.pack(fill="x")
-        tk.Button(
-            sec_row, text="📱  QR Eşleştirme Üret", command=self._click_qr_pairing,
-            fg=C_PRI, bg=C_PANEL, activeforeground="#050608", activebackground=C_PRI,
-            font=font_body_bold(8), borderwidth=0, highlightthickness=1, highlightbackground=C_PRI,
-            cursor="hand2", pady=6,
-        ).pack(side="left", fill="x", expand=True, padx=(0, 6))
-        tk.Button(
-            sec_row, text="🚨  Acil Bağlantı Kes / Anahtar Yenile", command=self._click_emergency_rotate,
-            fg=C_RED, bg="#1B0D10", activeforeground="#FFFFFF", activebackground=C_RED,
-            font=font_body_bold(8), borderwidth=0, highlightthickness=1, highlightbackground=C_RED,
-            cursor="hand2", pady=6,
-        ).pack(side="left", fill="x", expand=True)
-
-        # Right: Password Reset (Gmail OTP) & Change Current Password Card
-        g_card, g_in = self._make_card(cols, padx=22, pady=20)
-        g_card.grid(row=0, column=1, sticky="nsew")
-
-        tk.Label(g_in, text="🔑  Şifremi Unuttum (Gmail Doğrulama)", fg=C_PRI, bg=C_CARD, font=font_display(12)).pack(anchor="w", pady=(0, 6))
-        tk.Label(
-            g_in,
-            text="Kayıtlı Gmail adresine 6 haneli tek kullanımlık kod gönderilir, ardından yeni şifre belirleyebilirsin.",
-            fg=C_SUBTEXT, bg=C_CARD, font=font_body(8), anchor="w", justify="left", wraplength=420,
-        ).pack(fill="x", pady=(0, 8))
-
-        tk.Button(
-            g_in, text="✉  Şifremi Unuttum — Gmail'e 6 Haneli Kod Gönder", command=self._click_forgot_password,
-            fg=C_TEXT, bg=C_PANEL, activeforeground=C_PRI, activebackground=C_CARD,
-            font=font_body_bold(9), borderwidth=0, highlightthickness=1, highlightbackground=C_PRI,
-            cursor="hand2", pady=7,
-        ).pack(fill="x", pady=(0, 8))
-
-        otp_row = tk.Frame(g_in, bg=C_CARD)
-        otp_row.pack(fill="x", pady=(0, 6))
         self._rm_otp_var = tk.StringVar()
         self._rm_reset_pass_var = tk.StringVar()
-        tk.Entry(
-            otp_row, textvariable=self._rm_otp_var, width=12, fg=C_PRI, bg=C_PANEL,
-            insertbackground=C_PRI, borderwidth=0, font=font_body_bold(11),
-            highlightthickness=1, highlightbackground=C_BORDER, highlightcolor=C_PRI,
-        ).pack(side="left", ipady=5, padx=(0, 8))
-        tk.Entry(
-            otp_row, textvariable=self._rm_reset_pass_var, show="*", fg=C_TEXT, bg=C_PANEL,
-            insertbackground=C_PRI, borderwidth=0, font=font_body(10),
-            highlightthickness=1, highlightbackground=C_BORDER, highlightcolor=C_PRI,
-        ).pack(side="left", fill="x", expand=True, ipady=5)
-        tk.Label(g_in, text="Sol kutu: 6 haneli Gmail kodu  •  Sağ kutu: Yeni şifre", fg=C_SUBTEXT, bg=C_CARD, font=font_body(9), anchor="w").pack(fill="x", pady=(0, 6))
-
-        tk.Button(
-            g_in, text="✓  Kodu Doğrula ve Şifreyi Sıfırla", command=self._click_reset_password,
-            fg="#050608", bg=C_GREEN, activeforeground="#050608", activebackground=C_PRI,
-            font=font_body_bold(9), borderwidth=0, cursor="hand2", pady=7,
-        ).pack(fill="x", pady=(0, 6))
-
-        self._rm_reset_msg = tk.Label(g_in, text="", fg=C_GOLD, bg=C_CARD, font=font_body(9), anchor="w", justify="left", wraplength=420)
-        self._rm_reset_msg.pack(fill="x", pady=(0, 10))
-
-        tk.Frame(g_in, bg=C_DIVIDER, height=1).pack(fill="x", pady=(4, 10))
-
-        tk.Label(g_in, text="↻  Mevcut Şifreyi Değiştir", fg=C_PRI, bg=C_CARD, font=font_display(12)).pack(anchor="w", pady=(0, 6))
         self._rm_cur_pass_var = tk.StringVar()
         self._rm_new_pass_var = tk.StringVar()
-        chg_row = tk.Frame(g_in, bg=C_CARD)
-        chg_row.pack(fill="x", pady=(0, 6))
-        tk.Entry(
-            chg_row, textvariable=self._rm_cur_pass_var, show="*", fg=C_TEXT, bg=C_PANEL,
-            insertbackground=C_PRI, borderwidth=0, font=font_body(10),
-            highlightthickness=1, highlightbackground=C_BORDER, highlightcolor=C_PRI,
-        ).pack(side="left", fill="x", expand=True, ipady=5, padx=(0, 8))
-        tk.Entry(
-            chg_row, textvariable=self._rm_new_pass_var, show="*", fg=C_TEXT, bg=C_PANEL,
-            insertbackground=C_PRI, borderwidth=0, font=font_body(10),
-            highlightthickness=1, highlightbackground=C_BORDER, highlightcolor=C_PRI,
-        ).pack(side="left", fill="x", expand=True, ipady=5)
-        tk.Label(g_in, text="Sol: Mevcut şifre  •  Sağ: Yeni şifre", fg=C_SUBTEXT, bg=C_CARD, font=font_body(9), anchor="w").pack(fill="x", pady=(0, 6))
+
+        pane_host = tk.Frame(g_in, bg=C_CARD)
+        pane_host.pack(fill="both", expand=True)
+
+        p_acc = tk.Frame(pane_host, bg=C_CARD)
+        p_chg = tk.Frame(pane_host, bg=C_CARD)
+        p_rst = tk.Frame(pane_host, bg=C_CARD)
+
+        def _rm_input(parent, lbl: str, var: tk.StringVar, secret: bool = False):
+            tk.Label(parent, text=lbl, fg=C_SUBTEXT, bg=C_CARD, font=font_body_bold(8), anchor="w").pack(fill="x")
+            tk.Entry(
+                parent, textvariable=var, show="•" if secret else "", fg=C_TEXT, bg=C_PANEL,
+                insertbackground=C_PRI, borderwidth=0, font=font_body(10),
+                highlightthickness=1, highlightbackground=C_BORDER, highlightcolor=C_PRI,
+            ).pack(fill="x", pady=(3, 10), ipady=7)
+
+        # Sekme 1: Hesap Bilgileri
+        _rm_input(p_acc, "Kullanıcı Adı", self._rm_user_var)
+        _rm_input(p_acc, "Şifre (en az 4 karakter)", self._rm_pass_var, secret=True)
+        _rm_input(p_acc, "Gmail Adresi (şifre kurtarma için)", self._rm_gmail_var)
+        _rm_input(p_acc, "Gmail Uygulama Şifresi (16 hane · isteğe bağlı)", self._rm_gmail_app_var, secret=True)
         tk.Button(
-            g_in, text="✓  Mevcut Şifreyi Güncelle", command=self._click_change_password,
-            fg="#050608", bg=C_GOLD, activeforeground="#050608", activebackground=C_PRI,
-            font=font_body_bold(10), borderwidth=0, cursor="hand2", pady=8,
-        ).pack(fill="x", pady=(0, 6))
-        self._rm_chg_msg = tk.Label(g_in, text="", fg=C_GOLD, bg=C_CARD, font=font_body(8), anchor="w", justify="left", wraplength=420)
+            p_acc, text="💾  Hesabı Kaydet", command=self._click_remote_save_account,
+            fg="#050608", bg=C_PRI, activeforeground="#050608", activebackground=C_GOLD,
+            font=font_body_bold(10), borderwidth=0, cursor="hand2", pady=9,
+        ).pack(fill="x", pady=(2, 8))
+        self._rm_acc_msg = tk.Label(p_acc, text="", fg=C_GREEN, bg=C_CARD, font=font_body(8), anchor="w", justify="left", wraplength=440)
+        self._rm_acc_msg.pack(fill="x")
+
+        # Sekme 2: Şifre Değiştir
+        _rm_input(p_chg, "Mevcut Şifre", self._rm_cur_pass_var, secret=True)
+        _rm_input(p_chg, "Yeni Şifre (en az 4 karakter)", self._rm_new_pass_var, secret=True)
+        tk.Button(
+            p_chg, text="✓  Şifreyi Güncelle", command=self._click_change_password,
+            fg="#050608", bg=C_PRI, activeforeground="#050608", activebackground=C_GOLD,
+            font=font_body_bold(10), borderwidth=0, cursor="hand2", pady=9,
+        ).pack(fill="x", pady=(4, 8))
+        self._rm_chg_msg = tk.Label(p_chg, text="", fg=C_GOLD, bg=C_CARD, font=font_body(8), anchor="w", justify="left", wraplength=440)
         self._rm_chg_msg.pack(fill="x")
+
+        # Sekme 3: Şifremi Unuttum (Gmail OTP)
+        tk.Label(
+            p_rst, text="Kayıtlı Gmail adresine 6 haneli tek kullanımlık kod gönderilir.",
+            fg=C_SUBTEXT, bg=C_CARD, font=font_body(8), anchor="w", justify="left", wraplength=440,
+        ).pack(fill="x", pady=(0, 10))
+        tk.Button(
+            p_rst, text="✉  Gmail'e 6 Haneli Doğrulama Kodu Gönder", command=self._click_forgot_password,
+            fg=C_PRI, bg=C_PANEL, activeforeground="#050608", activebackground=C_PRI,
+            font=font_body_bold(9), borderwidth=0, highlightthickness=1, highlightbackground=C_PRI,
+            cursor="hand2", pady=8,
+        ).pack(fill="x", pady=(0, 12))
+        _rm_input(p_rst, "6 Haneli Gmail Doğrulama Kodu", self._rm_otp_var)
+        _rm_input(p_rst, "Yeni Şifre", self._rm_reset_pass_var, secret=True)
+        tk.Button(
+            p_rst, text="✓  Kodu Doğrula ve Şifreyi Sıfırla", command=self._click_reset_password,
+            fg="#050608", bg=C_GREEN, activeforeground="#050608", activebackground=C_PRI,
+            font=font_body_bold(10), borderwidth=0, cursor="hand2", pady=9,
+        ).pack(fill="x", pady=(2, 8))
+        self._rm_reset_msg = tk.Label(p_rst, text="", fg=C_GOLD, bg=C_CARD, font=font_body(8), anchor="w", justify="left", wraplength=440)
+        self._rm_reset_msg.pack(fill="x")
+
+        tab_btns: dict[str, tk.Button] = {}
+        panes = {"acc": p_acc, "chg": p_chg, "rst": p_rst}
+
+        def _show_rm_tab(tid: str):
+            for k, fr in panes.items():
+                if k == tid:
+                    fr.pack(fill="both", expand=True)
+                else:
+                    fr.pack_forget()
+            for k, b in tab_btns.items():
+                act = (k == tid)
+                b.configure(bg=C_PRI if act else C_PANEL, fg="#050608" if act else C_SUBTEXT)
+
+        for tid, label in (("acc", "👤 Hesap"), ("chg", "↻ Şifre Değiştir"), ("rst", "✉ Şifremi Unuttum")):
+            b = tk.Button(
+                rm_tabs, text=label, command=lambda t=tid: _show_rm_tab(t),
+                font=font_body_bold(8), borderwidth=0, cursor="hand2", pady=6,
+            )
+            b.pack(side="left", fill="x", expand=True, padx=2)
+            tab_btns[tid] = b
+        _show_rm_tab("acc")
 
     # ── VIEW 4: AYARLAR & DEBUG ──────────────────────────────────────────────
     def _build_settings_view(self):
@@ -5284,19 +5240,98 @@ class VorionUI:
         STATE_HEX_COLORS["PAUSED"] = C_SUBTEXT
 
     def _open_theme_menu(self):
-        menu = tk.Menu(self.root, tearoff=0, bg=C_PANEL, fg=C_TEXT, activebackground=C_PRI, activeforeground="#050608", font=font_body_bold(9))
-        for tid, pal in DESKTOP_THEMES.items():
-            mark = "✓  " if tid == self._active_theme else "    "
-            menu.add_command(label=mark + pal["name"], command=lambda t=tid: self._set_desktop_theme(t))
-        try:
-            x = self._theme_top_btn.winfo_rootx()
-            y = self._theme_top_btn.winfo_rooty() + self._theme_top_btn.winfo_height() + 4
-            menu.tk_popup(x, y)
-        finally:
+        """Modern renk önizlemeli görsel Tema Seçici (🎨 butonunun hemen altında açılır)."""
+        existing = getattr(self, "_theme_popup_win", None)
+        if existing is not None:
             try:
-                menu.grab_release()
+                if existing.winfo_exists():
+                    existing.destroy()
+                    self._theme_popup_win = None
+                    return
             except Exception:
                 pass
+
+        pop = tk.Toplevel(self.root)
+        pop.overrideredirect(True)
+        pop.configure(bg=C_PRI)
+        self._theme_popup_win = pop
+
+        box = tk.Frame(pop, bg=C_PANEL, padx=12, pady=10)
+        box.pack(padx=1, pady=1)
+
+        def _close():
+            try:
+                if pop.winfo_exists():
+                    pop.destroy()
+            except Exception:
+                pass
+            self._theme_popup_win = None
+
+        hdr = tk.Frame(box, bg=C_PANEL)
+        hdr.pack(fill="x", pady=(0, 8))
+        tk.Label(hdr, text="🎨  Görünüm Teması", fg=C_PRI, bg=C_PANEL, font=font_display(10)).pack(side="left")
+        tk.Button(
+            hdr, text="✕", command=_close, fg=C_SUBTEXT, bg=C_PANEL,
+            activeforeground=C_RED, activebackground=C_PANEL,
+            font=font_body_bold(9), borderwidth=0, cursor="hand2", padx=4,
+        ).pack(side="right")
+
+        descs = {
+            "dark-gold": "Koyu derin arka plan · Altın vurgu",
+            "amoled": "Saf siyah OLED · Yüksek kontrast",
+            "light": "Aydınlık gündüz arayüzü",
+            "sepia": "Göz yormayan sıcak okuma tonu",
+        }
+
+        for tid, pal in DESKTOP_THEMES.items():
+            is_act = (tid == self._active_theme)
+            card = tk.Frame(
+                box, bg=C_CARD if is_act else C_PANEL,
+                highlightthickness=1, highlightbackground=C_PRI if is_act else C_BORDER,
+                padx=10, pady=8, cursor="hand2",
+            )
+            card.pack(fill="x", pady=3)
+
+            # Renk önizleme dairesi (arka plan + altın vurgu)
+            sw = tk.Canvas(card, width=28, height=28, bg=card["bg"], highlightthickness=0, cursor="hand2")
+            sw.pack(side="left", padx=(0, 10))
+            sw.create_oval(2, 2, 26, 26, fill=pal["bg"], outline=pal["pri"], width=2.2)
+            sw.create_oval(10, 10, 18, 18, fill=pal["pri"], outline="")
+
+            txt_f = tk.Frame(card, bg=card["bg"], cursor="hand2")
+            txt_f.pack(side="left", fill="x", expand=True)
+            l1 = tk.Label(txt_f, text=pal["name"], fg=C_PRI if is_act else C_TEXT, bg=card["bg"], font=font_body_bold(9), anchor="w", cursor="hand2")
+            l1.pack(anchor="w")
+            l2 = tk.Label(txt_f, text=descs.get(tid, ""), fg=C_SUBTEXT, bg=card["bg"], font=font_body(7), anchor="w", cursor="hand2")
+            l2.pack(anchor="w")
+
+            if is_act:
+                tk.Label(card, text="✓ Aktif", fg=C_GREEN, bg=card["bg"], font=font_body_bold(8)).pack(side="right", padx=(8, 0))
+
+            def _pick(_e=None, t=tid):
+                _close()
+                self._set_desktop_theme(t)
+
+            for w in (card, sw, txt_f, l1, l2):
+                w.bind("<Button-1>", _pick)
+
+        pop.update_idletasks()
+        pw, ph = max(270, pop.winfo_reqwidth()), pop.winfo_reqheight()
+        sw_scr = self.root.winfo_screenwidth()
+        try:
+            bx = self._theme_top_btn.winfo_rootx()
+            by = self._theme_top_btn.winfo_rooty() + self._theme_top_btn.winfo_height() + 6
+            if bx <= 10 and by <= 10:
+                raise ValueError("unmapped")
+            x = max(12, min(sw_scr - pw - 14, bx + self._theme_top_btn.winfo_width() - pw))
+            y = max(48, by)
+        except Exception:
+            x = max(12, sw_scr - pw - 24)
+            y = 64
+        pop.geometry(f"{pw}x{ph}+{x}+{y}")
+        pop.bind("<FocusOut>", lambda _e: pop.after(120, lambda: _close() if pop.winfo_exists() and pop.focus_get() is None else None))
+        pop.bind("<Escape>", lambda _e: _close())
+        pop.focus_force()
 
     def _set_desktop_theme(self, theme_id: str):
         if theme_id not in DESKTOP_THEMES:
@@ -5630,8 +5665,10 @@ class VorionUI:
 
     def _insert_markdown_zen(self, t: tk.Text, body: str):
         import re
+        from services.math_formatter import format_math_in_text
         in_code = False
-        for line in str(body or "").splitlines():
+        cleaned = format_math_in_text(str(body or ""))
+        for line in cleaned.splitlines():
             if line.strip().startswith("```"):
                 in_code = not in_code
                 continue
@@ -5639,7 +5676,7 @@ class VorionUI:
                 t.insert(tk.END, "  " + line + "\n", "md_code")
                 continue
             if line.startswith("#"):
-                t.insert(tk.END, line.lstrip("# ").strip() + "\n", "md_h")
+                t.insert(tk.END, line.lstrip("# ").replace("**", "").strip() + "\n", "md_h")
                 continue
             # Inline **bold** ve `code`
             parts = re.split(r"(\*\*[^*]+\*\*|`[^`]+`)", line)
@@ -6224,6 +6261,7 @@ class VorionUI:
         _row("📝   Not defterine ekle", self._save_active_chat_to_notes)
         tk.Frame(box, bg=C_DIVIDER, height=1).pack(fill="x", pady=4)
         _row("🎛   Komuta Paneli ↔ Sade Görünüm", self._toggle_view_mode)
+        _row("🤖   Vori Maskotu Aç / Kapat", self._toggle_mascot_visibility)
         _row("🎨   Temayı Değiştir", lambda: self._open_theme_menu())
         _row("🕶   Geçici (Gizli) Sohbet", self._toggle_ephemeral_mode)
         _row("⛶   Tam Ekran (F11)", self._toggle_fullscreen)
@@ -8424,8 +8462,13 @@ class VorionUI:
         return salt.hex(), dk.hex()
 
     def _ensure_startup_account_gate(self):
-        """Sıfır sürtünme ilkesi: Masaüstünde zorunlu kayıt/giriş duvarı açılmaz (yalnızca API anahtarı yeterlidir)."""
-        return
+        """İlk açılışta hesap yoksa Hesap Oluşturma; çıkış yapıldıysa Giriş Yapma ekranını otomatik açar."""
+        has_acc = bool(str(get_app_config_value("account_username", "") or "").strip()
+                       and str(get_app_config_value("account_password_hash", "") or "").strip())
+        logged_in = bool(get_app_config_value("account_logged_in", False))
+        remember = bool(get_app_config_value("account_remember_me", True))
+        if (not has_acc) or (not logged_in) or (not remember):
+            self._open_account_auth_modal(startup_gate=True)
 
     def _open_account_auth_modal(self, startup_gate: bool = False):
         """İsteğe bağlı Uzak Erişim / Mobil Eşleştirme Hesabı penceresi (Ayarlar'dan açılır, asla kilitlemez)."""

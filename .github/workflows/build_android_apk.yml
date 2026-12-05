@@ -6,7 +6,7 @@ on:
     paths:
       - 'android_app/**'
       - 'mobile_ui/**'
-      - 'installer/Output/VORION-4.2-Windows-Setup.exe'
+      - 'installer/Output/VORION-4.3-Windows-Setup.exe'
       - '.github/workflows/build_android_apk.yml'
       - '.github/release_notes.md'
   workflow_dispatch:
@@ -104,33 +104,33 @@ jobs:
       - name: Rename & Verify APK Signature (apksigner)
         run: |
           APK_SRC=$(ls android_app/app/build/outputs/apk/release/*.apk | head -n 1)
-          cp "$APK_SRC" VORION-4.2-Android.apk
-          ls -lh VORION-4.2-Android.apk
+          cp "$APK_SRC" VORION-4.3-Android.apk
+          ls -lh VORION-4.3-Android.apk
           APKSIGNER=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1)
           if [ -n "$APKSIGNER" ]; then
-            "$APKSIGNER" verify --verbose --print-certs VORION-4.2-Android.apk
+            "$APKSIGNER" verify --verbose --print-certs VORION-4.3-Android.apk
           fi
 
-      - name: Upload VORION-4.2-Android.apk Artifact
+      - name: Upload VORION-4.3-Android.apk Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: VORION-4.2-Android-APK
-          path: VORION-4.2-Android.apk
+          name: VORION-4.3-Android-APK
+          path: VORION-4.3-Android.apk
 
-      - name: Publish APK, Windows Setup & SHA256SUMS.txt to v4.2 Demo Release
+      - name: Publish APK, Windows Setup & SHA256SUMS.txt to v4.3 Demo Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if ! gh release view v4.2 >/dev/null 2>&1; then
-            gh release create v4.2 --prerelease --title 'V.O.R.I.O.N v4.2 "Titanium" (Demo)' --notes-file .github/release_notes.md
+          if ! gh release view v4.3 >/dev/null 2>&1; then
+            gh release create v4.3 --prerelease --title 'V.O.R.I.O.N v4.3 "Platinum" (Demo)' --notes-file .github/release_notes.md
           fi
-          gh release upload v4.2 VORION-4.2-Android.apk --clobber
-          if [ -f installer/Output/VORION-4.2-Windows-Setup.exe ]; then
-            gh release upload v4.2 installer/Output/VORION-4.2-Windows-Setup.exe --clobber
+          gh release upload v4.3 VORION-4.3-Android.apk --clobber
+          if [ -f installer/Output/VORION-4.3-Windows-Setup.exe ]; then
+            gh release upload v4.3 installer/Output/VORION-4.3-Windows-Setup.exe --clobber
           fi
           mkdir -p sums_tmp
-          gh release download v4.2 --dir sums_tmp --pattern "VORION-4.2-*" --clobber || true
-          (cd sums_tmp && sha256sum VORION-4.2-* > ../SHA256SUMS.txt)
+          gh release download v4.3 --dir sums_tmp --pattern "VORION-4.3-*" --clobber || true
+          (cd sums_tmp && sha256sum VORION-4.3-* > ../SHA256SUMS.txt)
           cat SHA256SUMS.txt
-          gh release upload v4.2 SHA256SUMS.txt --clobber
-          gh release edit v4.2 --prerelease --title 'V.O.R.I.O.N v4.2 "Titanium" (Demo)' --notes-file .github/release_notes.md
+          gh release upload v4.3 SHA256SUMS.txt --clobber
+          gh release edit v4.3 --prerelease --title 'V.O.R.I.O.N v4.3 "Platinum" (Demo)' --notes-file .github/release_notes.md

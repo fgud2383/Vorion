@@ -43,8 +43,8 @@ class TestVorionV35Upgrades(unittest.TestCase):
 
     def test_auto_updater_version_and_current_version_export(self):
         from core import auto_updater
-        self.assertEqual(auto_updater.APP_VERSION, "4.2")
-        self.assertEqual(auto_updater.CURRENT_VERSION, "4.2")
+        self.assertEqual(auto_updater.APP_VERSION, "4.3")
+        self.assertEqual(auto_updater.CURRENT_VERSION, "4.3")
         self.assertTrue(auto_updater.IS_DEMO)
 
     def test_tailscale_helpers_and_wol_validation(self):
@@ -107,7 +107,7 @@ class TestVorionV35Upgrades(unittest.TestCase):
             'id="wolBroadcastInput"',
             'id="wolRelayInput"',
             'function addChat(',
-            "const VORION_APP_VERSION = '4.2'",
+            "const VORION_APP_VERSION = '4.3'",
             'id="updatePromptModal"',
             'function confirmMobileSelfUpdate(',
             'function checkPostUpdateWhatsNew(',
@@ -123,7 +123,7 @@ class TestVorionV35Upgrades(unittest.TestCase):
             self.assertIn(token, html, f"mobile_ui/index.html eksik: {token}")
 
         # vorion_modules.js eksik fonksiyonlar giderilmiş olmalı
-        for token in ("function isPcOnline()", "function getApiUrl(", "function getAuthToken()", "callStandaloneVision", "APP_VERSION: '4.2'", "releases?per_page=10", "getLockoutRemainingSec", "thinkingBudget"):
+        for token in ("function isPcOnline()", "function getApiUrl(", "function getAuthToken()", "callStandaloneVision", "APP_VERSION: '4.3'", "releases?per_page=10", "getLockoutRemainingSec", "thinkingBudget"):
             self.assertIn(token, js, f"vorion_modules.js eksik: {token}")
 
         # 3 kopyanın birebir eşleşmesi
@@ -166,7 +166,7 @@ class TestVorionV35Upgrades(unittest.TestCase):
 
         notes = (ROOT / ".github/release_notes.md").read_text(encoding="utf-8")
         self.assertIn("tam sürümü henüz çıkmamıştır", notes)
-        self.assertIn("v4.2", notes)
+        self.assertIn("v4.3", notes)
         self.assertIn("Demo", notes)
 
     def test_v36_reply_pipeline_auto_update_and_post_update_diff(self):
@@ -209,13 +209,13 @@ class TestVorionV35Upgrades(unittest.TestCase):
              mock.patch("app_config.save_app_config", side_effect=_fake_save):
             auto_updater.record_pending_update_summary(
                 "4.1",
-                "4.2",
+                "4.3",
                 "- Soru-cevap motoru güçlendirildi.\n- Otomatik güncelleme eklendi.\n",
             )
             diff = auto_updater.consume_post_update_diff()
             self.assertIsNotNone(diff)
             self.assertEqual(diff["from_version"], "4.1")
-            self.assertEqual(diff["to_version"], "4.2")
+            self.assertEqual(diff["to_version"], "4.3")
             self.assertTrue(any("Soru-cevap" in b for b in diff["bullets"]))
             self.assertIn("4.1", diff["spoken_summary"])
             # İkinci çağrıda tekrar gösterilmemeli
@@ -395,11 +395,11 @@ class TestVorionV35Upgrades(unittest.TestCase):
         self.assertIn("setThemeAccentColor", html)
         self.assertIn("toggleMobileFocusReadingSetting", html)
         self.assertNotIn("\u23fb", html)
-        self.assertIn("VORION_APP_VERSION = '4.2'", html)
+        self.assertIn("VORION_APP_VERSION = '4.3'", html)
 
         # 6. Android v4.2 themed notifications with V.O.R.I.O.N icon
         fg = (ROOT / "android_app/app/src/main/java/com/vorionrobotics/vorion/VorionForegroundService.java").read_text(encoding="utf-8")
-        self.assertIn("V.O.R.I.O.N v4.2 Aktif", fg)
+        self.assertIn("V.O.R.I.O.N v4.3 Aktif", fg)
         self.assertNotIn("v2.1", fg)
         self.assertIn("setLargeIcon", fg)
         self.assertIn("setColor(accentColor)", fg)
@@ -568,7 +568,7 @@ class TestVorionV35Upgrades(unittest.TestCase):
             self.assertIn(tok, ma_src, f"MainActivity.java v4.2 eksik: {tok}")
 
         fg_src = (ROOT / "android_app/app/src/main/java/com/vorionrobotics/vorion/VorionForegroundService.java").read_text(encoding="utf-8")
-        self.assertIn("V.O.R.I.O.N v4.2 Aktif", fg_src)
+        self.assertIn("V.O.R.I.O.N v4.3 Aktif", fg_src)
         self.assertIn("R.drawable.ic_stat_vorion", fg_src)
 
         fp_xml = (ROOT / "android_app/app/src/main/res/xml/file_paths.xml").read_text(encoding="utf-8")
@@ -583,14 +583,12 @@ class TestVorionV35Upgrades(unittest.TestCase):
         self.assertIn("scheduleAdaptivePoll", html_src)
         self.assertNotIn("}, 1800);", html_src)
 
-        # 4. Masaüstü UI: resource_path tanımlı, zorunlu başlangıç hesap kapısı kapalı, sohbet özellikleri tam
+        # 4. Masaüstü UI: resource_path tanımlı, başlangıç hesap ekranı aktif, v4.1 klasik tasarım + sohbet özellikleri tam
         ui_src = (ROOT / "ui.py").read_text(encoding="utf-8")
         ast.parse(ui_src)
-        self.assertNotIn("self.root.after(300, self._ensure_startup_account_gate)", ui_src)
+        self.assertIn("self.root.after(300, self._ensure_startup_account_gate)", ui_src)
         for tok in (
             "resource_path",
-            "self._chat_sidebar",
-            "self._zen_three_dots_btn",
             "def _on_zen_paste(",
             "def _attach_chat_files(",
             "def _begin_edit_message(",
@@ -598,7 +596,78 @@ class TestVorionV35Upgrades(unittest.TestCase):
             "def _hard_exit_for_update(",
             '"📋 Panodan Yapıştır"',
         ):
-            self.assertIn(tok, ui_src, f"ui.py v4.2 eksik: {tok}")
+            self.assertIn(tok, ui_src, f"ui.py v4.3 eksik: {tok}")
+
+    def test_v43_mascot_math_study_isolation_theme_and_remote_ui(self):
+        """v4.3: Vori maskot aç/kapat, Unicode matematik formülleri, sohbet bazlı dosya izolasyonu, modern tema & mobil erişim."""
+        import tempfile
+        from services.math_formatter import format_math_in_text
+        from actions import study_assistant as sa
+
+        # 1. Unicode matematik formül motoru
+        sample = (
+            r"$$\text{\% Bağıl Hata} = \left(\frac{\text{Mutlak Belirsizlik}}{\text{Ölçülen Değer}}\right) \times 100$$"
+            "\n"
+            r"Bilimsel gösterim: $a \times 10^n$ ($1 \le a < 10$), hata $\pm 0.5\text{ cm}$, "
+            r"$418.5 \rightarrow 418$, kök $\sqrt{x^2 + y^2}$."
+        )
+        out = format_math_in_text(sample)
+        self.assertNotIn("$$", out)
+        self.assertNotIn(r"\frac", out)
+        self.assertNotIn(r"\text", out)
+        self.assertNotIn(r"\times", out)
+        self.assertNotIn(r"\le", out)
+        self.assertNotIn(r"\rightarrow", out)
+        self.assertIn("×", out)
+        self.assertIn("≤", out)
+        self.assertIn("±", out)
+        self.assertIn("→", out)
+        self.assertIn("ⁿ", out)
+        self.assertIn("√(", out)
+
+        # 2. Vori Maskot aç/kapat düzeltmesi (_closed & _clear_bubble, bozuk _alive / _hide_bubble yok)
+        mascot_src = (ROOT / "mascot_overlay.py").read_text(encoding="utf-8")
+        ast.parse(mascot_src)
+        self.assertNotIn("self._alive", mascot_src)
+        self.assertNotIn("self._hide_bubble", mascot_src)
+        self.assertIn("self._clear_bubble()", mascot_src)
+        self.assertIn("win.withdraw()", mascot_src)
+        self.assertIn("win.deiconify()", mascot_src)
+
+        # 3. Ders & Notlar sohbet bazlı dosya izolasyonu
+        with tempfile.TemporaryDirectory() as td:
+            orig_dir = sa.STUDY_DIR
+            orig_files = sa.FILES_DIR
+            orig_meta = sa.META_FILE
+            orig_chats = sa.CHATS_FILE
+            try:
+                sa.STUDY_DIR = Path(td)
+                sa.FILES_DIR = Path(td) / "files"
+                sa.META_FILE = Path(td) / "library.json"
+                sa.CHATS_FILE = Path(td) / "chats.json"
+                sa.FILES_DIR.mkdir(parents=True, exist_ok=True)
+                c1 = sa.create_chat("Fizik 1")
+                c2 = sa.create_chat("Matematik 2")
+                self.assertEqual(sa.get_chat_file_ids(c1["id"]), [])
+                sa.attach_file_to_chat(c1["id"], "f_pdf_1")
+                self.assertEqual(sa.get_chat_file_ids(c1["id"]), ["f_pdf_1"])
+                self.assertEqual(sa.get_chat_file_ids(c2["id"]), [])
+                sa.detach_file_from_chat(c1["id"], "f_pdf_1")
+                self.assertEqual(sa.get_chat_file_ids(c1["id"]), [])
+            finally:
+                sa.STUDY_DIR = orig_dir
+                sa.FILES_DIR = orig_files
+                sa.META_FILE = orig_meta
+                sa.CHATS_FILE = orig_chats
+
+        # 4. Modern görsel tema seçici, klasik v4.1 üst bar & temiz sekmeli Mobil Erişim
+        ui_src = (ROOT / "ui.py").read_text(encoding="utf-8")
+        self.assertIn("self._theme_popup_win", ui_src)
+        self.assertIn("format_math_in_text", ui_src)
+        self.assertNotIn("Sol kutu:", ui_src)
+        self.assertNotIn("QR Eşleştirme Üret", ui_src)
+        self.assertIn("📷  QR Kod ile Telefonu Eşleştir", ui_src)
+        self.assertIn("def _rm_input(", ui_src)
 
 
 if __name__ == "__main__":

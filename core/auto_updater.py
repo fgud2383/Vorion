@@ -1,5 +1,5 @@
 """
-V.O.R.I.O.N v4.2 — Otomatik Güncelleme Motoru (GitHub Releases + Atom Yedeği + SHA-256 + Ayrık Kurulum)
+V.O.R.I.O.N v4.3 — Otomatik Güncelleme Motoru (GitHub Releases + Atom Yedeği + SHA-256 + Ayrık Kurulum)
 - GitHub API (60 istek/saat) limitine takılırsa otomatik olarak limitsiz `releases.atom` beslemesine geçer
 - Yalnızca hedef kurulum paketi (.exe / .dmg) ve SHA256SUMS.txt gerçekten yayındaysa güncelleme bildirir
 - İndirilen kurulum paketini çalıştırmadan önce SHA256SUMS.txt ile sabit zamanlı SHA-256 doğrulaması yapar
@@ -25,7 +25,7 @@ from pathlib import Path
 
 from core.security_crypto import AuditLogger
 
-APP_VERSION = "4.2"
+APP_VERSION = "4.3"
 CURRENT_VERSION = APP_VERSION
 IS_DEMO = True
 GITHUB_REPO = "fgud2383/Vorion"

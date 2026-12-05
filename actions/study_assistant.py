@@ -225,11 +225,47 @@ def create_chat(title: str = "Yeni Sohbet") -> dict:
         "id": "chat-" + uuid.uuid4().hex[:8],
         "title": (title or "Yeni Sohbet").strip()[:54],
         "updated_at": time.strftime("%d.%m %H:%M"),
+        "file_ids": [],
         "messages": [],
     }
     chats.insert(0, c)
     _save_chats(chats)
     return c
+
+
+def attach_file_to_chat(chat_id: str, file_id: str) -> bool:
+    if not chat_id or not file_id:
+        return False
+    chats = _load_chats()
+    for c in chats:
+        if c.get("id") == chat_id:
+            fids = list(c.get("file_ids") or [])
+            if file_id not in fids:
+                fids.append(file_id)
+                c["file_ids"] = fids
+                _save_chats(chats)
+            return True
+    return False
+
+
+def detach_file_from_chat(chat_id: str, file_id: str) -> bool:
+    if not chat_id or not file_id:
+        return False
+    chats = _load_chats()
+    for c in chats:
+        if c.get("id") == chat_id:
+            fids = [x for x in (c.get("file_ids") or []) if x != file_id]
+            c["file_ids"] = fids
+            _save_chats(chats)
+            return True
+    return False
+
+
+def get_chat_file_ids(chat_id: str) -> list[str]:
+    ch = get_chat(chat_id)
+    if not ch:
+        return []
+    return list(ch.get("file_ids") or [])
 
 
 def get_chat(chat_id: str) -> dict | None:

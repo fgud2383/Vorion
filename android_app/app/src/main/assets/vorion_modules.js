@@ -1181,9 +1181,9 @@
     },
   };
 
-  // ── v4.2: Otomatik Güncelleme Kontrolcüsü (API + Limitsiz Atom XML Yedeği + APK Varlık Koruması) ──
+  // ── v4.3: Otomatik Güncelleme Kontrolcüsü (API + Limitsiz Atom XML Yedeği + APK Varlık Koruması) ──
   const updateChecker = {
-    APP_VERSION: '4.2',
+    APP_VERSION: '4.3',
     _parse(v) { return String(v || '0.0.0').replace(/^v/i, '').split('.').map(x => parseInt(x, 10) || 0); },
     _isNewer(latest, cur) {
       const a = this._parse(latest), b = this._parse(cur);

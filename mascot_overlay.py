@@ -120,8 +120,10 @@ class MascotOverlay:
         try:
             from app_config import get_app_config_value
             self.focus_reading_enabled = bool(get_app_config_value("mascot_focus_reading", True))
+            self._visible = bool(get_app_config_value("mascot_enabled", True))
         except Exception:
             self.focus_reading_enabled = True
+            self._visible = True
 
         self.win = tk.Toplevel(root)
         self.win.overrideredirect(True)
@@ -137,6 +139,8 @@ class MascotOverlay:
         pos_x = max(0, screen_w - self.width - 20)
         pos_y = max(0, screen_h - self.height - 58)
         self.win.geometry(f"{self.width}x{self.height}+{pos_x}+{pos_y}")
+        if not self._visible:
+            self.win.withdraw()
 
         self.canvas = tk.Canvas(
             self.win,
@@ -158,22 +162,33 @@ class MascotOverlay:
         self.focus_reading_enabled = bool(enabled)
 
     def set_visible(self, visible: bool):
-        """Kullanıcının Vori maskotunu masaüstünde açıp kapatmasını sağlar."""
+        """Kullanıcının Vori maskotunu masaüstünde anında açıp kapatmasını sağlar."""
         self._visible = bool(visible)
-        if not self._alive:
+        if self._closed:
             return
+
+        def _do():
+            if self._closed or not self.win.winfo_exists():
+                return
+            if self._visible:
+                self.win.deiconify()
+                try:
+                    self.win.attributes("-topmost", True)
+                    self.win.lift()
+                except Exception:
+                    pass
+                self._render()
+            else:
+                self._clear_bubble()
+                self.win.withdraw()
+
         try:
-            def _do():
-                if not self._alive:
-                    return
-                if self._visible:
-                    self.win.deiconify()
-                else:
-                    self.win.withdraw()
-                    self._hide_bubble()
             self.root.after(0, _do)
         except Exception:
-            pass
+            try:
+                _do()
+            except Exception:
+                pass
 
     def set_state(self, new_state: str, message: str = ""):
         if self._closed:
@@ -185,7 +200,7 @@ class MascotOverlay:
             pass
 
     def say(self, text: str, duration_ms: int = 4500):
-        if self._closed or not text:
+        if self._closed or not self._visible or not text:
             return
         short_text = str(text).strip()
         if len(short_text) > 85:
@@ -210,7 +225,7 @@ class MascotOverlay:
             self._apply_say(message, 4000)
 
     def _apply_say(self, text: str, duration_ms: int):
-        if self._closed:
+        if self._closed or not self._visible:
             return
         self._bubble_text = text
         if self._bubble_after_id is not None:
@@ -290,6 +305,9 @@ class MascotOverlay:
         try:
             if not self.win.winfo_exists():
                 self._closed = True
+                return
+            if not self._visible:
+                self.win.after(180, self._animate)
                 return
             self.phase += 0.115
             self.blink_counter += 1
