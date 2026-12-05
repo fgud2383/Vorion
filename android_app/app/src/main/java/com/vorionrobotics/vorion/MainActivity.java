@@ -1099,7 +1099,7 @@ public class MainActivity extends AppCompatActivity {
             final String v = pendingApkVer;
             pendingApkUrl = null;
             pendingApkVer = null;
-            new WebAppBridge().downloadAndInstallApk(u, v);
+            new VorionAndroidBridge().downloadAndInstallApk(u, v);
         }
         if (lastPausedMs > 0L && webView != null) {
             long awaySec = Math.max(0L, (System.currentTimeMillis() - lastPausedMs) / 1000L);
