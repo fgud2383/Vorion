@@ -277,6 +277,26 @@ def _get_tailscale_info(port: int = 8765) -> dict:
     }
 
 
+def _build_mobile_autofill_bundle(port: int = 8765) -> dict:
+    """QR okutulduğunda veya giriş yapıldığında telefondaki Ayarlar & Tailscale WOL + API alanlarını otomatik dolduracak paket."""
+    ts = _get_tailscale_info(port)
+    lan_ip = _get_lan_ip()
+    lan_url = f"http://{lan_ip}:{port}"
+    relay_base = (ts["url"] or lan_url).rstrip("/")
+    return {
+        "pc_mac": _get_primary_mac_address(),
+        "lan_broadcast": _get_lan_broadcast_ip(),
+        "lan_url": lan_url,
+        "tailscale_ip": ts["ip"],
+        "tailscale_url": ts["url"],
+        "wol_relay_url": f"{relay_base}/api/wol_relay",
+        "gemini_api_key": str(get_app_config_value("gemini_api_key", "") or ""),
+        "image_api_key": str(get_app_config_value("image_api_key", "") or ""),
+        "video_api_key": str(get_app_config_value("video_api_key", "") or ""),
+        "music_api_key": str(get_app_config_value("music_api_key", "") or ""),
+    }
+
+
 def _get_lan_broadcast_ip() -> str:
     """Aktif LAN arayüzünün broadcast IP'sini (ör. 192.168.1.255) döndürür (Tailscale Subnet Router WOL için)."""
     try:
@@ -772,13 +792,17 @@ class VorionRemoteServer:
             self._pair_codes = {k: v for k, v in self._pair_codes.items() if v > now}
             self._pair_codes[code] = float(exp)
         ts = _get_tailscale_info(self.port)
+        lan_url = f"http://{_get_lan_ip()}:{self.port}"
+        relay_base = (ts["url"] or lan_url).rstrip("/")
         candidates = self.get_candidate_urls()
-        base_url = (candidates[0] if candidates else f"http://{_get_lan_ip()}:{self.port}").rstrip("/")
+        base_url = (candidates[0] if candidates else lan_url).rstrip("/")
         payload = {
             "v": 2,
             "server": base_url,
             "public_url": self._public_url.rstrip("/") if self._public_url else "",
             "tailscale_url": ts["url"],
+            "lan_url": lan_url,
+            "wol_relay_url": f"{relay_base}/api/wol_relay",
             "candidates": candidates,
             "lan_broadcast": _get_lan_broadcast_ip(),
             "mac": _get_primary_mac_address(),
@@ -1503,14 +1527,9 @@ class VorionRemoteServer:
                     return
 
                 if path == "/api/mobile_bootstrap":
-                    ts = _get_tailscale_info(server_ref.port)
                     self._send_json(200, {
                         "ok": True,
-                        "pc_mac": _get_primary_mac_address(),
-                        "lan_broadcast": _get_lan_broadcast_ip(),
-                        "tailscale_ip": ts["ip"],
-                        "tailscale_url": ts["url"],
-                        "gemini_api_key": str(get_app_config_value("gemini_api_key", "") or ""),
+                        **_build_mobile_autofill_bundle(server_ref.port),
                         "transfers_folder": str(_get_transfers_dir()),
                     })
                     return
@@ -1664,15 +1683,11 @@ class VorionRemoteServer:
                         tok = secrets.token_urlsafe(32)
                         with server_ref._lock:
                             server_ref._tokens[tok] = time.monotonic() + server_ref._token_ttl_sec
-                        ts = _get_tailscale_info(server_ref.port)
                         self._send_json(200, {
                             "ok": True,
                             "token": tok,
                             "username": server_ref.username,
-                            "pc_mac": _get_primary_mac_address(),
-                            "lan_broadcast": _get_lan_broadcast_ip(),
-                            "tailscale_url": ts["url"],
-                            "gemini_api_key": str(get_app_config_value("gemini_api_key", "") or ""),
+                            **_build_mobile_autofill_bundle(server_ref.port),
                         })
                     else:
                         server_ref._record_auth_failure(client_ip)
@@ -1726,15 +1741,11 @@ class VorionRemoteServer:
                                 cb_paired({"ip": client_ip, "ts": time.time()})
                             except Exception:
                                 pass
-                        ts = _get_tailscale_info(server_ref.port)
                         self._send_json(200, {
                             "ok": True,
                             "token": tok,
                             "username": server_ref.username or "vorion",
-                            "pc_mac": _get_primary_mac_address(),
-                            "lan_broadcast": _get_lan_broadcast_ip(),
-                            "tailscale_url": ts["url"],
-                            "gemini_api_key": str(get_app_config_value("gemini_api_key", "") or ""),
+                            **_build_mobile_autofill_bundle(server_ref.port),
                         })
                     else:
                         server_ref._record_auth_failure(client_ip)

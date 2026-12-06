@@ -266,6 +266,10 @@
     .orb-btn .mascot-page-flip { transform-origin: 100px 186px; }
     .orb-btn.focus-reading { border-color: #6366F1; box-shadow: 0 0 22px rgba(99,102,241,0.42); }
     .orb-btn.focus-reading .mascot-book { opacity: 1; }
+    .orb-btn.focus-reading .mascot-arm-l { animation: armBookL 3.6s ease-in-out infinite; }
+    .orb-btn.focus-reading .mascot-arm-r { animation: armBookR 5.2s ease-in-out infinite; }
+    .orb-btn.focus-reading .mascot-page-flip { animation: pageFlip 5.2s ease-in-out infinite; }
+    .orb-btn.focus-reading .mascot-eyes { animation: eyeReadScan 2.6s ease-in-out infinite; }
     .orb-btn.thinking .mascot-reactor-ring { animation: reactorSpin 1.8s linear infinite; }
     .orb-btn.speaking .mascot-mouth { animation: mouthTalk 0.3s infinite alternate ease-in-out; transform-origin: 100px 106px; }
     @keyframes mascotFloat { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
@@ -843,7 +847,7 @@
   <div class="drawer-backdrop hidden" id="drawerBackdrop" onclick="closeDrawer()"></div>
   <aside class="drawer" id="sideDrawer">
     <div class="drawer-hdr">
-      <span class="brand" style="font-size:14px;">V.O.R.I.O.N <span style="font-size:10px;padding:2px 6px;border-radius:6px;background:var(--card);border:1px solid var(--border);color:var(--amber);font-weight:700;vertical-align:middle;margin-left:4px;">v4.3</span></span>
+      <span class="brand" style="font-size:14px;">V.O.R.I.O.N <span style="font-size:10px;padding:2px 6px;border-radius:6px;background:var(--card);border:1px solid var(--border);color:var(--amber);font-weight:700;vertical-align:middle;margin-left:4px;">v4.4</span></span>
       <button onclick="closeDrawer()" style="background:none;border:none;color:var(--muted);font-size:18px;cursor:pointer;">✕</button>
     </div>
     <button class="d-item" onclick="startNewChat()"><span>✏</span><span>Yeni Sohbet</span></button>
@@ -891,7 +895,7 @@
     <header>
       <div style="display:flex;align-items:center;gap:7px;min-width:0;">
         <button class="hdr-icon-btn" onclick="openDrawer()" aria-label="Menü">☰</button>
-        <div class="brand" style="display:flex;align-items:center;gap:6px;">V.O.R.I.O.N <span id="topVerBadge" style="font-size:10px;padding:2px 6px;border-radius:6px;background:var(--card);border:1px solid var(--border);color:var(--amber);font-weight:700;letter-spacing:0;">v4.3</span></div>
+        <div class="brand" style="display:flex;align-items:center;gap:6px;">V.O.R.I.O.N <span id="topVerBadge" style="font-size:10px;padding:2px 6px;border-radius:6px;background:var(--card);border:1px solid var(--border);color:var(--amber);font-weight:700;letter-spacing:0;">v4.4</span></div>
       </div>
       <div style="display:flex;align-items:center;gap:5px;flex-shrink:0;">
         <span id="bgTaskPill" class="bg-task-pill hidden">⏳ %0</span>
@@ -1391,6 +1395,8 @@
       </div>
       <p style="font-size:11px;margin-bottom:10px;line-height:1.45;">Tailscale ile telefonunu ve bilgisayarını uzaktan aynı ağdaymış gibi bağlayabilir, Wake-on-LAN (WOL) ile PC'yi her yerden uyandırabilirsin.</p>
 
+      <button type="button" class="primary-btn" onclick="openQrScannerModal(true)" style="margin-bottom:10px;padding:10px;font-size:12px;display:flex;align-items:center;justify-content:center;gap:6px;">📷 QR Kod Okut — Tüm Ağ, WOL &amp; API Bilgilerini Otomatik Doldur</button>
+
       <div style="padding:10px;border:1px solid var(--border);border-radius:12px;background:var(--panel);margin-bottom:10px;">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
           <span style="font-size:12px;color:var(--amber);font-weight:800;">🌐 Tailscale Ağı & Uzaktan WOL</span>
@@ -1447,6 +1453,50 @@
       <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;padding-top:10px;border-top:1px solid var(--divider);">
         <button type="button" class="rbtn" onclick="closeOfflineSettings();doLogout()" style="color:var(--red);font-size:11px;">Oturumu Kapat</button>
         <span id="offlineSettingsMsg" style="font-size:11px;color:var(--green);"></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modern V.O.R.I.O.N Üretim Stüdyosu (Gri tarayıcı prompt() yerine tam temalı Görüntü / Video / Müzik Arayüzü) -->
+  <div class="overlay hidden" id="mediaStudioModal">
+    <div class="modal-card" style="text-align:left;max-width:410px;width:92vw;max-height:88vh;overflow-y:auto;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <h2 id="mediaStudioTitle" style="font-size:15px;margin:0;color:var(--amber);letter-spacing:0.03em;">🎨 V.O.R.I.O.N Üretim Stüdyosu</h2>
+        <button type="button" onclick="closeMediaStudioModal()" style="background:none;border:none;color:var(--muted);font-size:19px;cursor:pointer;">✕</button>
+      </div>
+      <div style="display:flex;gap:6px;margin-bottom:10px;background:var(--panel);padding:4px;border-radius:10px;border:1px solid var(--border);">
+        <button type="button" id="msTab_image" class="rbtn active" onclick="switchMediaStudioKind('image')" style="flex:1;padding:7px;font-size:12px;">🎨 Görüntü</button>
+        <button type="button" id="msTab_video" class="rbtn" onclick="switchMediaStudioKind('video')" style="flex:1;padding:7px;font-size:12px;">🎬 Video</button>
+        <button type="button" id="msTab_music" class="rbtn" onclick="switchMediaStudioKind('music')" style="flex:1;padding:7px;font-size:12px;">🎵 Müzik</button>
+      </div>
+      <div id="mediaStudioSubtitle" style="font-size:11.5px;color:var(--muted);margin-bottom:8px;line-height:1.4;">Üretilecek görseli detaylıca tarif edin veya aşağıdaki hazır tarz etiketlerine dokunun:</div>
+      <div id="mediaStudioChips" style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:10px;"></div>
+      <div id="mediaStudioRatioWrap" style="display:flex;gap:6px;margin-bottom:10px;">
+        <button type="button" class="rbtn active" data-ms-ratio="1:1" onclick="selectMediaStudioRatio('1:1')" style="flex:1;padding:6px;font-size:11px;">◻ 1:1 Kare</button>
+        <button type="button" class="rbtn" data-ms-ratio="16:9" onclick="selectMediaStudioRatio('16:9')" style="flex:1;padding:6px;font-size:11px;">▭ 16:9 Yatay</button>
+        <button type="button" class="rbtn" data-ms-ratio="9:16" onclick="selectMediaStudioRatio('9:16')" style="flex:1;padding:6px;font-size:11px;">▯ 9:16 Dikey</button>
+      </div>
+      <textarea id="mediaStudioPrompt" rows="4" placeholder="Örn: Gece siberpunk İstanbul sokaklarında altın ışıklı fütüristik V.O.R.I.O.N robotu, sinematik ışıklandırma..." style="width:100%;box-sizing:border-box;background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:12px;padding:10px 12px;font-size:13px;font-family:inherit;resize:vertical;outline:none;margin-bottom:10px;"></textarea>
+      <div style="display:flex;gap:8px;">
+        <button type="button" class="rbtn" onclick="closeMediaStudioModal()" style="padding:10px 14px;font-size:12px;color:var(--muted);">Vazgeç</button>
+        <button type="button" id="mediaStudioSubmitBtn" class="primary-btn" onclick="submitMediaStudio()" style="flex:1;padding:10px;font-size:13px;">✨ Şimdi Oluştur</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Genel Amaçlı Modern V.O.R.I.O.N Giriş Penceresi (Gri tarayıcı prompt() diyaloğunu tamamen ortadan kaldırır) -->
+  <div class="overlay hidden" id="vorionInputModal">
+    <div class="modal-card" style="text-align:left;max-width:390px;width:90vw;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+        <h2 id="vInpTitle" style="font-size:15px;margin:0;color:var(--amber);">V.O.R.I.O.N</h2>
+        <button type="button" onclick="resolveVorionPrompt(null)" style="background:none;border:none;color:var(--muted);font-size:18px;cursor:pointer;">✕</button>
+      </div>
+      <p id="vInpSub" style="font-size:12px;color:var(--muted);margin:0 0 10px;line-height:1.4;"></p>
+      <input id="vInpSingle" type="text" class="pin-input" style="letter-spacing:normal;font-size:13px;text-align:left;padding:10px 12px;margin-bottom:12px;" />
+      <textarea id="vInpMulti" rows="4" class="hidden" style="width:100%;box-sizing:border-box;background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:10px;padding:10px 12px;font-size:13px;font-family:inherit;margin-bottom:12px;outline:none;"></textarea>
+      <div style="display:flex;gap:8px;">
+        <button type="button" class="rbtn" onclick="resolveVorionPrompt(null)" style="flex:1;padding:9px;font-size:12px;color:var(--muted);">İptal</button>
+        <button type="button" id="vInpConfirmBtn" class="primary-btn" onclick="confirmVorionPrompt()" style="flex:1.4;padding:9px;font-size:13px;">Tamam</button>
       </div>
     </div>
   </div>
@@ -1571,6 +1621,8 @@
     }
     function saveSessionToken(newTok) {
       token = String(newTok || '').trim();
+      window.token = token;
+      window.serverBase = serverBase;
       if (window.VorionAndroid && typeof window.VorionAndroid.saveAuthTokenVault === 'function') {
         window.VorionAndroid.saveAuthTokenVault(token);
         localStorage.removeItem('vorion_token');
@@ -1580,18 +1632,24 @@
     }
     function clearSessionToken() {
       token = '';
+      window.token = '';
       if (window.VorionAndroid && typeof window.VorionAndroid.clearAuthTokenVault === 'function') {
         window.VorionAndroid.clearAuthTokenVault();
       }
       localStorage.removeItem('vorion_token');
     }
+    window.token = token;
+    window.serverBase = serverBase;
+    window.getSessionToken = () => token;
     let lastLogId = 0;
     let lastAudioId = -1;
     let phoneAudioEnabled = true;
 
     function apiUrl(path) {
+      window.serverBase = serverBase;
       return (serverBase || '') + path;
     }
+    window.apiUrl = apiUrl;
 
     function togglePhoneAudio() {
       phoneAudioEnabled = !phoneAudioEnabled;
@@ -1830,26 +1888,47 @@
 
     function saveSyncedBootstrap(data) {
       if (!data) return;
-      if (data.pc_mac && typeof data.pc_mac === 'string' && data.pc_mac.trim()) {
-        const mac = data.pc_mac.trim().toUpperCase();
+      const macRaw = (data.pc_mac || data.mac || '');
+      if (typeof macRaw === 'string' && macRaw.trim()) {
+        const mac = macRaw.trim().replace(/-/g, ':').toUpperCase();
         localStorage.setItem('vorion_pc_mac', mac);
         if (window.VorionAndroid && typeof window.VorionAndroid.saveVaultSecret === 'function') {
           window.VorionAndroid.saveVaultSecret('pc_mac', mac);
         }
       }
-      if (data.tailscale_url && typeof data.tailscale_url === 'string' && data.tailscale_url.trim()) {
-        localStorage.setItem('vorion_tailscale_url', data.tailscale_url.trim().replace(/\/+$/, ''));
+      const tsCandidate = (typeof data.tailscale_url === 'string' && data.tailscale_url.trim())
+        ? data.tailscale_url.trim().replace(/\/+$/, '')
+        : ((typeof data.lan_url === 'string' && data.lan_url.trim()) ? data.lan_url.trim().replace(/\/+$/, '') : '');
+      if (tsCandidate) {
+        localStorage.setItem('vorion_tailscale_url', tsCandidate);
       }
       if (data.lan_broadcast && typeof data.lan_broadcast === 'string' && data.lan_broadcast.trim()) {
         localStorage.setItem('vorion_wol_broadcast', data.lan_broadcast.trim());
+      }
+      if (data.wol_relay_url && typeof data.wol_relay_url === 'string' && data.wol_relay_url.trim()) {
+        localStorage.setItem('vorion_wol_relay', data.wol_relay_url.trim().replace(/\/+$/, ''));
       }
       if (data.gemini_api_key && typeof data.gemini_api_key === 'string' && data.gemini_api_key.trim()) {
         const key = data.gemini_api_key.trim();
         if (window.VorionAndroid && typeof window.VorionAndroid.saveVaultSecret === 'function') {
           window.VorionAndroid.saveVaultSecret('gemini_api_key', key);
-        } else {
-          localStorage.setItem('vorion_ios_gemini_key', key);
         }
+        localStorage.setItem('vorion_ios_gemini_key', key);
+      }
+      // Opsiyonel medya anahtarları PC'de kayıtlıysa onları da şifreli kasaya senkronize et
+      if (window.VorionModules && window.VorionModules.advancedConfig) {
+        const advSync = {};
+        if (data.image_api_key && String(data.image_api_key).trim()) advSync.image_api_key = String(data.image_api_key).trim();
+        if (data.video_api_key && String(data.video_api_key).trim()) advSync.video_api_key = String(data.video_api_key).trim();
+        if (data.music_api_key && String(data.music_api_key).trim()) advSync.music_api_key = String(data.music_api_key).trim();
+        if (Object.keys(advSync).length) {
+          window.VorionModules.advancedConfig.save(advSync).catch(() => {});
+        }
+      }
+      // Ayarlar & Tailscale WOL penceresi açıksa kutuları canlı güncelle
+      const modal = document.getElementById('offlineModal');
+      if (modal && !modal.classList.contains('hidden')) {
+        populateOfflineSettingsFields();
       }
     }
 
@@ -1902,8 +1981,7 @@
       return { active: false, ip: '' };
     }
 
-    function openOfflineSettings() {
-      closeDrawer();
+    function populateOfflineSettingsFields() {
       const macEl = document.getElementById('wolMacInput');
       const tsEl = document.getElementById('tailscaleUrlInput');
       const bcEl = document.getElementById('wolBroadcastInput');
@@ -1911,28 +1989,52 @@
       const tsBadge = document.getElementById('tailscaleStatusBadge');
       const keyEl = document.getElementById('standaloneKeyInput');
       const stEl = document.getElementById('standaloneKeyStatus');
-      const msgEl = document.getElementById('offlineSettingsMsg');
+      const savedTs = localStorage.getItem('vorion_tailscale_url') || serverBase || '';
       if (macEl) macEl.value = getSavedPcMac();
-      if (tsEl) tsEl.value = localStorage.getItem('vorion_tailscale_url') || '';
+      if (tsEl) tsEl.value = savedTs;
       if (bcEl) bcEl.value = localStorage.getItem('vorion_wol_broadcast') || '';
-      if (rlEl) rlEl.value = localStorage.getItem('vorion_wol_relay') || '';
+      if (rlEl) rlEl.value = localStorage.getItem('vorion_wol_relay') || (savedTs ? savedTs.replace(/\/+$/, '') + '/api/wol_relay' : '');
       if (tsBadge) {
         const tsInfo = getTailscaleStatusObj();
         if (tsInfo.active && tsInfo.ip) {
           tsBadge.textContent = '● Tailscale Aktif (' + tsInfo.ip + ')';
+          tsBadge.style.color = 'var(--green)';
+        } else if (savedTs && savedTs.includes('100.')) {
+          tsBadge.textContent = '● PC Tailscale Kayıtlı';
           tsBadge.style.color = 'var(--green)';
         } else {
           tsBadge.textContent = '○ Tailscale Algılanmadı';
           tsBadge.style.color = 'var(--muted)';
         }
       }
-      if (keyEl) keyEl.value = '';
-      if (stEl) {
-        stEl.textContent = hasStandaloneAiKey()
-          ? '✓ Gemini API anahtarı cihaz kasasında şifreli olarak kayıtlı.'
-          : 'Henüz API anahtarı kayıtlı değil (PC açıkken bağlanınca otomatik senkronize olur).';
-        stEl.style.color = hasStandaloneAiKey() ? 'var(--green)' : 'var(--muted)';
+      const hasGem = hasStandaloneAiKey();
+      if (keyEl) {
+        keyEl.value = '';
+        keyEl.placeholder = hasGem
+          ? '✓ Kayıtlı (AIza•••••••••••• — değiştirmek için yeni anahtar gir)'
+          : 'AIza... (Şifreli Kasa)';
       }
+      if (stEl) {
+        stEl.textContent = hasGem
+          ? '✓ Gemini API anahtarı cihaz kasasında şifreli olarak kayıtlı.'
+          : 'Henüz API anahtarı kayıtlı değil (QR okutunca PC\'den otomatik aktarılır).';
+        stEl.style.color = hasGem ? 'var(--green)' : 'var(--muted)';
+      }
+      if (window.VorionModules && window.VorionModules.advancedConfig) {
+        const advCfg = window.VorionModules.advancedConfig.get();
+        const ikEl = document.getElementById('advImgKeySet');
+        const vkEl = document.getElementById('advVidKeySet');
+        const mkEl = document.getElementById('advMusKeySet');
+        if (ikEl && advCfg.has_image_key) ikEl.placeholder = '✓ Görüntü API Anahtarı Kayıtlı';
+        if (vkEl && advCfg.has_video_key) vkEl.placeholder = '✓ Video API Anahtarı Kayıtlı';
+        if (mkEl && advCfg.has_music_key) mkEl.placeholder = '✓ Müzik API Anahtarı Kayıtlı';
+      }
+    }
+
+    function openOfflineSettings() {
+      closeDrawer();
+      populateOfflineSettingsFields();
+      const msgEl = document.getElementById('offlineSettingsMsg');
       if (msgEl) msgEl.textContent = '';
       document.getElementById('offlineModal')?.classList.remove('hidden');
     }
@@ -2050,6 +2152,30 @@
       }
       return res;
     }
+    window.apiFetch = apiFetch;
+
+    async function _tryLocalAccountLoginFallback(username, password) {
+      try {
+        const raw = localStorage.getItem('vorion_local_account');
+        if (!raw) return false;
+        const acc = JSON.parse(raw);
+        if (!acc || !acc.username || acc.username.toLowerCase() !== username.toLowerCase()) return false;
+        let pwHash = '';
+        try {
+          const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(acc.username + ':' + password));
+          pwHash = Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+        } catch (_) {
+          pwHash = btoa(acc.username + ':' + password);
+        }
+        if (pwHash === acc.pw_hash) {
+          localStorage.setItem('vorion_user', acc.username);
+          showToast('✅ Hoş geldin, ' + (acc.full_name || acc.username) + '!');
+          enterStandaloneMode();
+          return true;
+        }
+      } catch (_) {}
+      return false;
+    }
 
     async function doLogin() {
       unlockPhoneAudio();
@@ -2080,8 +2206,9 @@
           if (savedOld) candPool.push(savedOld);
           const uniqueCands = _collectUniqueUrls(candPool);
           if (!uniqueCands.length) {
+            if (await _tryLocalAccountLoginFallback(username, password)) return;
             errEl.style.color = 'var(--red)';
-            errEl.textContent = 'Bilgisayar bulunamadı. PC\'de V.O.R.I.O.N Uzaktan Erişim açık mı? (QR kod veya Tailscale IP de girebilirsin.)';
+            errEl.textContent = 'Bilgisayar bulunamadı. PC\'de V.O.R.I.O.N Uzaktan Erişim açık mı? (QR kod veya Hesap Oluştur da kullanabilirsin.)';
             return;
           }
           let picked = '';
@@ -2162,8 +2289,60 @@
       }
     }
 
+    // Modern Temalı Tek/Çok Satırlı Soru Sorucu (Tarayıcı gri prompt() penceresini tamamen kaldırır!)
+    let _vorionPromptResolver = null;
+    function vorionPromptModal(opts = {}) {
+      return new Promise((resolve) => {
+        _vorionPromptResolver = resolve;
+        const modal = document.getElementById('vorionInputModal');
+        const tEl = document.getElementById('vInpTitle');
+        const sEl = document.getElementById('vInpSub');
+        const inp = document.getElementById('vInpSingle');
+        const area = document.getElementById('vInpMulti');
+        const btn = document.getElementById('vInpConfirmBtn');
+        const isMulti = !!opts.multiline;
+        if (tEl) tEl.textContent = opts.title || 'V.O.R.I.O.N';
+        if (sEl) sEl.textContent = opts.subtitle || '';
+        if (btn) btn.textContent = opts.confirmText || 'Tamam';
+        if (inp && area) {
+          inp.classList.toggle('hidden', isMulti);
+          area.classList.toggle('hidden', !isMulti);
+          const active = isMulti ? area : inp;
+          active.placeholder = opts.placeholder || '';
+          active.value = opts.defaultValue || '';
+          modal?.classList.remove('hidden');
+          setTimeout(() => active.focus(), 60);
+          inp.onkeydown = (ev) => {
+            if (ev.key === 'Enter') { ev.preventDefault(); confirmVorionPrompt(); }
+          };
+        } else {
+          modal?.classList.remove('hidden');
+        }
+      });
+    }
+
+    function resolveVorionPrompt(val) {
+      document.getElementById('vorionInputModal')?.classList.add('hidden');
+      const fn = _vorionPromptResolver;
+      _vorionPromptResolver = null;
+      if (typeof fn === 'function') fn(val);
+    }
+
+    function confirmVorionPrompt() {
+      const area = document.getElementById('vInpMulti');
+      const inp = document.getElementById('vInpSingle');
+      const isMulti = area && !area.classList.contains('hidden');
+      const val = (isMulti ? area.value : (inp?.value || '')).trim();
+      resolveVorionPrompt(val || null);
+    }
+
     async function promptNewNotebook() {
-      const title = prompt('Yeni not defteri adı (ör. Fizik, Matematik):');
+      const title = await vorionPromptModal({
+        title: '📓 Yeni Not Defteri',
+        subtitle: 'Oluşturulacak not defterinin adını yazın:',
+        placeholder: 'Örn: Fizik, Matematik, Devre Analizi...',
+        confirmText: '+ Oluştur',
+      });
       if (!title || !title.trim()) return;
       try {
         const res = await apiFetch('/api/notebooks', { method: 'POST', body: JSON.stringify({ title: title.trim() }) });
@@ -2282,7 +2461,13 @@
     }
 
     async function quickStudyTopic(mode) {
-      const txt = prompt(mode === 'summarize' ? 'Özetlenecek notu yapıştır:' : 'Anlatılacak / test üretilecek konuyu yaz:');
+      const txt = await vorionPromptModal({
+        title: mode === 'summarize' ? '📝 Not Özetleyici' : '🎓 Konu Anlatımı & Quiz',
+        subtitle: mode === 'summarize' ? 'Özetlenecek ders notunu aşağıya yapıştırın:' : 'Anlatılacak veya test üretilecek konuyu yazın:',
+        placeholder: mode === 'summarize' ? 'Notlarınızı buraya yapıştırın...' : 'Örn: Termodinamiğin 2. Yasası, Türev ve İntegral...',
+        multiline: mode === 'summarize',
+        confirmText: '✨ Başlat',
+      });
       if (!txt || !txt.trim()) return;
       appendMsg('Siz: ' + txt);
       appendMsg('SYS: Hazırlanıyor...');
@@ -3216,9 +3401,12 @@
 
     let lastNotifId = 0;
     let pcIsOnline = false;
+    window.pcIsOnline = false;
+    window.isPcConnectedNow = () => pcIsOnline;
 
     function updateHybridBadge(online) {
       pcIsOnline = !!online;
+      window.pcIsOnline = pcIsOnline;
       const dot = document.getElementById('connDot');
       const txt = document.getElementById('connText');
       const banner = document.getElementById('offlineBanner');
@@ -3257,7 +3445,12 @@
 
       let mac = getSavedPcMac();
       if (!mac) {
-        mac = (prompt('PC MAC Adresini girin (ör. AA:BB:CC:DD:EE:FF)\nNot: PC açıkken 1 kez bağlanırsanız otomatik kaydedilir:') || '').trim();
+        mac = ((await vorionPromptModal({
+          title: '⚡ Wake-on-LAN MAC Adresi',
+          subtitle: 'PC MAC adresini girin (Not: PC açıkken 1 kez QR okutursanız tüm ağ bilgileri otomatik dolar):',
+          placeholder: 'AA:BB:CC:DD:EE:FF',
+          confirmText: 'Kaydet ve Uyandır',
+        })) || '').trim();
         if (!mac) return;
         mac = mac.replace(/-/g, ':').toUpperCase();
         localStorage.setItem('vorion_pc_mac', mac);
@@ -3400,7 +3593,13 @@
           txt = await navigator.clipboard.readText();
         }
         if (!txt) {
-          txt = prompt('PC panosuna gönderilecek metni veya linki yapıştırın:') || '';
+          txt = (await vorionPromptModal({
+            title: '📋 PC Panosuna Gönder',
+            subtitle: 'Bilgisayar panosuna aktarılacak metni veya bağlantıyı yapıştırın:',
+            placeholder: 'Metin veya https://...',
+            multiline: true,
+            confirmText: '📋 Gönder',
+          })) || '';
         }
         if (!txt.trim()) return;
         const res = await apiFetch('/api/clipboard', { method: 'POST', body: JSON.stringify({ text: txt }) });
@@ -3535,7 +3734,7 @@
       { id: 'light', name: 'Açık / Light', meta: '#F5F6F8' },
       { id: 'sepia', name: 'Sıcak Sepya / Okuma', meta: '#F4EDE2' },
     ];
-    const VORION_APP_VERSION = '4.3';
+    const VORION_APP_VERSION = '4.4';
     const DASH_DEFAULT_ORDER = ['actions', 'notes', 'pomodoro'];
     const DASH_ORDER_KEY = 'vorion_dashboard_order_v1';
     const DASH_NOTES_KEY = 'vorion_quick_notes_v1';
@@ -3715,11 +3914,16 @@
       if (wasHidden) el.classList.remove('hidden');
     }
 
-    function promptLinkCard(kind) {
-      const hint = kind === 'youtube'
-        ? 'YouTube video linkini yapıştırın (https://youtube.com/watch?v=...):'
-        : 'Web sayfası veya makale linkini yapıştırın (https://...):';
-      const raw = (prompt(hint) || '').trim();
+    async function promptLinkCard(kind) {
+      closePlusMenu();
+      const raw = ((await vorionPromptModal({
+        title: kind === 'youtube' ? '▶ YouTube Video Analizi' : '🌐 Web / Makale Analizi',
+        subtitle: kind === 'youtube'
+          ? 'Analiz edilecek YouTube video bağlantısını yapıştırın:'
+          : 'Analiz edilecek web sayfası veya makale bağlantısını yapıştırın:',
+        placeholder: kind === 'youtube' ? 'https://www.youtube.com/watch?v=...' : 'https://...',
+        confirmText: '🔍 İncele',
+      })) || '').trim();
       if (!raw) return;
       const urls = window.VorionModules ? VorionModules.urlAnalyzer.detectUrls(raw) : [];
       if (!urls.length) {
@@ -3729,29 +3933,138 @@
       renderUrlPreviewCard(urls[0]);
     }
 
-    async function promptQuickMedia(kind) {
-      const labels = {
-        image: 'Üretilecek görüntüyü tarif edin (ör. Fütüristik altın robot masaüstü):',
-        video: 'Üretilecek videoyu tarif edin:',
-        music: 'Üretilecek müziği tarif edin (tür, tempo, ruh hali):',
-      };
-      const p = (prompt(labels[kind] || 'Açıklama girin:') || '').trim();
-      if (!p) return;
-      appendMsg('Siz: [' + kind.toUpperCase() + '] ' + p);
-      appendMsg('SYS: Üretim servisi çalıştırılıyor...');
-      const res = kind === 'image' ? await VorionModules.media.generateImage(p)
-        : kind === 'video' ? await VorionModules.media.generateVideo(p)
-        : await VorionModules.media.generateMusic(p);
+    // Modern V.O.R.I.O.N Medya Üretim Stüdyosu (Görüntü / Video / Müzik — gri prompt() yok!)
+    let _msActiveKind = 'image';
+    let _msActiveRatio = '1:1';
+    const _MS_PRESETS = {
+      image: {
+        title: '🎨 Görüntü Oluşturucu',
+        sub: 'Üretilecek görseli tarif edin veya hazır tarz etiketlerine dokunun:',
+        placeholder: 'Örn: Fütüristik altın ışıklarla aydınlatılmış V.O.R.I.O.N robot çalışma masası, 8K detay...',
+        chips: ['Fotogerçekçi', 'Siberpunk', '3D Render', 'Anime Stili', 'Minimalist Logo', 'Sinematik Işık'],
+      },
+      video: {
+        title: '🎬 Video Oluşturucu',
+        sub: 'Üretilecek video sahnesini, kamera hareketini ve atmosferi yazın:',
+        placeholder: 'Örn: Gece yağmurlu neon sokakta yürüyen fütüristik robot, yavaş sinematik kamera takibi...',
+        chips: ['Sinematik 4K', 'Drone Çekimi', 'Bilim Kurgu', 'Doğa & Manzara', 'Ağır Çekim'],
+      },
+      music: {
+        title: '🎵 Müzik Oluşturucu',
+        sub: 'Üretilecek müziğin türünü, temposunu ve ruh halini tarif edin:',
+        placeholder: 'Örn: Ders çalışırken odaklanmayı artıran sakin piyano ve yağmur sesli Lo-Fi enstrümantal...',
+        chips: ['Lo-Fi Odak', 'Epik Orkestra', 'Siberpunk Synth', 'Akustik Gitar', 'Sinematik Ambient'],
+      },
+    };
+
+    function switchMediaStudioKind(kind) {
+      _msActiveKind = _MS_PRESETS[kind] ? kind : 'image';
+      const cfg = _MS_PRESETS[_msActiveKind];
+      ['image', 'video', 'music'].forEach(k => {
+        document.getElementById('msTab_' + k)?.classList.toggle('active', k === _msActiveKind);
+      });
+      const tEl = document.getElementById('mediaStudioTitle');
+      const sEl = document.getElementById('mediaStudioSubtitle');
+      const pEl = document.getElementById('mediaStudioPrompt');
+      const rWrap = document.getElementById('mediaStudioRatioWrap');
+      const cWrap = document.getElementById('mediaStudioChips');
+      if (tEl) tEl.textContent = cfg.title;
+      if (sEl) sEl.textContent = cfg.sub;
+      if (pEl) pEl.placeholder = cfg.placeholder;
+      if (rWrap) rWrap.style.display = _msActiveKind === 'music' ? 'none' : 'flex';
+      if (cWrap) {
+        cWrap.innerHTML = '';
+        cfg.chips.forEach(ch => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'rbtn';
+          b.style.cssText = 'padding:4px 9px;font-size:11px;border-radius:999px;';
+          b.textContent = '+ ' + ch;
+          b.onclick = () => {
+            if (!pEl) return;
+            const cur = pEl.value.trim();
+            pEl.value = cur ? (cur + ', ' + ch) : ch;
+            pEl.focus();
+          };
+          cWrap.appendChild(b);
+        });
+      }
+    }
+
+    function selectMediaStudioRatio(ratio) {
+      _msActiveRatio = ratio;
+      document.querySelectorAll('#mediaStudioRatioWrap [data-ms-ratio]').forEach(b => {
+        b.classList.toggle('active', b.getAttribute('data-ms-ratio') === ratio);
+      });
+    }
+
+    function closeMediaStudioModal() {
+      document.getElementById('mediaStudioModal')?.classList.add('hidden');
+    }
+
+    function promptQuickMedia(kind) {
+      closePlusMenu();
+      switchMediaStudioKind(kind || 'image');
+      const pEl = document.getElementById('mediaStudioPrompt');
+      if (pEl) pEl.value = '';
+      document.getElementById('mediaStudioModal')?.classList.remove('hidden');
+      setTimeout(() => pEl?.focus(), 80);
+    }
+
+    async function submitMediaStudio() {
+      const kind = _msActiveKind;
+      const pEl = document.getElementById('mediaStudioPrompt');
+      const rawPrompt = (pEl?.value || '').trim();
+      if (!rawPrompt) {
+        showToast('Lütfen üretilecek içeriği kısaca tarif edin.');
+        pEl?.focus();
+        return;
+      }
+      const fullPrompt = (kind !== 'music' && _msActiveRatio)
+        ? `${rawPrompt} (${_msActiveRatio})`
+        : rawPrompt;
+      closeMediaStudioModal();
+
+      const kindLabels = { image: '🎨 Görsel', video: '🎬 Video', music: '🎵 Müzik' };
+      appendMsg('Siz: [' + (kindLabels[kind] || kind.toUpperCase()) + '] ' + fullPrompt);
+
+      // Sohbet içinde canlı üretim ilerleme kartı
+      const box = document.getElementById('chatBox');
+      const statusCard = document.createElement('div');
+      statusCard.className = 'msg ai';
+      statusCard.innerHTML = '<div style="display:flex;align-items:center;gap:8px;color:var(--amber);font-weight:700;font-size:12px;">'
+        + '<span>⏳</span><span>' + (kindLabels[kind] || 'Medya') + ' üretiliyor... Lütfen bekleyin.</span></div>';
+      box?.appendChild(statusCard);
+      const main = document.getElementById('mainScroll');
+      if (main) main.scrollTop = main.scrollHeight;
+
+      const opts = kind !== 'music' ? { aspect_ratio: _msActiveRatio } : {};
+      const res = kind === 'image' ? await VorionModules.media.generateImage(rawPrompt, opts)
+        : kind === 'video' ? await VorionModules.media.generateVideo(rawPrompt, opts)
+        : await VorionModules.media.generateMusic(rawPrompt, opts);
+
       if (res.ok && res.data_b64) {
-        const box = document.getElementById('chatBox');
-        const d = document.createElement('div');
-        d.className = 'msg ai';
-        d.innerHTML = '<div style="font-size:11px;color:var(--amber);margin-bottom:6px;font-weight:700;">🖼 Üretilen Görsel</div><img src="data:' + (res.mime || 'image/png') + ';base64,' + res.data_b64 + '" style="max-width:100%;border-radius:10px;border:1px solid var(--border);" />';
-        box.appendChild(d);
-        const main = document.getElementById('mainScroll');
-        main.scrollTop = main.scrollHeight;
+        const mime = res.mime || (kind === 'video' ? 'video/mp4' : kind === 'music' ? 'audio/mpeg' : 'image/png');
+        const dataUri = 'data:' + mime + ';base64,' + res.data_b64;
+        if (kind === 'video' || mime.startsWith('video/')) {
+          statusCard.innerHTML = '<div style="font-size:11px;color:var(--amber);margin-bottom:6px;font-weight:700;">🎬 Üretilen Video</div>'
+            + '<video controls playsinline src="' + dataUri + '" style="max-width:100%;border-radius:10px;border:1px solid var(--border);"></video>';
+        } else if (kind === 'music' || mime.startsWith('audio/')) {
+          statusCard.innerHTML = '<div style="font-size:11px;color:var(--amber);margin-bottom:6px;font-weight:700;">🎵 Üretilen Müzik</div>'
+            + '<audio controls src="' + dataUri + '" style="width:100%;"></audio>';
+        } else {
+          statusCard.innerHTML = '<div style="font-size:11px;color:var(--amber);margin-bottom:6px;font-weight:700;">🖼 Üretilen Görsel</div>'
+            + '<img src="' + dataUri + '" style="max-width:100%;border-radius:10px;border:1px solid var(--border);" />';
+        }
+        if (main) main.scrollTop = main.scrollHeight;
+      } else if (res.ok && (res.url || res.video_url || res.audio_url)) {
+        const mediaUrl = res.url || res.video_url || res.audio_url;
+        statusCard.innerHTML = '<div style="font-size:12px;color:var(--green);font-weight:700;margin-bottom:6px;">✓ ' + (kindLabels[kind] || 'İçerik') + ' hazır!</div>'
+          + '<a href="' + mediaUrl + '" target="_blank" class="primary-btn" style="display:inline-block;text-decoration:none;padding:8px 14px;font-size:12px;">↗ Aç / İndir</a>';
       } else {
-        appendMsg('SYS: ' + (res.message || res.error || 'Harici API anahtarı Gelişmiş Ayarlar üzerinden eklenebilir.'));
+        statusCard.innerHTML = '<div style="font-size:12px;color:var(--amber);">ℹ '
+          + (res.message || res.error || 'Bu üretim için PC bağlantısı veya Ayarlar > Harici Üretim Anahtarı ekleyebilirsiniz.')
+          + '</div>';
       }
     }
 
@@ -4008,7 +4321,11 @@
     let _qrStream = null;
     let _qrScanLoopActive = false;
 
-    async function openQrScannerModal() {
+    let _qrOpenedFromSettings = false;
+
+    async function openQrScannerModal(fromSettings = false) {
+      _qrOpenedFromSettings = !!fromSettings;
+      if (fromSettings) closeOfflineSettings();
       document.getElementById('qrScanModal')?.classList.remove('hidden');
       const st = document.getElementById('qrScanStatus');
       const vid = document.getElementById('qrVideo');
@@ -4073,8 +4390,16 @@
         return;
       }
       if (parsed.tailscale_url) localStorage.setItem('vorion_tailscale_url', String(parsed.tailscale_url).replace(/\/+$/, ''));
+      else if (parsed.lan_url) localStorage.setItem('vorion_tailscale_url', String(parsed.lan_url).replace(/\/+$/, ''));
+      if (parsed.wol_relay_url) localStorage.setItem('vorion_wol_relay', String(parsed.wol_relay_url).replace(/\/+$/, ''));
       if (parsed.lan_broadcast) localStorage.setItem('vorion_wol_broadcast', String(parsed.lan_broadcast).trim());
-      if (parsed.mac) localStorage.setItem('vorion_pc_mac', String(parsed.mac).toUpperCase());
+      if (parsed.mac) {
+        const cleanMac = String(parsed.mac).replace(/-/g, ':').toUpperCase();
+        localStorage.setItem('vorion_pc_mac', cleanMac);
+        if (window.VorionAndroid && typeof window.VorionAndroid.saveVaultSecret === 'function') {
+          window.VorionAndroid.saveVaultSecret('pc_mac', cleanMac);
+        }
+      }
 
       // Cloudflare HTTPS, Tailscale ve Wi-Fi LAN adreslerinin TÜMÜNÜ sırayla dene!
       const rawCands = []
@@ -4102,18 +4427,30 @@
             return;
           }
           serverBase = cand;
+          window.serverBase = serverBase;
           localStorage.setItem('vorion_server', serverBase);
           localStorage.setItem('vorion_server_candidates', JSON.stringify(candidates));
           saveSessionToken(data.token);
           localStorage.setItem('vorion_user', data.username || 'vorion');
           localStorage.removeItem('vorion_offline_mode');
+          updateHybridBadge(true);
           saveSyncedBootstrap(data);
           hideLogin();
           pollStatus();
           loadLibrary();
           syncPhoneContactsToPC();
+          bootstrapSyncedOnce = false;
           syncMobileBootstrap();
-          showToast('✓ QR Kod ile PC bağlantısı kuruldu (' + (cand.startsWith('https://') ? 'İnternet Tüneli' : cand.includes('100.') ? 'Tailscale' : 'Yerel Wi-Fi') + ')!');
+          if (_qrOpenedFromSettings) {
+            _qrOpenedFromSettings = false;
+            openOfflineSettings();
+            const msgEl = document.getElementById('offlineSettingsMsg');
+            if (msgEl) {
+              msgEl.style.color = 'var(--green)';
+              msgEl.textContent = '✓ Ağ, WOL, MAC ve API bilgileri QR ile otomatik dolduruldu!';
+            }
+          }
+          showToast('✓ QR Kod ile PC bağlandı ve tüm WOL / API ayarları otomatik dolduruldu!');
           return;
         } catch (e) {
           lastErr = cand;
@@ -4368,7 +4705,14 @@
     });
 
     async function promptDeepResearch() {
-      const topic = (prompt('🔬 Derin Araştırma (Deep Research) konusunu yazın:') || '').trim();
+      closePlusMenu();
+      const topic = ((await vorionPromptModal({
+        title: '🔬 Derin Araştırma (Deep Research)',
+        subtitle: 'Araştırılacak ve kapsamlı rapor hazırlanacak konuyu yazın:',
+        placeholder: 'Örn: Elektrikli araç batarya teknolojileri 2026 karşılaştırması...',
+        multiline: true,
+        confirmText: '🔬 Araştır',
+      })) || '').trim();
       if (!topic) return;
       appendMsg('Siz: [Derin Araştırma] ' + topic);
       appendMsg('SYS: 🔬 Derin Araştırma arka planda başlatıldı — üstteki göstergeden takip edebilir, bu sırada sohbete devam edebilirsin.');
@@ -4377,7 +4721,13 @@
     }
 
     async function promptMobileRagQuery() {
-      const q = (prompt('📚 PC Yerel Bilgi Bankana (RAG) ne sormak istersin?') || '').trim();
+      closePlusMenu();
+      const q = ((await vorionPromptModal({
+        title: '📚 Yerel Bilgi Bankası (RAG)',
+        subtitle: 'Bilgisayarınızdaki belgelere ne sormak istersiniz?',
+        placeholder: 'Örn: Ders notlarımda PID kontrolcü katsayıları nasıl açıklanmış?',
+        confirmText: '📚 Sorgula',
+      })) || '').trim();
       if (!q) return;
       appendMsg('Siz: [Bilgi Bankası] ' + q);
       const res = await VorionModules.pcRemote.ragQuery(q);
@@ -4820,7 +5170,13 @@
 
     // 2. Tek Dokunuşla Sesli Not -> PC'ye Gönder (Voice-to-Action)
     async function mobileVoiceNoteToPc() {
-      const note = prompt('PC Notlar / Hatırlatıcılar\'a gönderilecek sesli/yazılı notu söyle veya yaz:');
+      const note = await vorionPromptModal({
+        title: '🎙️ PC Notlar\'a Hızlı Gönder',
+        subtitle: 'Bilgisayarınızdaki Notlar / Hatırlatıcılar bölümüne aktarılacak notu yazın:',
+        placeholder: 'Örn: Yarın saat 14:00 laboratuvar raporu teslimi...',
+        multiline: true,
+        confirmText: '📤 Gönder',
+      });
       if (!note || !note.trim()) return;
       try {
         const res = await apiFetch('/api/voice_note_to_pc', {
@@ -5115,13 +5471,19 @@
         r.onerror = () => { if (st) st.textContent = 'Ses alınamadı, tekrar dokun'; };
         try { r.start(); } catch (_) {}
       } else {
-        const q = prompt('Sesli komutunu yaz (tarayıcı modu):');
-        if (q && q.trim()) {
-          if (st) st.textContent = 'Sen: ' + q.trim();
-          sendCommand(q.trim());
-        } else if (st) {
-          st.textContent = 'Konuşmak için V.O.R.I.O.N\'a dokun';
-        }
+        vorionPromptModal({
+          title: '🎙️ Komut Gönder',
+          subtitle: 'V.O.R.I.O.N\'a iletilecek komutunuzu yazın:',
+          placeholder: 'Komutunuz...',
+          confirmText: 'Gönder',
+        }).then((q) => {
+          if (q && q.trim()) {
+            if (st) st.textContent = 'Sen: ' + q.trim();
+            sendCommand(q.trim());
+          } else if (st) {
+            st.textContent = 'Konuşmak için V.O.R.I.O.N\'a dokun';
+          }
+        });
       }
     }
 
@@ -5308,10 +5670,21 @@
     setTimeout(() => checkMobileUpdateAndPrompt(true), 3500);
     setInterval(() => checkMobileUpdateAndPrompt(true), 30 * 60 * 1000);
 
-    function promptMobileReminderNotification() {
-      const title = prompt('Hatırlatılacak toplantı / etkinlik başlığı:', 'Toplantı');
+    async function promptMobileReminderNotification() {
+      const title = await vorionPromptModal({
+        title: '🔔 Hatırlatıcı Kur',
+        subtitle: 'Hatırlatılacak toplantı veya etkinlik başlığı:',
+        defaultValue: 'Toplantı',
+        confirmText: 'İleri',
+      });
       if (!title || !title.trim()) return;
-      const minsRaw = prompt('Kaç dakika sonra bildirim gelsin?', '15');
+      const minsRaw = await vorionPromptModal({
+        title: '⏱ Hatırlatma Süresi',
+        subtitle: 'Kaç dakika sonra bildirim gelsin?',
+        defaultValue: '15',
+        confirmText: '🔔 Kur',
+      });
+      if (minsRaw === null) return;
       const mins = Math.max(1, parseInt(minsRaw || '15', 10) || 15);
       const delaySec = mins * 60;
       if (window.VorionAndroid && typeof window.VorionAndroid.scheduleReminderNotification === 'function') {
@@ -5496,10 +5869,11 @@
     }
 
     if (!token) {
-      // Sıfır sürtünmeli başlangıç: Kullanıcıyı zorunlu giriş ekranına hapsetme; doğrudan sohbete al, anahtar yoksa tek adımda iste!
-      enterStandaloneMode();
-      if (!hasStandaloneAiKey()) {
-        openApiKeyOnboardingModal();
+      if (localStorage.getItem('vorion_offline_mode') === '1') {
+        enterStandaloneMode();
+      } else {
+        // Giriş yapılmamışsa YALNIZCA giriş / hesap oluşturma ekranını göster (bilgiler doğru girilince sohbet açılır)
+        showLogin('');
       }
     } else {
       pollStatus();

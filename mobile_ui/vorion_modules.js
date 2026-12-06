@@ -61,8 +61,28 @@
       .replace(/"/g, '&quot;');
   }
 
+  function getAuthToken() {
+    if (typeof global.getSessionToken === 'function') {
+      const t = global.getSessionToken();
+      if (t) return t;
+    }
+    if (typeof global.token === 'string' && global.token) return global.token;
+    try {
+      if (global.VorionAndroid && typeof global.VorionAndroid.getAuthTokenVault === 'function') {
+        const vt = (global.VorionAndroid.getAuthTokenVault() || '').trim();
+        if (vt) return vt;
+      }
+    } catch (e) {}
+    return localStorage.getItem('vorion_token') || '';
+  }
+
   function isOnlineWithPc() {
-    return !!(typeof global.pcIsOnline !== 'undefined' && global.pcIsOnline && typeof global.token === 'string' && global.token);
+    const tok = getAuthToken();
+    if (!tok) return false;
+    if (typeof global.isPcConnectedNow === 'function') return !!global.isPcConnectedNow();
+    if (typeof global.pcIsOnline !== 'undefined') return !!global.pcIsOnline;
+    const badgeTxt = (global.document && global.document.getElementById('connText')?.textContent || '').trim();
+    return badgeTxt === 'PC Bağlı';
   }
 
   function isPcOnline() {
@@ -71,12 +91,20 @@
 
   function getApiUrl(path) {
     if (typeof global.apiUrl === 'function') return global.apiUrl(path);
-    const base = (typeof global.serverBase === 'string' ? global.serverBase : '').replace(/\/+$/, '');
+    const base = (typeof global.serverBase === 'string' && global.serverBase
+      ? global.serverBase
+      : (localStorage.getItem('vorion_server') || '')).replace(/\/+$/, '');
     return base + path;
   }
 
-  function getAuthToken() {
-    return (typeof global.token === 'string' && global.token) ? global.token : (localStorage.getItem('vorion_token') || '');
+  async function pcApiFetch(path, opts = {}) {
+    if (typeof global.apiFetch === 'function') {
+      return await global.apiFetch(path, opts);
+    }
+    const headers = Object.assign({ 'Content-Type': 'application/json' }, opts.headers || {});
+    const tok = getAuthToken();
+    if (tok) headers['Authorization'] = 'Bearer ' + tok;
+    return await fetch(getApiUrl(path), Object.assign({}, opts, { headers }));
   }
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -757,6 +785,13 @@
       if (!this._running) {
         if (this._remainingSec <= 0) this._remainingSec = this._workMin * 60;
         this._running = true;
+        // PC bağlıysa bilgisayarda da Pomodoro Odak Kalkanını (Spotify/video duraklatma + ses/bildirim susturma + kitap okuyan Vori) başlat!
+        if (isOnlineWithPc()) {
+          pcApiFetch('/api/command', {
+            method: 'POST',
+            body: JSON.stringify({ text: `${this._workMin} dakika pomodoro başlat` }),
+          }).catch(() => {});
+        }
         this._interval = setInterval(() => {
           this._remainingSec--;
           if (this._remainingSec <= 0) {
@@ -1181,9 +1216,9 @@
     },
   };
 
-  // ── v4.3: Otomatik Güncelleme Kontrolcüsü (API + Limitsiz Atom XML Yedeği + APK Varlık Koruması) ──
+  // ── v4.4: Otomatik Güncelleme Kontrolcüsü (API + Limitsiz Atom XML Yedeği + APK Varlık Koruması) ──
   const updateChecker = {
-    APP_VERSION: '4.3',
+    APP_VERSION: '4.4',
     _parse(v) { return String(v || '0.0.0').replace(/^v/i, '').split('.').map(x => parseInt(x, 10) || 0); },
     _isNewer(latest, cur) {
       const a = this._parse(latest), b = this._parse(cur);
@@ -1310,31 +1345,32 @@
   // ── v2.5.0: Mobil → PC Uzaktan İşlemler (Kapatma, Link Aç, Live Vision, RAG, QR) ─
   const pcRemote = {
     async shutdown(action, minutes = null) {
-      if (!isPcOnline()) return { ok: false, message: 'PC bağlı değil.' };
+      if (!isPcOnline() && !getAuthToken()) return { ok: false, message: 'PC bağlı değil.' };
       const payload = { action };
       if (minutes !== null && minutes !== undefined && String(minutes).trim() !== '') {
         payload.minutes = Number(minutes);
       }
-      const fetchFn = typeof global.apiFetch === 'function' ? global.apiFetch : (u, o) => fetch(getApiUrl(u), o);
-      const r = await fetchFn('/api/pc_shutdown', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + getAuthToken() },
-        body: JSON.stringify(payload),
-      });
-      return await r.json();
+      try {
+        const r = await pcApiFetch('/api/pc_shutdown', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+        return await r.json();
+      } catch (e) {
+        return { ok: false, message: 'PC sunucusuna ulaşılamadı. Bilgisayarın açık ve bağlı olduğundan emin olun.' };
+      }
     },
     async shutdownStatus() {
-      if (!isPcOnline()) return { ok: false, active: false };
+      if (!isPcOnline() && !getAuthToken()) return { ok: false, active: false };
       try {
-        const r = await fetch(getApiUrl('/api/pc_shutdown'), { headers: { 'Authorization': 'Bearer ' + getAuthToken() } });
+        const r = await pcApiFetch('/api/pc_shutdown');
         return await r.json();
       } catch (e) { return { ok: false, active: false }; }
     },
     async openUrlOnPc(url) {
       if (!isPcOnline()) return { ok: false, error: 'Bilgisayar bağlı değil.' };
-      const r = await fetch(getApiUrl('/api/open_url'), {
+      const r = await pcApiFetch('/api/open_url', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + getAuthToken() },
         body: JSON.stringify({ url }),
       });
       return await r.json();
@@ -1344,9 +1380,8 @@
       const history = Array.isArray(opts && opts.history) ? opts.history : [];
       if (isPcOnline()) {
         try {
-          const r = await fetch(getApiUrl('/api/live_vision'), {
+          const r = await pcApiFetch('/api/live_vision', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + getAuthToken() },
             body: JSON.stringify({ image_b64, question, mime: 'image/jpeg', mode, history }),
           });
           const d = await r.json();
@@ -1442,9 +1477,8 @@
     },
     async ragQuery(question) {
       if (!isPcOnline()) return { ok: false, error: 'Yerel Bilgi Bankası (RAG) PC bağlıyken sorgulanabilir.' };
-      const r = await fetch(getApiUrl('/api/rag_query'), {
+      const r = await pcApiFetch('/api/rag_query', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + getAuthToken() },
         body: JSON.stringify({ question }),
       });
       return await r.json();

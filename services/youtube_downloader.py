@@ -100,6 +100,31 @@ def update_yt_dlp(progress_cb: Callable[[int, str], None] | None = None) -> dict
         return {"ok": False, "error": f"yt-dlp güncellenemedi: {exc}"}
 
 
+def _find_ffmpeg_binary() -> str:
+    """PATH, WinGet, Scoop, Chocolatey veya imageio_ffmpeg üzerinden ffmpeg ikilisini bulur."""
+    import os
+    found = shutil.which("ffmpeg")
+    if found:
+        return found
+    win_candidates = [
+        os.path.expandvars(r"%LOCALAPPDATA%\Microsoft\WinGet\Links\ffmpeg.exe"),
+        r"C:\ffmpeg\bin\ffmpeg.exe",
+        os.path.expandvars(r"%USERPROFILE%\scoop\shims\ffmpeg.exe"),
+        r"C:\ProgramData\chocolatey\bin\ffmpeg.exe",
+    ]
+    for cand in win_candidates:
+        if cand and Path(cand).is_file():
+            return cand
+    try:
+        import imageio_ffmpeg  # type: ignore[import-not-found]
+        exe = imageio_ffmpeg.get_ffmpeg_exe()
+        if exe and Path(exe).is_file():
+            return exe
+    except Exception:
+        pass
+    return ""
+
+
 def _looks_like_algo_error(err_text: str) -> bool:
     low = str(err_text or "").lower()
     return any(h in low for h in _ALGO_ERROR_HINTS)
@@ -136,9 +161,12 @@ def download_youtube(
     out_dir = get_downloads_dir()
     fmt_clean = "mp3" if str(fmt or "").strip().lower() == "mp3" else "mp4"
     q_clean = str(quality or ("192" if fmt_clean == "mp3" else "720p")).strip().lower().replace("kbps", "")
-    has_ffmpeg = bool(shutil.which("ffmpeg"))
+    ffmpeg_bin = _find_ffmpeg_binary()
+    has_ffmpeg = bool(ffmpeg_bin)
+    # Playlist (&list=...) parametrelerinin tekil video indirmesini bozmaması için kanonik URL kullan
+    target_url = f"https://www.youtube.com/watch?v={info['video_id']}" if info.get("video_id") else info["url"]
 
-    def _attempt_download() -> dict[str, Any]:
+    def _attempt_download(client_profile: str = "default") -> dict[str, Any]:
         saved_files: list[str] = []
 
         def _hook(d: dict[str, Any]) -> None:
@@ -165,13 +193,26 @@ def download_youtube(
             "noplaylist": True,
             "quiet": True,
             "no_warnings": True,
+            "nocheckcertificate": True,
+            "retries": 3,
+            "fragment_retries": 3,
+            "socket_timeout": 20,
             "progress_hooks": [_hook],
             "restrictfilenames": False,
         }
+        if ffmpeg_bin:
+            ydl_opts["ffmpeg_location"] = ffmpeg_bin
+
+        if client_profile == "mobile_fallback":
+            ydl_opts["extractor_args"] = {
+                "youtube": {
+                    "player_client": ["ios", "android", "tv", "web"],
+                }
+            }
 
         if fmt_clean == "mp3":
             bitrate = q_clean if q_clean in AUDIO_QUALITIES else "192"
-            ydl_opts["format"] = "bestaudio/best"
+            ydl_opts["format"] = "bestaudio[ext=m4a]/bestaudio/best"
             if has_ffmpeg:
                 ydl_opts["postprocessors"] = [{
                     "key": "FFmpegExtractAudio",
@@ -181,7 +222,7 @@ def download_youtube(
         else:
             height_map = {"1080p": 1080, "720p": 720, "480p": 480}
             h = height_map.get(q_clean)
-            if has_ffmpeg:
+            if has_ffmpeg and client_profile != "progressive_only":
                 ydl_opts["format"] = (
                     f"bestvideo[height<={h}][ext=mp4]+bestaudio[ext=m4a]/best[height<={h}][ext=mp4]/best[height<={h}]/best"
                     if h else "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best"
@@ -195,7 +236,9 @@ def download_youtube(
 
         _prog(8, "YouTube video bilgisi alınıyor...")
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            meta = ydl.extract_info(info["url"], download=True)
+            meta = ydl.extract_info(target_url, download=True)
+            if isinstance(meta, dict) and "entries" in meta and meta["entries"]:
+                meta = next((e for e in meta["entries"] if e), meta)
             title = str((meta or {}).get("title") or info["video_id"])
             final_path = ""
             if saved_files:
@@ -206,32 +249,46 @@ def download_youtube(
                     final_path = str(cand)
             if not final_path:
                 prepared = ydl.prepare_filename(meta) if meta else ""
-                final_path = str(prepared)
+                if fmt_clean == "mp3" and has_ffmpeg and prepared:
+                    mp3_p = Path(prepared).with_suffix(".mp3")
+                    final_path = str(mp3_p if mp3_p.exists() else prepared)
+                else:
+                    final_path = str(prepared)
+        actual_ext = Path(final_path).suffix.lstrip(".").upper() if final_path else fmt_clean.upper()
         _prog(100, "İndirme tamamlandı!")
         return {
             "ok": True,
             "title": title,
-            "format": fmt_clean,
+            "format": actual_ext.lower(),
             "quality": q_clean,
             "file_path": final_path,
             "folder": str(out_dir),
-            "message": f"✅ '{title}' ({fmt_clean.upper()} / {q_clean}) indirildi → {final_path or out_dir}",
+            "message": f"✅ '{title}' ({actual_ext} / {q_clean}) indirildi → {final_path or out_dir}",
         }
 
     try:
-        return _attempt_download()
+        return _attempt_download("default")
     except Exception as exc:
         err_str = str(exc)
         if "iptal edildi" in err_str.lower():
             return {"ok": False, "cancelled": True, "error": "İndirme iptal edildi.", "folder": str(out_dir)}
+        # 2. Aşama: YouTube web istemci 403 / SABR / format kısıtlamasına karşı iOS/Android istemci profiliyle hemen yeniden dene
+        try:
+            _prog(14, "Alternatif YouTube akış profiliyle yeniden deneniyor...")
+            return _attempt_download("mobile_fallback")
+        except Exception as exc_fb:
+            err_str = str(exc_fb)
+            if "iptal edildi" in err_str.lower():
+                return {"ok": False, "cancelled": True, "error": "İndirme iptal edildi.", "folder": str(out_dir)}
+        # 3. Aşama: yt-dlp güncellemesi yapıp son kez dene
         if auto_update_on_error and _looks_like_algo_error(err_str):
-            _prog(12, "YouTube algoritması değişmiş olabilir — yt-dlp otomatik güncelleniyor...")
+            _prog(18, "YouTube algoritması güncelleniyor (yt-dlp)...")
             upd = update_yt_dlp()
             if upd.get("ok"):
                 try:
                     import importlib
                     importlib.reload(yt_dlp)
-                    return _attempt_download()
+                    return _attempt_download("mobile_fallback")
                 except Exception as exc2:
                     return {"ok": False, "error": f"yt-dlp güncellendi ancak indirme başarısız: {exc2}", "folder": str(out_dir)}
         return {"ok": False, "error": f"YouTube indirme hatası: {err_str}", "folder": str(out_dir)}

@@ -63,6 +63,52 @@ def _normalize_lookup(text: str) -> str:
     return text
 
 
+def _strip_tags_and_punct(text: str) -> str:
+    """'(G)AGALAR', '[İş] Ahmet', '~Burak' gibi kayıtlı adlardaki ön ek/etiket ve sembolleri temizler."""
+    s = _normalize_lookup(text)
+    # Başındaki (g), [g], (iş), (siz) gibi parantez etiketlerini kaldır
+    s = re.sub(r"^(?:\([^)]{1,12}\)|\[[^\]]{1,12}\])\s*", "", s)
+    s = re.sub(r"\((?:siz|you)\)\s*$", "", s)
+    s = re.sub(r"[^a-z0-9çğıöşü\s]+", " ", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def _turkish_name_stems(raw_name: str) -> list[str]:
+    """
+    'Agalara', 'Efeye', 'Kaana', 'Burağa', 'Efe kişisine', 'Agalar grubuna' gibi
+    Türkçe yönelme/iyelik ekli veya tamamlayıcı ifadelerden yalın kişi/grup adı adayları üretir.
+    """
+    cleaned = (raw_name or "").strip()
+    cleaned = re.sub(
+        r"\s+(?:kişisine|kisisine|kişiye|kisiye|grubuna|gruba|numarasına|numarasina|adlı kişiye|adli kisiye)$",
+        "",
+        cleaned,
+        flags=re.IGNORECASE,
+    ).strip()
+    base = _normalize_lookup(cleaned)
+    core = _strip_tags_and_punct(cleaned)
+    stems: list[str] = []
+    for seed in (base, core):
+        if seed and seed not in stems:
+            stems.append(seed)
+    if not core:
+        return stems
+
+    # Türkçe yönelme ekleri: -ya/-ye, -na/-ne, -a/-e ve ünsüz yumuşaması (ğ->k, d->t, c->ç, b->p)
+    for suf in ("ya", "ye", "a", "e"):
+        if len(core) > len(suf) + 2 and core.endswith(suf):
+            cand = core[: -len(suf)]
+            if cand not in stems:
+                stems.append(cand)
+            # Yumuşama geri alma: burağ -> burak, ahmed -> ahmet
+            soft_map = {"g": "k", "d": "t", "c": "c", "b": "p"}
+            if cand and cand[-1] in soft_map:
+                hard = cand[:-1] + soft_map[cand[-1]]
+                if hard not in stems:
+                    stems.append(hard)
+    return stems
+
+
 def _contact_key(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", _normalize_lookup(name)).strip("_") or "contact"
 
@@ -108,13 +154,17 @@ def sync_phone_contacts(contacts: list[dict]) -> int:
         except ValueError:
             continue
         k = _contact_key(name)
-        first_word = _normalize_lookup(name).split()[0] if _normalize_lookup(name).split() else ""
+        words = [w for w in _strip_tags_and_punct(name).split() if len(w) >= 3]
         aliases = [name]
-        if first_word and first_word != _normalize_lookup(name):
-            aliases.append(first_word)
+        stripped_full = _strip_tags_and_punct(name)
+        if stripped_full and stripped_full != _normalize_lookup(name):
+            aliases.append(stripped_full)
+        if words and words[0] != _normalize_lookup(name):
+            aliases.append(words[0])
         pb[k] = {
             "display_name": name,
             "phone": norm_phone,
+            "value": f"+{norm_phone}",
             "aliases": aliases,
         }
         added += 1
@@ -139,44 +189,88 @@ def _contact_candidates() -> list[dict]:
     return candidates
 
 
+def _extract_entry_phone(entry: dict) -> str:
+    """Hem 'value' hem 'phone' hem de 'numbers' alanlarından telefon numarasını güvenle okur."""
+    for field in ("value", "phone"):
+        val = str(entry.get(field, "") or "").strip()
+        if val:
+            return val
+    nums = entry.get("numbers")
+    if isinstance(nums, list) and nums:
+        return str(nums[0] or "").strip()
+    return ""
+
+
 def _match_score(needle: str, candidate: str) -> int:
-    candidate_norm = _normalize_lookup(candidate)
-    if not candidate_norm:
+    if not needle:
         return 0
-    if candidate_norm == needle:
-        return 300
-    if candidate_norm.startswith(needle) or needle.startswith(candidate_norm):
-        return 220
-    if needle in candidate_norm:
-        return 160
-    needle_parts = needle.split()
-    if needle_parts and all(part in candidate_norm for part in needle_parts):
-        return 120
-    return 0
+    cand_raw = _normalize_lookup(candidate)
+    cand_clean = _strip_tags_and_punct(candidate)
+    if not cand_raw and not cand_clean:
+        return 0
+
+    best = 0
+    for c_norm in (cand_raw, cand_clean):
+        if not c_norm:
+            continue
+        if c_norm == needle:
+            best = max(best, 320)
+            continue
+        c_words = c_norm.split()
+        # Tam kelime eşleşmesi (ör. "(G)AGALAR" -> "agalar", "Efe Yıldız" -> "efe")
+        if needle in c_words:
+            best = max(best, 285)
+            continue
+        # Anlamlı önek eşleşmesi — tek/iki harfli kısaltmaların ("E") yanlış eşleşmesini engelle!
+        if len(needle) >= 3 and c_norm.startswith(needle):
+            best = max(best, 230)
+            continue
+        if len(c_norm) >= 4 and needle.startswith(c_norm):
+            best = max(best, 210)
+            continue
+        if len(needle) >= 3 and any(w.startswith(needle) for w in c_words):
+            best = max(best, 195)
+            continue
+        if len(needle) >= 4 and needle in c_norm:
+            best = max(best, 155)
+            continue
+        needle_parts = [p for p in needle.split() if len(p) >= 2]
+        if len(needle_parts) >= 2 and all(part in c_norm for part in needle_parts):
+            best = max(best, 140)
+    return best
 
 
 def _find_contact(recipient_name: str) -> dict | None:
-    needle = _normalize_lookup(recipient_name)
-    if not needle:
+    stems = _turkish_name_stems(recipient_name)
+    if not stems:
         return None
 
     best_match = None
     best_score = 0
     for entry in _contact_candidates():
+        # Numarası olmayan bozuk kayıtları ele
+        if not _extract_entry_phone(entry):
+            continue
         names = [entry.get("display_name", ""), entry.get("_key", "")]
         aliases = entry.get("aliases", [])
         if isinstance(aliases, list):
-            names.extend(str(alias) for alias in aliases)
-        elif aliases:
+            names.extend(str(alias) for alias in aliases if len(str(alias).strip()) >= 3)
+        elif aliases and len(str(aliases).strip()) >= 3:
             names.append(str(aliases))
 
-        for name in names:
-            score = _match_score(needle, name)
-            if score > best_score:
-                best_score = score
-                best_match = entry
+        for idx, stem in enumerate(stems):
+            # Orijinal forma çok küçük öncelik ver (+5), ek kırpılmış gövde de tam eşleşebilsin
+            bonus = 5 if idx == 0 else 0
+            for name in names:
+                score = _match_score(stem, name)
+                if score > 0:
+                    total = score + bonus
+                    if total > best_score:
+                        best_score = total
+                        best_match = entry
 
-    return best_match
+    # Zayıf/alakasız eşleşmeleri reddet
+    return best_match if best_score >= 140 else None
 
 
 def save_whatsapp_contact(display_name: str, phone_number: str, aliases: str = "") -> str:
@@ -304,6 +398,89 @@ def _type_and_send(message: str, load_delay: float) -> tuple[bool, str]:
         return False, str(exc)
 
 
+def _search_and_send_whatsapp_desktop_by_name(
+    recipient_query: str,
+    message: str,
+    send_now: bool = False,
+) -> tuple[bool, str]:
+    """
+    Telefon rehberinde numarası bulunmayan ancak WhatsApp içinde kayıtlı olan kişi veya
+    grupları ('(G)AGALAR', 'M Mekmühder Sohbet' vb.) doğrudan WhatsApp Desktop arama
+    kutusunda ('Aratın veya yeni sohbet başlatın') aratarak açar ve mesajı yazar/gönderir.
+    """
+    if not HAS_PYAUTOGUI:
+        return False, "pyautogui kurulu olmadığı için WhatsApp içi isim araması yapılamadı."
+
+    stems = _turkish_name_stems(recipient_query)
+    # Aramada en temiz gövdeyi kullan (ör. 'Agalara' -> 'agalar', '(G)AGALAR' -> '(G)AGALAR')
+    raw_clean = re.sub(
+        r"\s+(?:kişisine|kisisine|kişiye|kisiye|grubuna|gruba)$",
+        "",
+        (recipient_query or "").strip(),
+        flags=re.IGNORECASE,
+    ).strip()
+    # Eğer kullanıcı ekli söylediyse ('Agalara') kök halini ('Agalar') arat ki '(G)AGALAR' anında çıksın
+    search_term = raw_clean
+    if len(stems) >= 2 and _normalize_lookup(raw_clean) == stems[0] and len(stems[1]) >= 3:
+        search_term = stems[1]
+
+    if not search_term:
+        return False, "Aranacak kişi/grup adı boş."
+
+    # WhatsApp Desktop'un zaten açık olup olmadığını kontrol et (açıksa bekleme çok daha kısa)
+    already_open = False
+    try:
+        import pygetwindow as gw
+        already_open = any("whatsapp" in (w.title or "").lower() for w in gw.getAllWindows())
+    except Exception:
+        pass
+
+    try:
+        if os.name == "nt":
+            os.startfile("whatsapp://")  # type: ignore[attr-defined]
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", "whatsapp://"])
+        else:
+            subprocess.Popen(["xdg-open", "whatsapp://"])
+    except Exception as exc:
+        return False, f"WhatsApp Desktop başlatılamadı: {exc}"
+
+    try:
+        time.sleep(1.6 if already_open else DESKTOP_LOAD_DELAY)
+        _focus_whatsapp_window()
+        time.sleep(0.45)
+
+        # WhatsApp Desktop arama çubuğuna odaklan (Ctrl+F), eski aramayı temizle ve kayıtlı adı yapıştır
+        pyautogui.hotkey("ctrl", "f")
+        time.sleep(0.35)
+        pyautogui.hotkey("ctrl", "a")
+        time.sleep(0.1)
+        pyautogui.press("backspace")
+        time.sleep(0.15)
+        _copy_to_clipboard(search_term)
+        time.sleep(0.15)
+        pyautogui.hotkey("ctrl", "v")
+        time.sleep(1.05)  # Arama sonuçlarının filtrelenmesini bekle
+
+        # İlk eşleşen kişi/grubu seçip sohbeti aç
+        pyautogui.press("down")
+        time.sleep(0.25)
+        pyautogui.press("enter")
+        time.sleep(0.65)
+
+        # Mesajı sohbet kutusuna yapıştır
+        _copy_to_clipboard(message.strip())
+        time.sleep(0.2)
+        pyautogui.hotkey("ctrl", "v")
+        time.sleep(0.35)
+        if send_now:
+            pyautogui.press("enter")
+            return True, f"WhatsApp'ta '{search_term}' aratılıp eşleşen sohbete mesaj gönderildi."
+        return True, f"WhatsApp'ta '{search_term}' sohbeti açıldı ve mesaj kutusuna yazıldı (göndermek için Enter'a basabilirsin)."
+    except Exception as exc:
+        return False, f"WhatsApp içi arama sırasında hata oluştu: {exc}"
+
+
 def send_whatsapp_message(
     message: str,
     phone_number: str = "",
@@ -326,10 +503,10 @@ def send_whatsapp_message(
             return str(exc)
 
     resolved_name = recipient_name.strip() if recipient_name else ""
-    contact = _find_contact(resolved_name) if resolved_name else None
+    contact = _find_contact(resolved_name) if (resolved_name and not normalized_phone) else None
 
     if contact and not normalized_phone:
-        stored_phone = str(contact.get("value", "")).strip()
+        stored_phone = _extract_entry_phone(contact)
         try:
             normalized_phone = _normalize_phone(stored_phone)
         except ValueError:
@@ -338,6 +515,15 @@ def send_whatsapp_message(
         contact_source = contact.get("_source", "")
     else:
         contact_source = ""
+
+    # Numara rehberde yoksa bile (örn. '(G)AGALAR' gibi WhatsApp grubu veya yalnızca WhatsApp'ta kayıtlı kişi)
+    # doğrudan WhatsApp Desktop arama çubuğundan kayıtlı adıyla bulup gönder!
+    if not normalized_phone and resolved_name and app_target in {"auto", "desktop"}:
+        ok_search, detail_search = _search_and_send_whatsapp_desktop_by_name(
+            resolved_name, message, send_now=send_now
+        )
+        if ok_search:
+            return detail_search
 
     if app_target in {"auto", "desktop"}:
         if normalized_phone:

@@ -212,6 +212,7 @@ class VorionLive:
         self.ui.on_speak_vorion         = self.speak_as_vorion
         self.ui.on_pause_toggle         = self._on_pause_toggle
         self._last_youtube_url          = ""
+        self._awaiting_youtube_download = False
         self.ui.on_effects_state_change = self._on_effects_state_change
         self.ui.on_webcam_toggle        = self._on_webcam_toggle_ui
         self.ui.on_timer_finished       = self._on_timer_finished
@@ -219,10 +220,14 @@ class VorionLive:
         self.ui.on_mascot_visibility_toggle = lambda on: (self.mascot.set_visible(on) if self.mascot else None)
         if self.mascot and not bool(get_app_config_value("mascot_enabled", True)):
             self.mascot.set_visible(False)
-        self.ui.on_focus_mode_toggle    = lambda on: self._set_ui_and_mascot_state(
-            "FOCUS" if on else "LISTENING",
-            "📖 Odaklanma modu aktif — sessizce çalışıyoruz!" if on else "Dinliyorum!",
-        )
+        def _on_focus_toggle(on: bool):
+            self.ui.set_state("FOCUS" if on else "LISTENING")
+            if self.mascot is not None:
+                self.mascot.set_focus_lock(
+                    bool(on),
+                    "📖 Odaklanma modu aktif — sessizce kitabımı okuyorum!" if on else "Dinliyorum!",
+                )
+        self.ui.on_focus_mode_toggle    = _on_focus_toggle
         self._paused                    = False
 
         # Mobil PWA & Uzaktan Tünel Sunucusu
@@ -355,14 +360,26 @@ class VorionLive:
         threading.Thread(target=_lazy_init_background, daemon=True, name="LazyInit").start()
 
         def _on_task_done(title: str, body: str):
+            from services.focus_guard import FOCUS_GUARD
             self.ui.write_log(f"SYS: ✅ {title} — {body}")
-            self._mascot_say(f"{title}! {body}", duration_ms=6500)
-            self.ui.play_success_sfx()
-            self._remote_server.push_notification(title, body)
+            if not FOCUS_GUARD.is_active:
+                self._mascot_say(f"{title}! {body}", duration_ms=6500)
+                self.ui.play_success_sfx()
+                self._remote_server.push_notification(title, body)
 
         self._task_watcher = TaskWatcher(on_complete=_on_task_done)
 
         def _on_context_mode(mode: str, win_title: str):
+            from services.focus_guard import FOCUS_GUARD
+            focus_pinned = (
+                bool(getattr(self.ui, "_manual_focus_on", False))
+                or bool(getattr(self.ui, "_pomodoro_active", False))
+                or FOCUS_GUARD.is_active
+            )
+            if focus_pinned:
+                if self.mascot is not None:
+                    self.mascot.set_focus_lock(True)
+                return
             if mode == "GAMING":
                 self.ui.sound.set_enabled(False)
                 if self.mascot is not None:
@@ -588,35 +605,42 @@ class VorionLive:
             _act_show("Düşünüyor...")
 
         # Son paylaşılan YouTube linkini bağlamda hatırla
+        detected_yt_url = ""
         try:
             from services import url_analyzer
             for u in url_analyzer.detect_urls(text):
                 if u.get("kind") == "youtube":
-                    self._last_youtube_url = u["url"]
+                    detected_yt_url = u["url"]
+                    self._last_youtube_url = detected_yt_url
                     break
         except Exception:
             pass
 
-        # "Bu videoyu indir / mp3 indir / mp4 indir" → doğrudan yt-dlp indirme kartı (AI "yeteneğim yok" demez!)
+        # Önceki turda kullanıcı "YouTube videosu indir" dediyse ve şimdi linki yapıştırdıysa doğrudan indirme kartını aç!
         low_tr = text.lower()
-        if any(k in low_tr for k in ("videoyu indir", "video indir", "bunu indir", "mp3 indir", "mp4 indir", "youtube indir")) or (
-            "indir" in low_tr and ("youtube.com" in low_tr or "youtu.be" in low_tr or bool(self._last_youtube_url))
-        ):
-            target_url = ""
-            try:
-                from services import url_analyzer
-                for u in url_analyzer.detect_urls(text):
-                    if u.get("kind") == "youtube":
-                        target_url = u["url"]
-                        break
-            except Exception:
-                pass
-            target_url = target_url or self._last_youtube_url
+        wants_yt_dl = (
+            any(k in low_tr for k in ("videoyu indir", "video indir", "videosu indir", "videosunu indir", "bunu indir", "mp3 indir", "mp4 indir", "youtube indir", "youtube'dan indir"))
+            or ("indir" in low_tr and ("youtube" in low_tr or "youtu.be" in low_tr or bool(detected_yt_url) or bool(self._last_youtube_url)))
+            or (self._awaiting_youtube_download and bool(detected_yt_url))
+        )
+        if wants_yt_dl:
+            target_url = detected_yt_url or self._last_youtube_url
             if target_url:
+                self._awaiting_youtube_download = False
+                if callable(_act_hide):
+                    _act_hide()
                 fn = getattr(self.ui, "show_youtube_download_card", None)
                 if callable(fn):
                     fn(target_url)
                     return
+            else:
+                self._awaiting_youtube_download = True
+                if callable(_act_hide):
+                    _act_hide()
+                ask_msg = "İndirmek istediğin YouTube video linkini sohbete yapıştır, hemen MP4 veya MP3 olarak indireyim."
+                self.ui.write_log(f"VORION: {ask_msg}")
+                self.speak_as_vorion(ask_msg)
+                return
 
         # Steam'den oyun güncelleme ("Steam'den Rob Run'ı güncelle", "Rob Run güncelle")
         steam_upd_m = re.search(
@@ -1034,6 +1058,32 @@ class VorionLive:
                         "E-posta henüz bağlı değil. Ayarlar sekmesindeki '📧 E-posta Entegrasyonu' bölümüne "
                         "e-posta adresini ve 16 haneli Uygulama Şifresini girip 'Kaydet ve Test Et' butonuna basabilirsin."
                     )
+            elif name == "download_youtube_video":
+                from services import task_queue, youtube_downloader
+                yt_url = str(args.get("url", "") or "").strip() or self._last_youtube_url
+                yt_fmt = str(args.get("format", "") or "").strip().lower()
+                yt_qual = str(args.get("quality", "") or "").strip().lower()
+                if not yt_url:
+                    self._awaiting_youtube_download = True
+                    result = "Kullanıcıdan indirmek istediği YouTube video linkini sohbete yapıştırmasını iste."
+                else:
+                    self._last_youtube_url = yt_url
+                    self._awaiting_youtube_download = False
+                    if yt_fmt in ("mp3", "mp4"):
+                        q_use = yt_qual or ("192" if yt_fmt == "mp3" else "720p")
+                        task_queue.submit(
+                            "youtube_download",
+                            f"YouTube {yt_fmt.upper()} ({q_use})",
+                            lambda progress_cb=None, cancel_check=None: youtube_downloader.download_youtube(
+                                yt_url, fmt=yt_fmt, quality=q_use, progress_cb=progress_cb, cancel_check=cancel_check
+                            ),
+                        )
+                        result = f"YouTube videosu {yt_fmt.upper()} ({q_use}) formatında arka planda indirilmeye başlandı."
+                    else:
+                        fn_card = getattr(self.ui, "show_youtube_download_card", None)
+                        if callable(fn_card):
+                            fn_card(yt_url)
+                        result = "Ekranda YouTube MP4/MP3 format ve kalite seçim kartı açıldı."
             elif name == "set_timer":
                 act = str(args.get("action", "start") or "start").strip().lower()
                 secs = int(float(args.get("duration_seconds", 0) or 0))
@@ -1257,6 +1307,8 @@ class VorionLive:
 
     async def _receive_audio(self):
         out_buf, in_buf = [], []
+        out_prev_trail_space = False
+        in_prev_trail_space = False
         output_noise = False
         try:
             while True:
@@ -1272,36 +1324,54 @@ class VorionLive:
                             self._last_ai_turn_ts = time.monotonic()
                             self.set_speaking(True)
                             raw_piece = sc.output_transcription.text
-                            txt, had_noise = self._clean_transcript_text(raw_piece.strip())
+                            had_lead = bool(raw_piece) and raw_piece[0].isspace()
+                            had_trail = bool(raw_piece) and raw_piece[-1].isspace()
+                            txt, had_noise = self._clean_transcript_text(raw_piece)
                             if had_noise:
                                 output_noise = True
                             if txt:
-                                # Konuşurken eşzamanlı olarak ekrana canlı yaz!
-                                sep = " " if (out_buf and not raw_piece.startswith((" ", ".", ",", "!", "?", ":", ";"))) else ""
-                                out_buf.append(txt)
+                                # BPE alt-kelime (subword) sınırlarındaki boşlukları birebir koru!
+                                prev_end = out_buf[-1][-1] if out_buf and out_buf[-1] else ""
+                                need_space = (
+                                    bool(out_buf)
+                                    and (had_lead or out_prev_trail_space or prev_end in ".!?:;")
+                                    and not txt.startswith((".", ",", "!", "?", ":", ";", ")", "]"))
+                                )
+                                piece_out = (" " if need_space else "") + txt
+                                out_buf.append(piece_out)
+                                out_prev_trail_space = had_trail
                                 fn_stream = getattr(self.ui, "write_ai_stream_chunk", None)
                                 if callable(fn_stream):
-                                    fn_stream(sep + txt)
+                                    fn_stream(piece_out)
 
                         if sc.input_transcription and sc.input_transcription.text:
-                            raw_in = sc.input_transcription.text.strip()
+                            raw_in_full = sc.input_transcription.text
+                            in_lead = bool(raw_in_full) and raw_in_full[0].isspace()
+                            in_trail = bool(raw_in_full) and raw_in_full[-1].isspace()
                             # '<noise>' etiketini ve arka plan gürültüsünden oluşan Arapça/Farsça/CJK halüsinasyonları temizle
-                            cleaned_in = re.sub(r"<\s*noise\s*>", "", raw_in, flags=re.IGNORECASE).strip()
+                            cleaned_in = re.sub(r"<\s*noise\s*>", "", raw_in_full, flags=re.IGNORECASE).strip()
                             has_foreign_script = bool(re.search(r"[\u0600-\u06FF\u0400-\u04FF\u4E00-\u9FFF]", cleaned_in))
                             if cleaned_in and not has_foreign_script:
-                                in_buf.append(cleaned_in)
+                                need_in_sp = (
+                                    bool(in_buf)
+                                    and (in_lead or in_prev_trail_space)
+                                    and not cleaned_in.startswith((".", ",", "!", "?", ":", ";"))
+                                )
+                                in_buf.append((" " if need_in_sp else "") + cleaned_in)
+                                in_prev_trail_space = in_trail
                                 self.ui.mark_user_activity(True)
 
                         if sc.turn_complete:
                             self._last_ai_turn_ts = time.monotonic()
                             self.audio_in_queue.put_nowait(None)
                             self._remote_server.finalize_audio_turn(sample_rate=RECV_SAMPLE_RATE)
-                            full_in = " ".join(in_buf).strip()
+                            full_in = re.sub(r"\s+", " ", "".join(in_buf)).strip()
                             if full_in:
                                 self.ui.write_log(f"Siz: {full_in}")
                             in_buf = []
+                            in_prev_trail_space = False
 
-                            full_out = " ".join(out_buf).strip()
+                            full_out = re.sub(r"\s+", " ", "".join(out_buf)).strip()
                             if full_out:
                                 fn_fin = getattr(self.ui, "finish_ai_stream_turn", None)
                                 if callable(fn_fin):
@@ -1313,6 +1383,7 @@ class VorionLive:
                                 # Sessiz arka plan gürültüsü veya boş çözümleme: hata basmadan sessizce dinlemeye devam et
                                 self.ui.write_debug("Boş/gürültülü ses paketi yoksayıldı.", level="INFO")
                             out_buf = []
+                            out_prev_trail_space = False
                             output_noise = False
 
                     if response.tool_call:

@@ -468,12 +468,11 @@ TOOL_DECLARATIONS = [
     {
         "name": "send_whatsapp_message",
         "description": (
-            "WhatsApp Desktop veya WhatsApp Web üzerinden mesaj taslağı açar veya mesajı gönderir. "
-            "Kişi adı veya telefon numarasıyla çalışabilir. "
-            "Telefon numarası verilmemişse kişi adını önce kayıtlı WhatsApp kişileri ve içe aktarılan telefon rehberinde ara. "
-            "Kullanıcı 'gönder', 'yolla', 'ile', 'hemen gönder' gibi açık bir gönderme niyeti söylüyorsa "
-            "ekstra onay istemeden send_now=true kullan. "
-            "Yalnızca 'hazırla', 'taslak aç', 'yaz ama gönderme' diyorsa send_now=false kullan."
+            "WhatsApp Desktop veya WhatsApp Web üzerinden kişilere VEYA WhatsApp gruplarına mesaj gönderir. "
+            "Kişi/grup adı WhatsApp'ta nasıl kayıtlıysa ('(G)AGALAR', 'Agalar', 'Efe' vb.) doğrudan algılar: "
+            "önce senkronize telefon rehberine bakar, numara yoksa WhatsApp Desktop arama çubuğunda kayıtlı adıyla bulup açar. "
+            "ASLA kullanıcıdan telefon numarası istemeden önce bu aracı çağırmamazlık yapma — her zaman recipient_name ile hemen çağır! "
+            "Kullanıcı 'gönder', 'yolla', 'mesaj at' diyorsa ekstra onay istemeden send_now=true kullan."
         ),
         "parameters": {
             "type": "OBJECT",
@@ -680,6 +679,22 @@ TOOL_DECLARATIONS = [
             "type": "OBJECT",
             "properties": {
                 "limit": {"type": "INTEGER", "description": "Getirilecek en fazla okunmamış e-posta sayısı (varsayılan 5)"}
+            }
+        }
+    },
+    {
+        "name": "download_youtube_video",
+        "description": (
+            "Verilen YouTube video bağlantısını (veya sohbette paylaşılan son YouTube videosunu) MP4 video ya da MP3/M4A ses olarak indirir. "
+            "Kullanıcı 'YouTube videosu indir', 'bu videoyu indir', 'MP3 olarak indir' dediğinde veya link yapıştırdığında kullan. "
+            "Eğer henüz link yoksa url='' bırakarak indirme kartını/link istemini tetikle."
+        ),
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "url": {"type": "STRING", "description": "YouTube video URL'si (boşsa son paylaşılan YouTube linki kullanılır)"},
+                "format": {"type": "STRING", "description": "mp4 | mp3 (varsayılan: kullanıcının seçmesi için boş veya 'card')"},
+                "quality": {"type": "STRING", "description": "1080p | 720p | 480p | 320 | 192 (varsayılan 720p)"}
             }
         }
     }

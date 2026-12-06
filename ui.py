@@ -655,6 +655,7 @@ class VorionUI:
         self._timer_label = ""
         self._timer_done_until = 0.0
         self._stopwatch_start = 0.0
+        self._pomodoro_active = False
 
         # ── Notes & Reminders ────────────────────────────────────────────────
         self._quick_notes: list[dict] = self._load_quick_notes()
@@ -725,10 +726,6 @@ class VorionUI:
         self._switch_nav("hud")
         self._apply_view_mode_ui()
         self._bind_task_queue_listener()
-        if str(get_app_config_value("desktop_pin_hash", "") or "").strip():
-            self.root.after(250, self._show_pin_lock_overlay)
-        self.root.after(300, self._ensure_startup_account_gate)
-
         # ── Global Shortcuts ─────────────────────────────────────────────────
         self.root.bind("<F4>",        lambda e: self._toggle_mute())
         self.root.bind("<Control-m>", lambda e: self._toggle_mute())
@@ -744,6 +741,11 @@ class VorionUI:
         self._api_key_ready = has_gemini_api_key()
         if not self._api_key_ready:
             self._show_setup_ui()
+
+        # Açılışta giriş yapılmamışsa sohbeti gizleyip YALNIZCA tam pencere Giriş / Hesap Oluştur ekranını göster
+        self._ensure_startup_account_gate()
+        if str(get_app_config_value("desktop_pin_hash", "") or "").strip():
+            self.root.after(250, self._show_pin_lock_overlay)
 
         self._sync_sound_state()
         self._kick_brief_refresh()
@@ -838,7 +840,7 @@ class VorionUI:
         try:
             from core.auto_updater import APP_VERSION as _UI_VER
         except Exception:
-            _UI_VER = "4.3"
+            _UI_VER = "4.4"
         self._top_ver_lbl = tk.Label(
             left, text=f"v{_UI_VER}",
             fg=C_PRI, bg=C_CARD, font=font_body_bold(8),
@@ -3739,6 +3741,7 @@ class VorionUI:
         return " ".join(parts)
 
     def _start_countdown(self, seconds: int, label: str = ""):
+        from services.focus_guard import FOCUS_GUARD
         secs = max(1, min(86400, int(seconds)))
         self.sound.stop_timer_alarm()
         self._timer_mode = "countdown"
@@ -3754,6 +3757,31 @@ class VorionUI:
         self.focus_panel("timer", duration_ms=4200)
         lbl_part = f" ({self._timer_label})" if self._timer_label else ""
         self.write_log(f"SYS: ⏱ {dur_txt} zamanlayıcı başlatıldı{lbl_part}.")
+
+        is_pom = "pomodoro" in self._timer_label.lower()
+        if is_pom:
+            self._pomodoro_active = True
+            FOCUS_GUARD.activate(duration_sec=secs, mute_delay_sec=2.3)
+            cb_foc = getattr(self, "on_focus_mode_toggle", None)
+            if callable(cb_foc):
+                try:
+                    cb_foc(True)
+                except Exception:
+                    pass
+            self.write_log(
+                f"SYS: 🔇 Pomodoro Odak Kalkanı ({dur_txt}) devrede — Spotify/video duraklatıldı, "
+                "bilgisayar sesleri ve bildirimler süre bitene kadar sessize alındı."
+            )
+        elif getattr(self, "_pomodoro_active", False):
+            self._pomodoro_active = False
+            FOCUS_GUARD.deactivate()
+            if not getattr(self, "_manual_focus_on", False):
+                cb_foc = getattr(self, "on_focus_mode_toggle", None)
+                if callable(cb_foc):
+                    try:
+                        cb_foc(False)
+                    except Exception:
+                        pass
 
     def start_timer_from_tool(self, duration_seconds: int = 0, label: str = "", action: str = "start") -> str:
         """Araç / sesli komut veya çevrimdışı motordan thread-safe zamanlayıcı kontrolü."""
@@ -3791,7 +3819,19 @@ class VorionUI:
             self.focus_panel("timer", duration_ms=3200)
 
     def _reset_timer(self):
+        from services.focus_guard import FOCUS_GUARD
         self.sound.stop_timer_alarm()
+        was_pom = getattr(self, "_pomodoro_active", False)
+        self._pomodoro_active = False
+        if was_pom or FOCUS_GUARD.is_active:
+            FOCUS_GUARD.deactivate()
+            if not getattr(self, "_manual_focus_on", False):
+                cb_foc = getattr(self, "on_focus_mode_toggle", None)
+                if callable(cb_foc):
+                    try:
+                        cb_foc(False)
+                    except Exception:
+                        pass
         self._timer_mode = "idle"
         self._timer_label = ""
         self._timer_done_until = 0.0
@@ -4993,7 +5033,20 @@ class VorionUI:
             self._kick_brief_refresh()
 
         if self._timer_mode == "countdown" and now >= self._timer_end:
+            from services.focus_guard import FOCUS_GUARD
             finished_label = self._timer_label
+            was_pom = getattr(self, "_pomodoro_active", False)
+            self._pomodoro_active = False
+            if was_pom or FOCUS_GUARD.is_active:
+                # Önce PC sesini ve bildirimleri geri aç ki bitiş alarmı ve V.O.R.I.O.N sesi net duyulsun!
+                FOCUS_GUARD.deactivate()
+                if not getattr(self, "_manual_focus_on", False):
+                    cb_foc = getattr(self, "on_focus_mode_toggle", None)
+                    if callable(cb_foc):
+                        try:
+                            cb_foc(False)
+                        except Exception:
+                            pass
             self._timer_mode = "idle"
             self._timer_done_until = now + 8.0
             self.sound.play_timer_alarm()
@@ -6588,11 +6641,19 @@ class VorionUI:
         else:
             self.write_log(f"Siz: {text}")
 
+    def _active_chat_text_widget(self):
+        """Kullanıcının o an baktığı sohbet metin alanını döndürür (Zen veya Komuta modu)."""
+        if not getattr(self, "_zen_mode", True) and hasattr(self, "log_text"):
+            return self.log_text
+        if hasattr(self, "_zen_chat_text"):
+            return self._zen_chat_text
+        return getattr(self, "log_text", None)
+
     # ── Kapak Görselli URL Önizleme Kartı (YouTube & Web/Makale) ─────────────
     def _render_zen_url_card(self, url_info: dict):
-        if not hasattr(self, "_zen_chat_text"):
+        t = self._active_chat_text_widget()
+        if t is None:
             return
-        t = self._zen_chat_text
         card = tk.Frame(t, bg=C_CARD, highlightbackground=C_PRI, highlightthickness=1, padx=12, pady=10)
         kind = url_info.get("kind", "web")
         url = url_info.get("url", "")
@@ -6668,32 +6729,84 @@ class VorionUI:
     # ── Sohbet İçi YouTube İndirme Kartı (Format & Kalite Seçimi) ────────────
     def show_youtube_download_card(self, url: str):
         def _build():
-            if not hasattr(self, "_zen_chat_text"):
-                return
             self._switch_nav("hud")
-            if not self._zen_mode:
-                self._toggle_view_mode()
-            t = self._zen_chat_text
+            t = self._active_chat_text_widget()
+            if t is None:
+                return
             card = tk.Frame(t, bg=C_CARD, highlightbackground=C_GREEN, highlightthickness=1, padx=14, pady=12)
             tk.Label(card, text="⬇ YOUTUBE İNDİRME ASİSTANI", fg=C_GREEN, bg=C_CARD, font=font_body_bold(8), anchor="w").pack(fill="x")
             tk.Label(card, text=url[:88], fg=C_TEXT, bg=C_CARD, font=font_body_bold(9), anchor="w").pack(fill="x", pady=(2, 6))
-            status_lbl = tk.Label(card, text="Hangi formatta indirmek istersin?", fg=C_SUBTEXT, bg=C_CARD, font=font_body(9), anchor="w")
+            status_lbl = tk.Label(card, text="Hangi formatta indirmek istersin?", fg=C_SUBTEXT, bg=C_CARD, font=font_body(9), anchor="w", wraplength=520, justify="left")
             status_lbl.pack(fill="x", pady=(0, 8))
 
             step_host = tk.Frame(card, bg=C_CARD)
             step_host.pack(fill="x")
 
+            def _open_dl_folder(folder_path: str):
+                try:
+                    if os.name == "nt":
+                        os.startfile(folder_path)  # type: ignore[attr-defined]
+                    elif sys.platform == "darwin":
+                        _sp.Popen(["open", folder_path])
+                    else:
+                        _sp.Popen(["xdg-open", folder_path])
+                except Exception:
+                    pass
+
             def _start_dl(fmt: str, qual: str):
                 for w in step_host.winfo_children():
                     w.destroy()
-                status_lbl.configure(text=f"⏳ İndiriliyor ({fmt.upper()} · {qual})... Sağ üstten iptal edebilirsin.", fg=C_GOLD)
+                status_lbl.configure(text=f"⏳ Hazırlanıyor ({fmt.upper()} · {qual})... Sağ üst Kuyruk'tan iptal edebilirsin.", fg=C_GOLD)
                 try:
                     from services import task_queue, youtube_downloader
+
+                    def _on_prog_ui(pct: int, msg: str):
+                        def _upd():
+                            if status_lbl.winfo_exists():
+                                status_lbl.configure(text=f"⏳ {msg} ({fmt.upper()} · {qual})", fg=C_GOLD)
+                        self._safe_ui(_upd)
+
+                    def _on_done_ui(res: dict):
+                        def _fin():
+                            if not card.winfo_exists():
+                                return
+                            for w in step_host.winfo_children():
+                                w.destroy()
+                            if res.get("ok"):
+                                folder = str(res.get("folder") or youtube_downloader.get_downloads_dir())
+                                title_done = str(res.get("title") or "Video")
+                                status_lbl.configure(text=f"✅ İndirildi: {title_done}\n📁 Klasör: {folder}", fg=C_GREEN)
+                                tk.Button(
+                                    step_host, text="📂 İndirilen Klasörü Aç",
+                                    command=lambda fd=folder: _open_dl_folder(fd),
+                                    fg="#050608", bg=C_GREEN, activeforeground="#050608", activebackground=C_GOLD,
+                                    font=font_body_bold(8), borderwidth=0, cursor="hand2", padx=12, pady=5,
+                                ).pack(side="left", padx=(0, 6))
+                                self.write_log(f"VORION: {res.get('message', 'YouTube indirmesi tamamlandı.')}")
+                            else:
+                                err_txt = str(res.get("error") or "İndirme başarısız oldu.")
+                                status_lbl.configure(text=f"❌ {err_txt}", fg=C_RED)
+                                tk.Button(
+                                    step_host, text="↻ Tekrar Dene",
+                                    command=lambda f=fmt, qv=qual: _start_dl(f, qv),
+                                    fg="#050608", bg=C_PRI, font=font_body_bold(8), borderwidth=0, cursor="hand2", padx=10, pady=5,
+                                ).pack(side="left", padx=(0, 6))
+                                self.write_log(f"ERR: {err_txt}")
+                        self._safe_ui(_fin)
+
                     def _job(progress_cb=None, cancel_check=None):
-                        return youtube_downloader.download_youtube(
+                        def _merged_prog(pct: int, msg: str):
+                            if callable(progress_cb):
+                                progress_cb(pct, msg)
+                            _on_prog_ui(pct, msg)
+
+                        res = youtube_downloader.download_youtube(
                             url, fmt=fmt, quality=qual,
-                            progress_cb=progress_cb, cancel_check=cancel_check,
+                            progress_cb=_merged_prog, cancel_check=cancel_check,
                         )
+                        _on_done_ui(res)
+                        return res
+
                     task_queue.submit("youtube_download", f"YouTube {fmt.upper()} ({qual})", _job)
                     self._speak_vorion_voice(f"{fmt.upper()} formatında {qual} kalitesinde indirme başlatıldı.")
                 except Exception as exc:
@@ -7110,6 +7223,15 @@ class VorionUI:
                 pass
 
     def _show_toast(self, message: str, duration_ms: int = 4500):
+        # Pomodoro Odak Kalkanı aktifken zamanlayıcı dışındaki bildirim balonlarını sessizce bastır
+        try:
+            from services.focus_guard import FOCUS_GUARD
+            if FOCUS_GUARD.is_active and not any(
+                str(message or "").lstrip().startswith(p) for p in ("⏰", "🍅", "🎯", "🔇")
+            ):
+                return
+        except Exception:
+            pass
         # Pencere gizliyse veya arka plandaysa yerel Windows tepsi bildirimi gönder
         try:
             if self.root.state() in ("withdrawn", "iconic"):
@@ -7951,77 +8073,228 @@ class VorionUI:
     def _open_advanced_settings_dialog(self):
         win = tk.Toplevel(self.root)
         self._apply_window_icon(win)
-        win.title("⚙ Gelişmiş Ayarlar (Medya, Google Drive + Takvim OAuth2 & Yerel Ollama)")
+        win.title("⚙ Gelişmiş Ayarlar — API Anahtarları, Google Drive + Takvim & Ollama")
         win.configure(bg=C_BG)
-        win.geometry("540x630")
+        win.geometry("680x735")
+        win.minsize(620, 620)
         win.transient(self.root)
-        pad = tk.Frame(win, bg=C_BG, padx=18, pady=14)
-        pad.pack(fill="both", expand=True)
 
+        outer = tk.Frame(win, bg=C_BG)
+        outer.pack(fill="both", expand=True)
+
+        # Üst başlık + tam rehber butonu
+        top_hdr = tk.Frame(outer, bg=C_BG, padx=18, pady=12)
+        top_hdr.pack(fill="x")
+        tk.Label(
+            top_hdr, text="⚙ Gelişmiş API, Google Drive + Takvim & Ollama",
+            fg=C_PRI, bg=C_BG, font=font_display(13), anchor="w",
+        ).pack(side="left")
         tk.Button(
-            pad, text="📖 Bu API Anahtarları Nasıl ve Nereden Alınır? (Adım Adım Rehber)",
+            top_hdr, text="📖 Detaylı Tam Rehber",
             command=self._open_all_apis_guide_modal,
-            fg=C_PRI, bg="#141B29", activeforeground="#050608", activebackground=C_PRI,
-            font=font_body_bold(9), borderwidth=0, cursor="hand2", pady=7,
+            fg=C_PRI, bg=C_PANEL, activeforeground="#050608", activebackground=C_PRI,
+            font=font_body_bold(8), borderwidth=0, cursor="hand2", padx=12, pady=5,
             highlightthickness=1, highlightbackground=C_PRI,
-        ).pack(fill="x", pady=(0, 8))
+        ).pack(side="right")
+
+        # Kaydırılabilir içerik alanı
+        cv_wrap = tk.Frame(outer, bg=C_BG)
+        cv_wrap.pack(fill="both", expand=True, padx=(16, 4))
+        cv = tk.Canvas(cv_wrap, bg=C_BG, highlightthickness=0, bd=0)
+        sb = tk.Scrollbar(cv_wrap, orient="vertical", command=cv.yview)
+        cv.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y")
+        cv.pack(side="left", fill="both", expand=True)
+
+        pad = tk.Frame(cv, bg=C_BG, padx=4, pady=4)
+        cv_win = cv.create_window((0, 0), window=pad, anchor="nw")
+        pad.bind("<Configure>", lambda _e: cv.configure(scrollregion=cv.bbox("all")))
+        cv.bind("<Configure>", lambda e: cv.itemconfigure(cv_win, width=e.width))
+
+        def _on_wheel(ev):
+            try:
+                if cv.winfo_exists():
+                    cv.yview_scroll(int(-1 * (ev.delta / 120)), "units")
+            except Exception:
+                pass
+        cv.bind("<Enter>", lambda _e: cv.bind_all("<MouseWheel>", _on_wheel))
+        cv.bind("<Leave>", lambda _e: cv.unbind_all("<MouseWheel>"))
 
         cfg = load_app_config()
-        fields = [
-            ("Görüntü API Anahtarı (boşsa ücretsiz Gemini kullanılır)", "image_api_key", True),
-            ("Video API Anahtarı (Veo / Runway / Luma)", "video_api_key", True),
-            ("Müzik API Anahtarı (Suno / Udio)", "music_api_key", True),
-            ("Google Drive & Google Takvim OAuth Client ID", "google_drive_client_id", False),
-            ("Google Drive & Google Takvim OAuth Client Secret (isteğe bağlı)", "google_drive_client_secret", True),
-            ("Yerel Ollama Sunucu Adresi (çevrimdışı LLM)", "ollama_base_url", False),
-            ("Yerel Ollama Model Adı (örn. qwen2.5 / llama3.2)", "ollama_model", False),
-        ]
         entries: dict[str, tk.Entry] = {}
-        for lbl, key, secret in fields:
-            tk.Label(pad, text=lbl, fg=C_SUBTEXT, bg=C_BG, font=font_body_bold(8), anchor="w").pack(fill="x", pady=(4, 2))
-            e = tk.Entry(
-                pad, show="*" if secret else "", fg=C_TEXT, bg=C_CARD, insertbackground=C_PRI,
-                font=font_body(9), borderwidth=0, highlightthickness=1, highlightbackground=C_BORDER,
-            )
-            e.pack(fill="x", ipady=4)
-            default_val = "http://127.0.0.1:11434" if key == "ollama_base_url" else ""
-            if cfg.get(key) or default_val:
-                e.insert(0, str(cfg.get(key) or default_val))
-            entries[key] = e
 
-        oauth_status = tk.Label(
-            pad,
-            text="☁ Google Drive & Takvim: Bağlı (otomatik yenileme aktif)" if cfg.get("google_drive_refresh_token") else "☁ Google Drive & Takvim: Bağlı değil",
-            fg=C_GREEN if cfg.get("google_drive_refresh_token") else C_SUBTEXT,
-            bg=C_BG, font=font_body_bold(8), anchor="w",
+        def _add_api_card(
+            title_txt: str,
+            how_to_txt: str,
+            links: list[tuple[str, str]],
+            field_specs: list[tuple[str, str, bool]],
+            extra_builder=None,
+        ):
+            card = tk.Frame(pad, bg=C_CARD, padx=14, pady=11, highlightthickness=1, highlightbackground=C_BORDER)
+            card.pack(fill="x", pady=(0, 10))
+            hdr_r = tk.Frame(card, bg=C_CARD)
+            hdr_r.pack(fill="x")
+            tk.Label(hdr_r, text=title_txt, fg=C_PRI, bg=C_CARD, font=font_body_bold(9), anchor="w").pack(side="left")
+            for btn_lbl, url in reversed(links):
+                tk.Button(
+                    hdr_r, text=btn_lbl, command=lambda u=url: webbrowser.open(u),
+                    fg=C_PRI, bg=C_PANEL, activeforeground="#050608", activebackground=C_PRI,
+                    font=font_body_bold(8), borderwidth=0, cursor="hand2", padx=8, pady=3,
+                    highlightthickness=1, highlightbackground=C_BORDER,
+                ).pack(side="right", padx=(5, 0))
+            tk.Label(
+                card, text=how_to_txt, fg=C_SUBTEXT, bg=C_CARD,
+                font=font_body(8), anchor="w", justify="left", wraplength=595,
+            ).pack(fill="x", pady=(4, 6))
+            for flbl, fkey, fsec in field_specs:
+                tk.Label(card, text=flbl, fg=C_TEXT, bg=C_CARD, font=font_body_bold(8), anchor="w").pack(fill="x", pady=(3, 2))
+                ent = tk.Entry(
+                    card, show="•" if fsec else "", fg=C_TEXT, bg=C_PANEL, insertbackground=C_PRI,
+                    font=font_body(9), borderwidth=0, highlightthickness=1, highlightbackground=C_BORDER,
+                )
+                ent.pack(fill="x", ipady=5, pady=(0, 4))
+                default_val = "http://127.0.0.1:11434" if fkey == "ollama_base_url" else ""
+                if cfg.get(fkey) or default_val:
+                    ent.insert(0, str(cfg.get(fkey) or default_val))
+                entries[fkey] = ent
+            if callable(extra_builder):
+                extra_builder(card)
+
+        # 1) Görüntü API
+        _add_api_card(
+            "🖼 1. Görüntü Üretme API Anahtarı (İsteğe Bağlı)",
+            "Nasıl alınır? Boş bırakırsan V.O.R.I.O.N ana Gemini API anahtarınla ücretsiz görsel üretir. "
+            "Ayrı bir Imagen / Gemini anahtarı kullanmak istersen sağdaki linkten Google AI Studio'yu açıp 'Create API key' ile ücretsiz alabilirsin.",
+            [("🔗 Google AI Studio ↗", "https://aistudio.google.com/apikey")],
+            [("Görüntü API Anahtarı (boşsa ücretsiz Gemini kullanılır)", "image_api_key", True)],
         )
-        oauth_status.pack(fill="x", pady=(8, 4))
 
-        def _connect_google_drive():
-            cid = entries["google_drive_client_id"].get().strip()
-            csec = entries["google_drive_client_secret"].get().strip()
-            oauth_status.configure(text="⏳ Tarayıcıda Google girişi bekleniyor...", fg=C_GOLD)
-            def _bg():
-                from services import drive_service
-                res = drive_service.start_oauth_flow(client_id=cid, client_secret=csec)
-                self._safe_ui(lambda: (
-                    oauth_status.configure(text=str(res.get("message") or ""), fg=C_GREEN if res.get("ok") else C_RED),
-                    self._render_schedule_body(),
-                ))
-            threading.Thread(target=_bg, daemon=True).start()
+        # 2) Video API
+        _add_api_card(
+            "🎬 2. Video Üretme API Anahtarı (Veo / Runway / Luma)",
+            "Nasıl alınır? Google Veo için AI Studio'dan Gemini API anahtarı alabilir; Runway için dev.runwayml.com → API Keys → Create Key; "
+            "Luma Dream Machine için lumalabs.ai/dream-machine/api sayfasından API anahtarı oluşturup buraya yapıştırabilirsin.",
+            [
+                ("🔗 Veo (AI Studio) ↗", "https://aistudio.google.com/apikey"),
+                ("🔗 Runway API ↗", "https://dev.runwayml.com/"),
+                ("🔗 Luma API ↗", "https://lumalabs.ai/dream-machine/api"),
+            ],
+            [("Video API Anahtarı", "video_api_key", True)],
+        )
 
-        tk.Button(
-            pad, text="🔗 Google ile Bağlan (Drive + Takvim OAuth2)", command=_connect_google_drive,
-            fg="#050608", bg=C_GREEN, font=font_body_bold(9), borderwidth=0, cursor="hand2", pady=7,
-        ).pack(fill="x", pady=(2, 8))
+        # 3) Müzik API
+        _add_api_card(
+            "🎵 3. Müzik Üretme API Anahtarı (Suno / Udio)",
+            "Nasıl alınır? Suno veya Udio destekli API sağlayıcına (ör. AIMLAPI veya Suno API paneli) giriş yapıp Dashboard → API Keys menüsünden anahtar oluştur ve aşağıya yapıştır.",
+            [
+                ("🔗 AIMLAPI (Suno/Udio) ↗", "https://aimlapi.com/"),
+                ("🔗 Suno ↗", "https://suno.com/"),
+            ],
+            [("Müzik API Anahtarı", "music_api_key", True)],
+        )
+
+        # 4) Google Drive & Google Takvim OAuth2
+        def _build_drive_extra(card_parent):
+            oauth_status = tk.Label(
+                card_parent,
+                text=("☁ Durum: Google Drive & Takvim BAĞLI (otomatik token yenileme aktif)"
+                      if cfg.get("google_drive_refresh_token")
+                      else "☁ Durum: Henüz bağlı değil — üstteki Client ID ve Secret'ı girip aşağıdaki yeşil butona bas."),
+                fg=C_GREEN if cfg.get("google_drive_refresh_token") else C_GOLD,
+                bg=C_CARD, font=font_body_bold(8), anchor="w", wraplength=585, justify="left",
+            )
+            oauth_status.pack(fill="x", pady=(4, 6))
+
+            def _connect_google_drive():
+                cid = entries["google_drive_client_id"].get().strip()
+                csec = entries["google_drive_client_secret"].get().strip()
+                if not cid:
+                    oauth_status.configure(text="⚠ Önce 3. adımdan aldığın OAuth Client ID değerini kutuya yapıştır.", fg=C_RED)
+                    return
+                save_app_config({"google_drive_client_id": cid, "google_drive_client_secret": csec})
+                oauth_status.configure(text="⏳ Tarayıcı açıldı — Google hesabınla giriş yapıp izin ver...", fg=C_GOLD)
+
+                def _bg():
+                    from services import drive_service
+                    res = drive_service.start_oauth_flow(client_id=cid, client_secret=csec)
+                    self._safe_ui(lambda: (
+                        oauth_status.configure(text=str(res.get("message") or ""), fg=C_GREEN if res.get("ok") else C_RED),
+                        self._render_schedule_body(),
+                    ))
+                threading.Thread(target=_bg, daemon=True).start()
+
+            tk.Button(
+                card_parent, text="🔗 Google ile Bağlan (Drive + Takvim OAuth2 Başlat)",
+                command=_connect_google_drive,
+                fg="#050608", bg=C_GREEN, activeforeground="#050608", activebackground=C_GOLD,
+                font=font_body_bold(9), borderwidth=0, cursor="hand2", pady=7,
+            ).pack(fill="x")
+
+        _add_api_card(
+            "☁ 4. Google Drive & Google Takvim Bağlantısı (Ücretsiz · 3 Adım)",
+            "Adım 1 ('1. API Aç'): Google Cloud'da yeni proje açıp 'Google Drive API' ve 'Google Calendar API'yi ENABLE yap.\n"
+            "Adım 2 ('2. İzin Ekranı'): OAuth consent screen → External → Test users kısmına kendi Gmail adresini ekle.\n"
+            "Adım 3 ('3. Client ID Al'): Credentials → + Create Credentials → OAuth client ID → Application type: 'Desktop app' seç; çıkan Client ID ve Client Secret'ı aşağıya yapıştırıp 'Google ile Bağlan'a tıkla.",
+            [
+                ("1. API Aç ↗", "https://console.cloud.google.com/apis/library"),
+                ("2. İzin Ekranı ↗", "https://console.cloud.google.com/apis/credentials/consent"),
+                ("3. Client ID Al ↗", "https://console.cloud.google.com/apis/credentials"),
+            ],
+            [
+                ("Google OAuth Client ID (ör. 123456-abc.apps.googleusercontent.com)", "google_drive_client_id", False),
+                ("Google OAuth Client Secret (GOCSPX-...)", "google_drive_client_secret", True),
+            ],
+            extra_builder=_build_drive_extra,
+        )
+
+        # 5) Yerel Ollama
+        def _build_ollama_extra(card_parent):
+            def _copy_ollama_cmd():
+                try:
+                    self.root.clipboard_clear()
+                    self.root.clipboard_append("ollama pull qwen2.5")
+                    self._show_toast("📋 'ollama pull qwen2.5' komutu panoya kopyalandı!")
+                except Exception:
+                    pass
+            tk.Button(
+                card_parent, text="📋 'ollama pull qwen2.5' Kurulum Komutunu Kopyala",
+                command=_copy_ollama_cmd,
+                fg=C_PRI, bg=C_PANEL, font=font_body_bold(8), borderwidth=0, cursor="hand2", pady=5,
+                highlightthickness=1, highlightbackground=C_BORDER,
+            ).pack(fill="x", pady=(2, 0))
+
+        _add_api_card(
+            "🦙 5. Yerel Ollama (İnternetsiz Tamamen Ücretsiz Yapay Zeka)",
+            "Nasıl kurulur? Sağdan Ollama'yı indirip kur. Ardından CMD / PowerShell açıp 'ollama pull qwen2.5' (veya llama3.2) çalıştır. "
+            "Sunucu adresi varsayılan olarak http://127.0.0.1:11434 kalır; Model Adı kutusuna indirdiğin modeli yaz.",
+            [("🔗 Ollama İndir ↗", "https://ollama.com/download")],
+            [
+                ("Yerel Ollama Sunucu Adresi", "ollama_base_url", False),
+                ("Yerel Ollama Model Adı (örn. qwen2.5 / llama3.2)", "ollama_model", False),
+            ],
+            extra_builder=_build_ollama_extra,
+        )
+
+        # Alt sabit Kaydet çubuğu
+        bot = tk.Frame(outer, bg=C_PANEL, padx=18, pady=10, highlightthickness=1, highlightbackground=C_BORDER)
+        bot.pack(fill="x", side="bottom")
 
         def _save():
+            cv.unbind_all("<MouseWheel>")
             updates = {k: e.get().strip() for k, e in entries.items() if e.get().strip()}
             save_app_config(updates)
             self._show_toast("✓ Gelişmiş ayarlar şifreli kasaya kaydedildi.")
             win.destroy()
 
-        tk.Button(pad, text="✓ Kaydet", command=_save, fg="#050608", bg=C_PRI, font=font_body_bold(9), borderwidth=0, cursor="hand2", pady=8).pack(fill="x", pady=(6, 0))
+        tk.Button(
+            bot, text="Kapat", command=lambda: (cv.unbind_all("<MouseWheel>"), win.destroy()),
+            fg=C_TEXT, bg=C_CARD, font=font_body_bold(9), borderwidth=0, cursor="hand2", padx=18, pady=8,
+        ).pack(side="right", padx=(8, 0))
+        tk.Button(
+            bot, text="✓ Tüm Gelişmiş Ayarları Kaydet", command=_save,
+            fg="#050608", bg=C_PRI, activeforeground="#050608", activebackground=C_GOLD,
+            font=font_body_bold(9), borderwidth=0, cursor="hand2", pady=8,
+        ).pack(side="left", fill="x", expand=True)
 
     def _open_personal_memory_dialog(self):
         win = tk.Toplevel(self.root)
@@ -8462,7 +8735,7 @@ class VorionUI:
         return salt.hex(), dk.hex()
 
     def _ensure_startup_account_gate(self):
-        """İlk açılışta hesap yoksa Hesap Oluşturma; çıkış yapıldıysa Giriş Yapma ekranını otomatik açar."""
+        """Uygulamaya girildiğinde telefondaki gibi YALNIZCA tam pencere Giriş / Hesap Oluşturma ekranını açar (sohbet gizli kalır)."""
         has_acc = bool(str(get_app_config_value("account_username", "") or "").strip()
                        and str(get_app_config_value("account_password_hash", "") or "").strip())
         logged_in = bool(get_app_config_value("account_logged_in", False))
@@ -8471,7 +8744,12 @@ class VorionUI:
             self._open_account_auth_modal(startup_gate=True)
 
     def _open_account_auth_modal(self, startup_gate: bool = False):
-        """İsteğe bağlı Uzak Erişim / Mobil Eşleştirme Hesabı penceresi (Ayarlar'dan açılır, asla kilitlemez)."""
+        """
+        Telefondaki gibi tam pencere (exclusive) Giriş Yap / Hesap Oluştur ekranı.
+        - Sohbet ve üst bar arkada görünmez; tüm pencereyi sade giriş ekranı kaplar.
+        - Sekme sırası: Solda '🔐 Giriş Yap', sağda '✨ Hesap Oluştur'.
+        - Bilgiler doğru girilince (veya hesap oluşturulunca) bu ekran kapanır ve sohbet ekranı açılır.
+        """
         import hmac
 
         existing = getattr(self, "_account_modal_win", None)
@@ -8490,87 +8768,121 @@ class VorionUI:
         cur_name = str(get_app_config_value("account_full_name", "") or "")
         is_logged_in = bool(get_app_config_value("account_logged_in", False))
 
-        win = tk.Toplevel(self.root)
-        self._account_modal_win = win
-        self._apply_window_icon(win)
-        win.title("V.O.R.I.O.N — Uzak Erişim Hesabı (İsteğe Bağlı)")
-        win.configure(bg=C_BG)
-        win.geometry("460x585")
-        win.transient(self.root)
+        # Tam pencere kaplama (sohbeti tamamen gizler)
+        gate = tk.Frame(self.root, bg=C_BG)
+        gate.place(relx=0, rely=0, relwidth=1, relheight=1)
+        gate.lift()
+        self._account_modal_win = gate
+        self._auth_gate_locked = bool(startup_gate or not is_logged_in)
 
-        def _close_acc():
+        def _unlock_and_open_chat():
+            self._auth_gate_locked = False
             try:
-                win.grab_release()
+                if gate.winfo_exists():
+                    gate.destroy()
             except Exception:
                 pass
-            if win.winfo_exists():
-                win.destroy()
+            self._account_modal_win = None
+            if not self._api_key_ready and self._setup_overlay and self._setup_overlay.winfo_exists():
+                self._setup_overlay.lift()
 
-        win.protocol("WM_DELETE_WINDOW", _close_acc)
+        # Üst pencere çubuğu (Giriş yapılmışsa '← Sohbete Dön', sağ üstte küçült / tam ekran / kapat)
+        top_ctrl = tk.Frame(gate, bg=C_BG, padx=18, pady=12)
+        top_ctrl.pack(fill="x", side="top")
 
-        # Ortala
-        try:
-            self.root.update_idletasks()
-            rx = self.root.winfo_rootx() + max(40, (self.root.winfo_width() - 460) // 2)
-            ry = self.root.winfo_rooty() + max(30, (self.root.winfo_height() - 585) // 2)
-            win.geometry(f"460x585+{rx}+{ry}")
-        except Exception:
-            pass
+        back_btn = tk.Button(
+            top_ctrl, text="← Sohbete Dön", command=_unlock_and_open_chat,
+            fg=C_PRI, bg=C_CARD, activeforeground="#050608", activebackground=C_PRI,
+            font=font_body_bold(9), borderwidth=0, cursor="hand2", padx=14, pady=6,
+            highlightthickness=1, highlightbackground=C_BORDER,
+        )
+        if is_logged_in and not startup_gate:
+            back_btn.pack(side="left")
 
-        outer = tk.Frame(win, bg=C_BG, padx=26, pady=20)
-        outer.pack(fill="both", expand=True)
+        tk.Button(
+            top_ctrl, text="⏻", command=self._shutdown,
+            fg=C_RED, bg="#160B0E", activeforeground="#FFFFFF", activebackground=C_RED,
+            font=font_body_bold(10), borderwidth=0, cursor="hand2",
+            highlightthickness=1, highlightbackground="#3B1A22", width=3, pady=4,
+        ).pack(side="right", padx=(6, 0))
+        tk.Button(
+            top_ctrl, text="⛶", command=self._toggle_fullscreen,
+            fg=C_SUBTEXT, bg=C_CARD, activeforeground=C_PRI, activebackground=C_HOVER,
+            font=font_body_bold(10), borderwidth=0, cursor="hand2",
+            highlightthickness=1, highlightbackground=C_BORDER, width=3, pady=4,
+        ).pack(side="right", padx=(6, 0))
+        tk.Button(
+            top_ctrl, text="—", command=self._hide_to_tray,
+            fg=C_SUBTEXT, bg=C_CARD, activeforeground=C_PRI, activebackground=C_HOVER,
+            font=font_body_bold(10), borderwidth=0, cursor="hand2",
+            highlightthickness=1, highlightbackground=C_BORDER, width=3, pady=4,
+        ).pack(side="right")
+
+        # Ortalanmış telefon tarzı giriş kartı
+        center_wrap = tk.Frame(gate, bg=C_BG)
+        center_wrap.pack(fill="both", expand=True)
+
+        outer = tk.Frame(center_wrap, bg=C_BG, width=440)
+        outer.place(relx=0.5, rely=0.5, anchor="center", width=440)
 
         # Üst Logo + Başlık
         logo_path = resource_path("Icon", "vorion.png")
         if logo_path.exists():
             try:
-                im = Image.open(logo_path).resize((54, 54))
+                im = Image.open(logo_path).resize((58, 58))
                 ph = ImageTk.PhotoImage(im)
                 lg = tk.Label(outer, image=ph, bg=C_BG)
                 lg._img_ref = ph  # type: ignore[attr-defined]
                 lg.pack(pady=(0, 6))
             except Exception:
                 pass
-        tk.Label(outer, text="V.O.R.I.O.N", fg=C_PRI, bg=C_BG, font=font_display(18)).pack()
-        tk.Label(
+        tk.Label(outer, text="V.O.R.I.O.N", fg=C_PRI, bg=C_BG, font=font_display(20)).pack()
+        sub_lbl = tk.Label(
             outer,
-            text=("Hoş geldin! Kişisel hesabını oluştur veya giriş yap." if not has_acc else f"Tekrar hoş geldin{', ' + cur_name if cur_name else ''}!"),
-            fg=C_SUBTEXT, bg=C_BG, font=font_body(9),
-        ).pack(pady=(2, 14))
+            text=("Kişisel asistanına erişmek için giriş yap veya hesap oluştur."
+                  if not has_acc else f"Tekrar hoş geldin{', ' + cur_name if cur_name else ''}! Devam etmek için giriş yap."),
+            fg=C_SUBTEXT, bg=C_BG, font=font_body(9), wraplength=410, justify="center",
+        )
+        sub_lbl.pack(pady=(2, 14))
 
-        # Sekme Seçici (Hesap Oluştur / Giriş Yap)
+        # Sekme Seçici — SOLDA: 🔐 Giriş Yap | SAĞDA: ✨ Hesap Oluştur
         tab_bar = tk.Frame(outer, bg=C_PANEL, padx=4, pady=4, highlightthickness=1, highlightbackground=C_BORDER)
-        tab_bar.pack(fill="x", pady=(0, 14))
+        tab_bar.pack(fill="x", pady=(0, 12))
         mode_var = tk.StringVar(value=("login" if has_acc else "register"))
 
-        card = tk.Frame(outer, bg=C_CARD, padx=18, pady=16, highlightthickness=1, highlightbackground=C_BORDER)
-        card.pack(fill="both", expand=True)
+        btn_log_tab = tk.Button(tab_bar, text="🔐 Giriş Yap", borderwidth=0, cursor="hand2", font=font_body_bold(9), pady=8)
+        btn_reg_tab = tk.Button(tab_bar, text="✨ Hesap Oluştur", borderwidth=0, cursor="hand2", font=font_body_bold(9), pady=8)
+        btn_log_tab.pack(side="left", fill="x", expand=True, padx=(0, 3))
+        btn_reg_tab.pack(side="right", fill="x", expand=True, padx=(3, 0))
 
-        msg_lbl = tk.Label(outer, text="", fg=C_RED, bg=C_BG, font=font_body_bold(8), wraplength=400, justify="center")
+        card = tk.Frame(outer, bg=C_CARD, padx=20, pady=16, highlightthickness=1, highlightbackground=C_BORDER)
+        card.pack(fill="x")
+
+        msg_lbl = tk.Label(outer, text="", fg=C_RED, bg=C_BG, font=font_body_bold(8), wraplength=410, justify="center")
         msg_lbl.pack(pady=(8, 0))
 
-        btn_reg_tab = tk.Button(tab_bar, text="✨ Hesap Oluştur", borderwidth=0, cursor="hand2", font=font_body_bold(9), pady=7)
-        btn_log_tab = tk.Button(tab_bar, text="🔐 Giriş Yap", borderwidth=0, cursor="hand2", font=font_body_bold(9), pady=7)
-        btn_reg_tab.pack(side="left", fill="x", expand=True, padx=(0, 3))
-        btn_log_tab.pack(side="right", fill="x", expand=True, padx=(3, 0))
-
         def _render_form(tab: str):
+            nonlocal is_logged_in, has_acc, cur_user, cur_name
             mode_var.set(tab)
             msg_lbl.configure(text="")
             for w in card.winfo_children():
                 w.destroy()
             is_reg = (tab == "register")
-            btn_reg_tab.configure(bg=C_PRI if is_reg else C_PANEL, fg="#050608" if is_reg else C_SUBTEXT)
             btn_log_tab.configure(bg=C_PRI if not is_reg else C_PANEL, fg="#050608" if not is_reg else C_SUBTEXT)
+            btn_reg_tab.configure(bg=C_PRI if is_reg else C_PANEL, fg="#050608" if is_reg else C_SUBTEXT)
+
+            entries_list: list[tk.Entry] = []
 
             def _field(label_txt: str, default_val: str = "", secret: bool = False) -> tk.StringVar:
-                tk.Label(card, text=label_txt, fg=C_SUBTEXT, bg=C_CARD, font=font_body_bold(8)).pack(anchor="w", pady=(4, 2))
+                tk.Label(card, text=label_txt, fg=C_SUBTEXT, bg=C_CARD, font=font_body_bold(8)).pack(anchor="w", pady=(3, 1))
                 v = tk.StringVar(value=default_val)
-                tk.Entry(
+                ent = tk.Entry(
                     card, textvariable=v, show="•" if secret else "",
                     fg=C_TEXT, bg=C_PANEL, insertbackground=C_PRI,
                     font=font_body(10), borderwidth=0, highlightthickness=1, highlightbackground=C_BORDER,
-                ).pack(fill="x", ipady=6, pady=(0, 4))
+                )
+                ent.pack(fill="x", ipady=5, pady=(0, 4))
+                entries_list.append(ent)
                 return v
 
             rem_var = tk.BooleanVar(value=bool(get_app_config_value("account_remember_me", True)))
@@ -8581,9 +8893,13 @@ class VorionUI:
                 email_v = _field("E-posta (opsiyonel — şifre kurtarma & mail)", str(get_app_config_value("account_email", "") or ""))
                 pw1_v = _field("Şifre (en az 4 karakter)", "", secret=True)
                 pw2_v = _field("Şifre Tekrar", "", secret=True)
-                tk.Checkbutton(card, text="Beni hatırla (açılışta otomatik giriş yap)", variable=rem_var, fg=C_TEXT, bg=C_CARD, selectcolor=C_PANEL, font=font_body(8)).pack(anchor="w", pady=(4, 10))
+                tk.Checkbutton(
+                    card, text="Beni hatırla (sonraki açılışta otomatik giriş yap)",
+                    variable=rem_var, fg=C_TEXT, bg=C_CARD, selectcolor=C_PANEL,
+                    activebackground=C_CARD, activeforeground=C_TEXT, font=font_body(8),
+                ).pack(anchor="w", pady=(3, 10))
 
-                def _do_register():
+                def _do_register(_ev=None):
                     nm = name_v.get().strip()
                     u = user_v.get().strip()
                     em = email_v.get().strip()
@@ -8608,34 +8924,39 @@ class VorionUI:
                         "account_remember_me": bool(rem_var.get()),
                         "account_logged_in": True,
                     })
-                    # Telefon erişim hesabını da otomatik senkronize et
                     if callable(getattr(self, "on_remote_save_account", None)):
                         try:
                             self.on_remote_save_account(u, p1, em, "")
                         except Exception:
                             pass
-                    self._show_toast(f"✅ Hoş geldin, {nm or u}! Hesabın oluşturuldu.")
-                    win.grab_release()
-                    win.destroy()
+                    self._show_toast(f"✅ Hoş geldin, {nm or u}! Sohbet ekranı açıldı.")
+                    _unlock_and_open_chat()
+
+                for e_w in entries_list:
+                    e_w.bind("<Return>", _do_register)
 
                 tk.Button(
-                    card, text="🚀 Hesabı Oluştur ve Başla", command=_do_register,
+                    card, text="🚀 Hesabı Oluştur ve Sohbete Başla", command=_do_register,
                     fg="#050608", bg=C_PRI, activeforeground="#050608", activebackground=C_GOLD,
                     font=font_body_bold(10), borderwidth=0, cursor="hand2", pady=9,
                 ).pack(fill="x")
             else:
                 user_v = _field("Kullanıcı Adı", cur_user)
                 pw_v = _field("Şifre", "", secret=True)
-                tk.Checkbutton(card, text="Beni hatırla (açılışta otomatik giriş yap)", variable=rem_var, fg=C_TEXT, bg=C_CARD, selectcolor=C_PANEL, font=font_body(8)).pack(anchor="w", pady=(6, 12))
+                tk.Checkbutton(
+                    card, text="Beni hatırla (sonraki açılışta otomatik giriş yap)",
+                    variable=rem_var, fg=C_TEXT, bg=C_CARD, selectcolor=C_PANEL,
+                    activebackground=C_CARD, activeforeground=C_TEXT, font=font_body(8),
+                ).pack(anchor="w", pady=(6, 12))
 
-                def _do_login():
+                def _do_login(_ev=None):
                     u = user_v.get().strip()
                     p = pw_v.get()
                     saved_u = str(get_app_config_value("account_username", "") or "")
                     saved_s = str(get_app_config_value("account_password_salt", "") or "")
                     saved_h = str(get_app_config_value("account_password_hash", "") or "")
                     if not saved_u or not saved_h:
-                        msg_lbl.configure(text="⚠ Kayıtlı hesap yok. Lütfen önce 'Hesap Oluştur' sekmesini kullan.", fg=C_RED)
+                        msg_lbl.configure(text="⚠ Henüz kayıtlı hesap yok. Sağdaki '✨ Hesap Oluştur' sekmesinden oluşturabilirsin.", fg=C_RED)
                         return
                     _, calc_h = self._hash_account_password(p, saved_s)
                     if u.lower() == saved_u.lower() and hmac.compare_digest(calc_h, saved_h):
@@ -8644,30 +8965,46 @@ class VorionUI:
                             "account_logged_in": True,
                         })
                         self._show_toast(f"✅ Hoş geldin, {cur_name or saved_u}!")
-                        win.grab_release()
-                        win.destroy()
+                        _unlock_and_open_chat()
                     else:
                         msg_lbl.configure(text="❌ Kullanıcı adı veya şifre hatalı.", fg=C_RED)
 
+                for e_w in entries_list:
+                    e_w.bind("<Return>", _do_login)
+
                 tk.Button(
-                    card, text="🔐 Giriş Yap", command=_do_login,
+                    card, text="🔐 Giriş Yap ve Sohbeti Aç", command=_do_login,
                     fg="#050608", bg=C_PRI, activeforeground="#050608", activebackground=C_GOLD,
                     font=font_body_bold(10), borderwidth=0, cursor="hand2", pady=9,
                 ).pack(fill="x", pady=(0, 8))
 
-                if is_logged_in and not startup_gate:
+                if is_logged_in:
                     def _do_logout():
+                        nonlocal is_logged_in
+                        is_logged_in = False
+                        self._auth_gate_locked = True
                         save_app_config({"account_logged_in": False})
-                        self._show_toast("🚪 Çıkış yapıldı.")
+                        try:
+                            back_btn.pack_forget()
+                        except Exception:
+                            pass
+                        sub_lbl.configure(text="Çıkış yapıldı. Sohbet ekranına erişmek için giriş yap.")
+                        self._show_toast("🚪 Hesaptan çıkış yapıldı.")
                         _render_form("login")
                     tk.Button(
-                        card, text="🚪 Hesaptan Çıkış Yap", command=_do_logout,
+                        card, text="🚪 Hesaptan Çıkış Yap (Sohbeti Kilitle)", command=_do_logout,
                         fg=C_RED, bg=C_PANEL, font=font_body_bold(8), borderwidth=0,
                         highlightthickness=1, highlightbackground=C_BORDER, cursor="hand2", pady=7,
                     ).pack(fill="x")
 
-        btn_reg_tab.configure(command=lambda: _render_form("register"))
+            if entries_list:
+                try:
+                    (entries_list[1] if (not is_reg and cur_user and len(entries_list) > 1) else entries_list[0]).focus_set()
+                except Exception:
+                    pass
+
         btn_log_tab.configure(command=lambda: _render_form("login"))
+        btn_reg_tab.configure(command=lambda: _render_form("register"))
         _render_form(mode_var.get())
 
     # ── Sistem Tepsisi (Görev Çubuğu Simgesi + Arka Planda Çalışma) ──────────

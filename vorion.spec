@@ -1,5 +1,8 @@
 # -*- mode: python ; coding: utf-8 -*-
 from pathlib import Path
+from PyInstaller.utils.hooks import collect_submodules
+
+_YTDLP_SUBMODULES = collect_submodules("yt_dlp")
 
 block_cipher = None
 ROOT = Path(SPECPATH)
@@ -43,7 +46,10 @@ a = Analysis(
         "services.live_vision",
         "services.rag_service",
         "services.youtube_downloader",
+        "services.focus_guard",
+        "services.math_formatter",
         "yt_dlp",
+    ] + _YTDLP_SUBMODULES + [
         "pypdf",
         "qrcode",
         "qrcode.image.pil",

@@ -117,6 +117,9 @@ class MascotOverlay:
         self._cur_sh_r = -8.0
         self._cur_el_l = -18.0
         self._cur_el_r = 18.0
+        self._focus_locked = False
+        self._topmost_tick = 0
+        self._read_cycle = 0.0
         try:
             from app_config import get_app_config_value
             self.focus_reading_enabled = bool(get_app_config_value("mascot_focus_reading", True))
@@ -160,6 +163,20 @@ class MascotOverlay:
 
     def set_focus_reading_enabled(self, enabled: bool):
         self.focus_reading_enabled = bool(enabled)
+
+    def set_focus_lock(self, locked: bool, message: str = ""):
+        """
+        Odak Modu veya Pomodoro aktifken Vori'nin kitap okuma durumunun
+        arka plan pencere/mikrofon güncellemeleriyle kendi kendine kapanmasını önler.
+        """
+        self._focus_locked = bool(locked)
+        if self._closed:
+            return
+        target = "FOCUS" if self._focus_locked else "LISTENING"
+        try:
+            self.root.after(0, lambda: self._apply_state(target, message))
+        except Exception:
+            self._apply_state(target, message)
 
     def set_visible(self, visible: bool):
         """Kullanıcının Vori maskotunu masaüstünde anında açıp kapatmasını sağlar."""
@@ -220,6 +237,8 @@ class MascotOverlay:
     def _apply_state(self, state_up: str, message: str):
         if self._closed:
             return
+        if self._focus_locked and state_up in ("IDLE", "LISTENING", "INITIALISING"):
+            state_up = "FOCUS"
         self.state = state_up
         if message:
             self._apply_say(message, 4000)
@@ -310,6 +329,14 @@ class MascotOverlay:
                 self.win.after(180, self._animate)
                 return
             self.phase += 0.115
+            self._read_cycle = (self._read_cycle + 0.0042) % 1.0
+            self._topmost_tick += 1
+            if self._topmost_tick >= 95:
+                self._topmost_tick = 0
+                try:
+                    self.win.attributes("-topmost", True)
+                except Exception:
+                    pass
             self.blink_counter += 1
             if self.blink_counter > 108:
                 self.is_blinking = True
@@ -332,6 +359,17 @@ class MascotOverlay:
             w = 18 * math.sin(ph * 6.5)
             return 142 + w, -142 - w, 22, -22
         st = self.state
+        is_reading = (st == "FOCUS" or self._focus_locked) and self.focus_reading_enabled
+        if is_reading:
+            # İki kolla önde kitabı doğal açıyla kavrama + sayfa çevirme anında sağ elin sayfayı çevirmesi
+            cyc = self._read_cycle
+            if cyc >= 0.80:
+                t_f = (cyc - 0.80) / 0.20  # 0 -> 1
+                arc = math.sin(t_f * math.pi)
+                # Sağ kol sayfayı sağdan sola kavisle çevirip yerine döner
+                return -26.0 + 1.5 * math.sin(ph * 0.9), 26.0 - arc * 22.0, 54.0, -54.0 - arc * 18.0
+            breath_arm = 1.6 * math.sin(ph * 0.85)
+            return -26.0 + breath_arm, 26.0 - breath_arm, 54.0, -54.0
         if st == "INITIALISING":
             return 118 + 22 * math.sin(ph * 4.5), -14 - 5 * math.sin(ph * 0.9), 26, 20
         if st == "LISTENING":
@@ -341,10 +379,6 @@ class MascotOverlay:
         if st == "SPEAKING":
             g = 24 * math.sin(ph * 2.3)
             return 34 + g, -34 + 24 * math.sin(ph * 2.3 + 1.5), -32 + g * 0.4, 32 - g * 0.4
-        if st == "FOCUS" and self.focus_reading_enabled:
-            # İki kolla önde açık kitap tutma pozu (hafif sayfa çevirme salınımıyla)
-            page_turn = 10.0 * max(0.0, math.sin(ph * 0.65) - 0.72) * 3.5
-            return -28.0, 28.0 - page_turn, 52.0, -52.0 - page_turn
         if st == "ERROR":
             sh = 6 * math.sin(ph * 4.2)
             return 48 + sh, -48 - sh, -28, 28
@@ -506,8 +540,9 @@ class MascotOverlay:
             self._fy = math.sin(self.phase * 0.72) * 4.5
 
         # Nefes alma ve hafif gecikmeli kafa salınımı (canlı Pixar/robotik his)
+        is_reading = (self.state == "FOCUS" or self._focus_locked) and self.focus_reading_enabled
         breath = math.sin(self.phase * 1.35) * 1.4
-        self._head_dy = math.sin(self.phase * 0.72 - 0.55) * 1.6
+        self._head_dy = math.sin(self.phase * 0.72 - 0.55) * (1.0 if is_reading else 1.6) + (2.4 if is_reading else 0.0)
 
         # Yaylı (smooth lerp) kol eklemi geçişi
         t_sh_l, t_sh_r, t_el_l, t_el_r = self._target_arm_pose(happy)
@@ -581,11 +616,27 @@ class MascotOverlay:
             e = 0.5
         if self.state == "THINKING":
             px, py = math.sin(self.phase * 1.6) * 4, -2.0
-        elif self.state == "FOCUS" and self.focus_reading_enabled:
-            # Kitap satırlarını soldan sağa okuyan göz hareketi
-            scan = (self.phase * 0.45) % 2.0
-            px = -3.2 + (scan * 3.2 if scan < 1.0 else (2.0 - scan) * 3.2)
-            py = 2.6
+        elif is_reading:
+            # Gerçekçi satır satır okuma (sol sayfa 4 satır -> sağ sayfa 4 satır -> sayfa çevirme takibi)
+            cyc = self._read_cycle
+            if cyc < 0.80:
+                read_prog = cyc / 0.80  # 0..1 boyunca 8 satır (4 sol, 4 sağ)
+                page_half = 0 if read_prog < 0.5 else 1
+                half_prog = (read_prog * 2.0) % 1.0
+                line_idx = int(half_prog * 4.0)
+                line_pos = (half_prog * 4.0) % 1.0
+                # Hızlı satır başı dönüşü (saccade) + akıcı satır takibi
+                smooth_x = line_pos / 0.88 if line_pos < 0.88 else 1.0 - ((line_pos - 0.88) / 0.12)
+                if page_half == 0:
+                    px = -3.4 + smooth_x * 2.6
+                else:
+                    px = 0.6 + smooth_x * 2.8
+                py = 1.8 + (line_idx / 3.0) * 1.9
+            else:
+                # Sayfa çevrilirken göz sağdan tekrar sol üst satır başına döner
+                t_f = (cyc - 0.80) / 0.20
+                px = 3.2 - t_f * 6.6
+                py = 3.6 - t_f * 1.8
         elif self.state == "ERROR":
             px, py = 0.0, 1.0
         else:
@@ -630,13 +681,15 @@ class MascotOverlay:
             self._circle(68, 103, 3.5, extra_dy=hdy, fill=ORANGE, outline="")
             self._circle(130, 103, 3.5, extra_dy=hdy, fill=ORANGE, outline="")
 
-        # 4. Eklemli 2-Segmentli Modern Kollar (ön katman)
-        self._draw_articulated_arm(69, 148, -1, self._cur_sh_l, self._cur_el_l, accent)
-        self._draw_articulated_arm(131, 148, 1, self._cur_sh_r, self._cur_el_r, accent)
-
-        # 5. Odaklanma Modunda Kitap Okuma Animasyonu (ayarlardan açılıp kapatılabilir)
-        if self.state == "FOCUS" and self.focus_reading_enabled:
+        # 4. Eklemli 2-Segmentli Modern Kollar & Kitap Okuma Katmanlaması
+        if is_reading:
+            # Önce üst kollar, üstüne 3B gerçekçi açık kitap, en üste kitabı yanlardan tutan eller!
+            self._draw_articulated_arm(69, 148, -1, self._cur_sh_l, self._cur_el_l, accent)
+            self._draw_articulated_arm(131, 148, 1, self._cur_sh_r, self._cur_el_r, accent)
             self._draw_reading_book(accent)
+        else:
+            self._draw_articulated_arm(69, 148, -1, self._cur_sh_l, self._cur_el_l, accent)
+            self._draw_articulated_arm(131, 148, 1, self._cur_sh_r, self._cur_el_r, accent)
 
         if self.state == "THINKING":
             for i, (x, y, r) in enumerate([(154, 42, 3), (164, 31, 4), (175, 20, 5)]):
@@ -645,37 +698,131 @@ class MascotOverlay:
 
 
     def _draw_reading_book(self, accent: str):
-        """Odaklanma modunda Vori'nin elinde açık kitap okuma ve sayfa çevirme animasyonu."""
+        """
+        Odaklanma ve Pomodoro modunda Vori'nin elinde tuttuğu gerçekçi 3B ciltli kitap,
+        sayfa kalınlığı katmanları, satır takibi vurgusu, kurdele ayraç ve kavisli sayfa çevirme animasyonu.
+        """
         c = self.canvas
         s = self.scale
-        by = 160.0 + math.sin(self.phase * 1.1) * 1.2
-        # Kitap kapağı (dış cilt)
-        cover_l = [(62, by + 2), (99, by + 8), (99, by + 35), (60, by + 29)]
-        cover_r = [(101, by + 8), (138, by + 2), (140, by + 29), (101, by + 35)]
-        c.create_polygon(*self._flat(cover_l), fill="#78350F", outline=ORANGE, width=max(1.2, 1.8 * s))
-        c.create_polygon(*self._flat(cover_r), fill="#78350F", outline=ORANGE, width=max(1.2, 1.8 * s))
-        # Krem rengi sayfalar
-        page_l = [(65, by), (98, by + 6), (98, by + 31), (64, by + 25)]
-        page_r = [(102, by + 6), (135, by), (136, by + 25), (102, by + 31)]
-        c.create_polygon(*self._flat(page_l), fill="#F8F4EA", outline="#D6CFC2", width=max(0.8, 1.1 * s))
-        c.create_polygon(*self._flat(page_r), fill="#F8F4EA", outline="#D6CFC2", width=max(0.8, 1.1 * s))
-        # Sayfa satırları
-        for row_i in range(4):
-            ry = by + 7 + row_i * 5.2
-            c.create_line(*self._flat([(69, ry), (93, ry + 3.5)]), fill="#94A3B8", width=max(0.8, 1.1 * s))
-            c.create_line(*self._flat([(107, ry + 3.5), (131, ry)]), fill="#94A3B8", width=max(0.8, 1.1 * s))
-        # Periyodik sayfa çevirme animasyonu
-        flip = math.sin(self.phase * 0.65)
-        if flip > 0.72:
-            t_f = (flip - 0.72) / 0.28  # 0 -> 1
-            fx = 132 - t_f * 64
-            fy = by - math.sin(t_f * math.pi) * 9.0
-            turn_pts = [(100, by + 6), (fx, fy), (fx, fy + 24), (100, by + 31)]
-            c.create_polygon(*self._flat(turn_pts), fill="#FFFDF7", outline=ORANGE_SOFT, width=max(0.9, 1.2 * s))
-        # Kitap üstünde hafif parlayan odak kıvılcımları
-        for i, sx in enumerate((76, 100, 124)):
-            sy = by - 7 - ((self.phase * 7 + i * 9) % 16)
-            self._circle(sx, sy, 1.6, fill=accent if i == 1 else ORANGE_SOFT, outline="")
+        by = 156.5 + math.sin(self.phase * 1.05) * 1.1
+        cyc = self._read_cycle
+
+        # 1) Sayfalardan Vori'nin yüzüne vuran sıcak okuma ışığı hüzmesi
+        glow_pts = [(66, by + 2), (134, by + 2), (124, by - 16), (76, by - 16)]
+        c.create_polygon(*self._flat(glow_pts), fill="#261F14", outline="", stipple="gray25")
+
+        # 2) Alt gölge & sert deri cilt kapağı (perspektifli 3B açılım)
+        sh_pts = [(57, by + 31), (100, by + 39), (143, by + 31), (100, by + 36)]
+        c.create_polygon(*self._flat(sh_pts), fill="#0B0E14", outline="", smooth=True)
+
+        cover_l = [(56, by + 3), (99, by + 10), (99, by + 37), (54, by + 30)]
+        cover_r = [(101, by + 10), (144, by + 3), (146, by + 30), (101, by + 37)]
+        c.create_polygon(*self._flat(cover_l), fill="#5C2808", outline="#B45309", width=max(1.2, 1.8 * s))
+        c.create_polygon(*self._flat(cover_r), fill="#5C2808", outline="#B45309", width=max(1.2, 1.8 * s))
+
+        # Altın köşe işlemeleri
+        c.create_line(*self._flat([(56, by + 6), (61, by + 4)]), fill=ORANGE_SOFT, width=max(1.0, 1.5 * s))
+        c.create_line(*self._flat([(139, by + 4), (144, by + 6)]), fill=ORANGE_SOFT, width=max(1.0, 1.5 * s))
+
+        # 3) Sayfa destesi kalınlığı (sol ve sağ dış blok katmanları)
+        stack_l = [(58, by + 1), (62, by - 1), (61, by + 26), (57, by + 28)]
+        stack_r = [(142, by + 1), (138, by - 1), (139, by + 26), (143, by + 28)]
+        c.create_polygon(*self._flat(stack_l), fill="#D6CFC2", outline="#B8B0A0", width=max(0.7, 1.0 * s))
+        c.create_polygon(*self._flat(stack_r), fill="#D6CFC2", outline="#B8B0A0", width=max(0.7, 1.0 * s))
+
+        # 4) Kavisli krem rengi sol ve sağ açık sayfalar
+        page_l = [
+            (61, by - 1.5), (80, by - 3.2), (99, by + 7.5),
+            (99, by + 33.5), (79, by + 24.5), (59, by + 26.0),
+        ]
+        page_r = [
+            (101, by + 7.5), (120, by - 3.2), (139, by - 1.5),
+            (141, by + 26.0), (121, by + 24.5), (101, by + 33.5),
+        ]
+        c.create_polygon(*self._flat(page_l), fill="#F6F1E3", outline="#D4CBB8", width=max(0.8, 1.1 * s))
+        c.create_polygon(*self._flat(page_r), fill="#FCF9F0", outline="#D4CBB8", width=max(0.8, 1.1 * s))
+
+        # Orta cilt oluğu (gutter gölgesi + dikişli sırt + sarkan kırmızı ayraç kurdele)
+        c.create_line(*self._flat([(99, by + 7.5), (99, by + 34)]), fill="#CFC5B0", width=max(1.0, 1.5 * s))
+        c.create_line(*self._flat([(101, by + 7.5), (101, by + 34)]), fill="#E2D9C5", width=max(1.0, 1.5 * s))
+        self._rrect(97.8, by + 7.5, 102.2, by + 37.5, 1.5, fill="#3B1704", outline=ORANGE_DARK, width=max(0.8, 1.0 * s))
+        rib_sway = math.sin(self.phase * 0.9) * 1.2
+        ribbon_pts = [
+            (99.2, by + 35), (101.2, by + 35),
+            (101.8 + rib_sway, by + 44.5), (100.2 + rib_sway, by + 42.5), (98.6 + rib_sway, by + 44.5),
+        ]
+        c.create_polygon(*self._flat(ribbon_pts), fill="#DC2626", outline="#991B1B", width=max(0.6, 0.8 * s))
+
+        # 5) Gerçekçi bölüm başlığı, paragraf satırları ve Vori'nin okuduğu aktif satır vurgusu
+        active_half = -1
+        active_row = -1
+        if cyc < 0.80:
+            rp = cyc / 0.80
+            active_half = 0 if rp < 0.5 else 1
+            active_row = int(((rp * 2.0) % 1.0) * 4.0)
+
+        # Sol sayfa başlık + 4 metin satırı
+        c.create_line(*self._flat([(66, by + 2.5), (84, by + 3.8)]), fill="#B45309", width=max(1.2, 1.7 * s), capstyle="round")
+        left_widths = (27.0, 25.0, 28.0, 19.0)
+        for row_i, lw in enumerate(left_widths):
+            ry = by + 7.2 + row_i * 4.7
+            is_act = (active_half == 0 and active_row == row_i)
+            col = ORANGE if is_act else "#78716C"
+            w_line = max(1.1, 1.6 * s) if is_act else max(0.8, 1.1 * s)
+            c.create_line(*self._flat([(65.5, ry), (65.5 + lw, ry + 3.6 * (lw / 28.0))]), fill=col, width=w_line, capstyle="round")
+
+        # Sağ sayfa mini diyagram kutusu + 4 metin satırı
+        right_widths = (27.0, 28.0, 24.0, 21.0)
+        for row_i, rw in enumerate(right_widths):
+            ry = by + 5.8 + row_i * 5.0
+            is_act = (active_half == 1 and active_row == row_i)
+            col = ORANGE if is_act else "#78716C"
+            w_line = max(1.1, 1.6 * s) if is_act else max(0.8, 1.1 * s)
+            x_start = 105.5
+            x_end = x_start + rw
+            y_start = ry + 3.4
+            y_end = ry + 3.4 - 3.4 * (rw / 28.0)
+            c.create_line(*self._flat([(x_start, y_start), (x_end, y_end)]), fill=col, width=w_line, capstyle="round")
+
+        # 6) 3B Kavisli Sayfa Çevirme Animasyonu (sağdan sola gerçekçi yaprak kalkışı ve gölgesi)
+        if cyc >= 0.80:
+            t_f = (cyc - 0.80) / 0.20  # 0.0 -> 1.0
+            ang = t_f * math.pi
+            cos_a = math.cos(ang)
+            sin_a = math.sin(ang)
+            edge_x = 100.0 + cos_a * 37.5
+            lift_y = sin_a * 13.5
+            mid_x = 100.0 + cos_a * 19.0
+
+            # Sayfanın altındaki hareketli gölge
+            sh_x = 100.0 + cos_a * 33.0
+            sh_leaf = [(100, by + 8.0), (sh_x, by + 2.0), (sh_x, by + 27.5), (100, by + 33.0)]
+            c.create_polygon(*self._flat(sh_leaf), fill="#DFD6C3", outline="")
+
+            # Kavisli dönen yaprak
+            leaf_pts = [
+                (100.0, by + 7.5),
+                (mid_x, by - 2.0 - lift_y * 1.05),
+                (edge_x, by - 0.5 - lift_y * 0.72),
+                (edge_x, by + 25.0 - lift_y * 0.55),
+                (mid_x, by + 26.0 - lift_y * 0.82),
+                (100.0, by + 33.5),
+            ]
+            leaf_fill = "#FFFDF8" if cos_a >= 0 else "#F2EBD9"
+            c.create_polygon(*self._flat(leaf_pts), fill=leaf_fill, outline="#C8BFA8", width=max(0.8, 1.15 * s), smooth=True)
+            # Çevrilen sayfa üzerindeki hafif yazı izleri
+            for k in range(3):
+                ly1 = by + 11.0 + k * 5.2
+                ly2 = (by + 4.0 - lift_y * 0.65) + k * 5.2
+                lx_end = 100.0 + cos_a * 29.0
+                if abs(lx_end - 100.0) > 5.0:
+                    c.create_line(*self._flat([(100.0 + cos_a * 5.0, ly1), (lx_end, ly2)]), fill="#B6AEA0", width=max(0.7, 0.95 * s))
+
+        # 7) Kitabı iki yandan kavrayan robotik parmak uçları (kitabın üst kenarına oturan başparmaklar)
+        self._rrect(54.5, by + 10.0, 61.5, by + 18.0, 3.2, fill=WHITE, outline=BODY, width=max(0.9, 1.2 * s))
+        r_thumb_x = 138.5 if cyc < 0.80 else (138.5 - math.sin(((cyc - 0.80) / 0.20) * math.pi) * 18.0)
+        r_thumb_y = (by + 10.0) if cyc < 0.80 else (by + 10.0 - math.sin(((cyc - 0.80) / 0.20) * math.pi) * 9.0)
+        self._rrect(r_thumb_x, r_thumb_y, r_thumb_x + 7.0, r_thumb_y + 8.0, 3.2, fill=ORANGE_SOFT, outline=BODY, width=max(0.9, 1.2 * s))
 
 
 if __name__ == "__main__":

@@ -43,8 +43,8 @@ class TestVorionV35Upgrades(unittest.TestCase):
 
     def test_auto_updater_version_and_current_version_export(self):
         from core import auto_updater
-        self.assertEqual(auto_updater.APP_VERSION, "4.3")
-        self.assertEqual(auto_updater.CURRENT_VERSION, "4.3")
+        self.assertEqual(auto_updater.APP_VERSION, "4.4")
+        self.assertEqual(auto_updater.CURRENT_VERSION, "4.4")
         self.assertTrue(auto_updater.IS_DEMO)
 
     def test_tailscale_helpers_and_wol_validation(self):
@@ -107,7 +107,7 @@ class TestVorionV35Upgrades(unittest.TestCase):
             'id="wolBroadcastInput"',
             'id="wolRelayInput"',
             'function addChat(',
-            "const VORION_APP_VERSION = '4.3'",
+            "const VORION_APP_VERSION = '4.4'",
             'id="updatePromptModal"',
             'function confirmMobileSelfUpdate(',
             'function checkPostUpdateWhatsNew(',
@@ -123,7 +123,7 @@ class TestVorionV35Upgrades(unittest.TestCase):
             self.assertIn(token, html, f"mobile_ui/index.html eksik: {token}")
 
         # vorion_modules.js eksik fonksiyonlar giderilmiş olmalı
-        for token in ("function isPcOnline()", "function getApiUrl(", "function getAuthToken()", "callStandaloneVision", "APP_VERSION: '4.3'", "releases?per_page=10", "getLockoutRemainingSec", "thinkingBudget"):
+        for token in ("function isPcOnline()", "function getApiUrl(", "function getAuthToken()", "callStandaloneVision", "APP_VERSION: '4.4'", "releases?per_page=10", "getLockoutRemainingSec", "thinkingBudget"):
             self.assertIn(token, js, f"vorion_modules.js eksik: {token}")
 
         # 3 kopyanın birebir eşleşmesi
@@ -166,7 +166,7 @@ class TestVorionV35Upgrades(unittest.TestCase):
 
         notes = (ROOT / ".github/release_notes.md").read_text(encoding="utf-8")
         self.assertIn("tam sürümü henüz çıkmamıştır", notes)
-        self.assertIn("v4.3", notes)
+        self.assertIn("v4.4", notes)
         self.assertIn("Demo", notes)
 
     def test_v36_reply_pipeline_auto_update_and_post_update_diff(self):
@@ -209,13 +209,13 @@ class TestVorionV35Upgrades(unittest.TestCase):
              mock.patch("app_config.save_app_config", side_effect=_fake_save):
             auto_updater.record_pending_update_summary(
                 "4.1",
-                "4.3",
+                "4.4",
                 "- Soru-cevap motoru güçlendirildi.\n- Otomatik güncelleme eklendi.\n",
             )
             diff = auto_updater.consume_post_update_diff()
             self.assertIsNotNone(diff)
             self.assertEqual(diff["from_version"], "4.1")
-            self.assertEqual(diff["to_version"], "4.3")
+            self.assertEqual(diff["to_version"], "4.4")
             self.assertTrue(any("Soru-cevap" in b for b in diff["bullets"]))
             self.assertIn("4.1", diff["spoken_summary"])
             # İkinci çağrıda tekrar gösterilmemeli
@@ -395,11 +395,11 @@ class TestVorionV35Upgrades(unittest.TestCase):
         self.assertIn("setThemeAccentColor", html)
         self.assertIn("toggleMobileFocusReadingSetting", html)
         self.assertNotIn("\u23fb", html)
-        self.assertIn("VORION_APP_VERSION = '4.3'", html)
+        self.assertIn("VORION_APP_VERSION = '4.4'", html)
 
         # 6. Android v4.2 themed notifications with V.O.R.I.O.N icon
         fg = (ROOT / "android_app/app/src/main/java/com/vorionrobotics/vorion/VorionForegroundService.java").read_text(encoding="utf-8")
-        self.assertIn("V.O.R.I.O.N v4.3 Aktif", fg)
+        self.assertIn("V.O.R.I.O.N v4.4 Aktif", fg)
         self.assertNotIn("v2.1", fg)
         self.assertIn("setLargeIcon", fg)
         self.assertIn("setColor(accentColor)", fg)
@@ -568,7 +568,7 @@ class TestVorionV35Upgrades(unittest.TestCase):
             self.assertIn(tok, ma_src, f"MainActivity.java v4.2 eksik: {tok}")
 
         fg_src = (ROOT / "android_app/app/src/main/java/com/vorionrobotics/vorion/VorionForegroundService.java").read_text(encoding="utf-8")
-        self.assertIn("V.O.R.I.O.N v4.3 Aktif", fg_src)
+        self.assertIn("V.O.R.I.O.N v4.4 Aktif", fg_src)
         self.assertIn("R.drawable.ic_stat_vorion", fg_src)
 
         fp_xml = (ROOT / "android_app/app/src/main/res/xml/file_paths.xml").read_text(encoding="utf-8")
@@ -586,7 +586,7 @@ class TestVorionV35Upgrades(unittest.TestCase):
         # 4. Masaüstü UI: resource_path tanımlı, başlangıç hesap ekranı aktif, v4.1 klasik tasarım + sohbet özellikleri tam
         ui_src = (ROOT / "ui.py").read_text(encoding="utf-8")
         ast.parse(ui_src)
-        self.assertIn("self.root.after(300, self._ensure_startup_account_gate)", ui_src)
+        self.assertIn("self._ensure_startup_account_gate()", ui_src)
         for tok in (
             "resource_path",
             "def _on_zen_paste(",
@@ -596,7 +596,7 @@ class TestVorionV35Upgrades(unittest.TestCase):
             "def _hard_exit_for_update(",
             '"📋 Panodan Yapıştır"',
         ):
-            self.assertIn(tok, ui_src, f"ui.py v4.3 eksik: {tok}")
+            self.assertIn(tok, ui_src, f"ui.py v4.4 eksik: {tok}")
 
     def test_v43_mascot_math_study_isolation_theme_and_remote_ui(self):
         """v4.3: Vori maskot aç/kapat, Unicode matematik formülleri, sohbet bazlı dosya izolasyonu, modern tema & mobil erişim."""
@@ -668,6 +668,77 @@ class TestVorionV35Upgrades(unittest.TestCase):
         self.assertNotIn("QR Eşleştirme Üret", ui_src)
         self.assertIn("📷  QR Kod ile Telefonu Eşleştir", ui_src)
         self.assertIn("def _rm_input(", ui_src)
+
+    def test_v44_auth_gate_whatsapp_focus_guard_youtube_and_mobile_studio(self):
+        """v4.4: Tam pencere giriş ekranı, kitap okuma odak kilidi, WhatsApp ek/etiket eşleşme, Pomodoro FocusGuard, YouTube & Mobil Stüdyo."""
+        import re as _re
+        import tempfile
+        from actions import whatsapp as wa
+        from services import focus_guard, youtube_downloader
+        from tool_defs import TOOL_DECLARATIONS
+
+        # 1. WhatsApp: Türkçe yönelme eki ('Agalara' -> '(G)AGALAR', 'Efeye' -> 'Efe') ve tek harfli yanlış eşleşme koruması
+        with tempfile.TemporaryDirectory() as td:
+            orig_pb = wa.PHONEBOOK_FILE
+            try:
+                wa.PHONEBOOK_FILE = Path(td) / "phone_book.json"
+                synced = wa.sync_phone_contacts([
+                    {"name": "E Roket4.sınıf", "phone": "+905551112233"},
+                    {"name": "(G)AGALAR", "phone": "+905554445566"},
+                    {"name": "Kaan Tetik", "phone": "05441234567"},
+                ])
+                self.assertEqual(synced, 3)
+                # 'Efe' artık 'E Roket4.sınıf' ile YANLIŞ eşleşmemeli!
+                self.assertIsNone(wa._find_contact("Efe"))
+                # 'Agalara' ve 'Agalar' -> '(G)AGALAR' ile tam eşleşmeli ve telefon numarasını okuyabilmeli!
+                hit_agalar = wa._find_contact("Agalara")
+                self.assertIsNotNone(hit_agalar)
+                self.assertEqual(hit_agalar["display_name"], "(G)AGALAR")
+                self.assertEqual(wa._extract_entry_phone(hit_agalar), "+905554445566")
+                # 'Kaana' -> 'Kaan Tetik'
+                hit_kaan = wa._find_contact("Kaana")
+                self.assertIsNotNone(hit_kaan)
+                self.assertEqual(hit_kaan["display_name"], "Kaan Tetik")
+            finally:
+                wa.PHONEBOOK_FILE = orig_pb
+
+        # 2. Pomodoro FocusGuard modülü ve Mascot set_focus_lock
+        self.assertFalse(focus_guard.FOCUS_GUARD.is_active)
+        mascot_src = (ROOT / "mascot_overlay.py").read_text(encoding="utf-8")
+        self.assertIn("def set_focus_lock(", mascot_src)
+        self.assertIn("self._focus_locked", mascot_src)
+
+        # 3. YouTube İndirici: kanonik URL, çoklu istemci yedeği, tool_defs & PyInstaller collect_submodules
+        yt_src = (ROOT / "services/youtube_downloader.py").read_text(encoding="utf-8")
+        self.assertIn("mobile_fallback", yt_src)
+        self.assertIn("def _find_ffmpeg_binary(", yt_src)
+        tool_names = {t["name"] for t in TOOL_DECLARATIONS}
+        self.assertIn("download_youtube_video", tool_names)
+        spec_src = (ROOT / "VORION.spec").read_text(encoding="utf-8")
+        self.assertIn('collect_submodules("yt_dlp")', spec_src)
+
+        # 4. Tam pencere açılış giriş ekranı (solda Giriş Yap, sağda Hesap Oluştur) & Gelişmiş Ayarlar linkleri
+        ui_src = (ROOT / "ui.py").read_text(encoding="utf-8")
+        self.assertIn("gate.place(relx=0, rely=0, relwidth=1, relheight=1)", ui_src)
+        idx_login = ui_src.index('btn_log_tab = tk.Button(tab_bar, text="🔐 Giriş Yap"')
+        idx_reg = ui_src.index('btn_reg_tab = tk.Button(tab_bar, text="✨ Hesap Oluştur"')
+        self.assertLess(idx_login, idx_reg, "Giriş Yap sekmesi solda (önce) tanımlı olmalı!")
+        self.assertIn("https://console.cloud.google.com/apis/credentials", ui_src)
+        self.assertIn("FOCUS_GUARD.activate(", ui_src)
+
+        # 5. Mobil arayüz: sıfır window.prompt(), modern #mediaStudioModal, window.pcIsOnline senkronu & QR otomatik doldurma
+        html_src = (ROOT / "mobile_ui/index.html").read_text(encoding="utf-8")
+        js_src = (ROOT / "mobile_ui/vorion_modules.js").read_text(encoding="utf-8")
+        # Kod içinde çalıştırılabilir `prompt(` çağrısı kalmamış olmalı (yalnızca yorum satırlarında geçebilir)
+        code_no_comments = _re.sub(r"<!--[\s\S]*?-->|//[^\n]*", "", html_src)
+        self.assertIsNone(_re.search(r"(?<![a-zA-Z0-9_])prompt\s*\(", code_no_comments))
+        self.assertIn('id="mediaStudioModal"', html_src)
+        self.assertIn('id="vorionInputModal"', html_src)
+        self.assertIn("window.pcIsOnline = pcIsOnline;", html_src)
+        self.assertIn("window.token = token;", html_src)
+        self.assertIn("pcApiFetch('/api/pc_shutdown'", js_src)
+        rs_src = (ROOT / "remote_server.py").read_text(encoding="utf-8")
+        self.assertIn("def _build_mobile_autofill_bundle(", rs_src)
 
 
 if __name__ == "__main__":
