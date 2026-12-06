@@ -738,6 +738,7 @@ class VorionUI:
         self.root.bind("<F11>",       lambda e: self._toggle_fullscreen())
         self.root.bind("<Control-f>", lambda e: self._toggle_fullscreen())
 
+        self._auth_gate_locked = False
         self._api_key_ready = has_gemini_api_key()
         if not self._api_key_ready:
             self._show_setup_ui()
@@ -3965,16 +3966,22 @@ class VorionUI:
             threading.Thread(target=self.on_stop_command, daemon=True).start()
 
     def _toggle_webcam_ui(self):
+        if getattr(self, "_auth_gate_locked", False):
+            return
         if self.on_webcam_toggle:
             self.on_webcam_toggle(not self._webcam_active)
 
     def _toggle_mute(self):
+        if getattr(self, "_auth_gate_locked", False):
+            return
         self.muted = not self.muted
         self._refresh_top_bar_buttons()
         self.write_log("SYS: Mikrofon kapatıldı." if self.muted else "SYS: Mikrofon açık.")
         self._sync_sound_state()
 
     def _toggle_pause(self):
+        if getattr(self, "_auth_gate_locked", False):
+            return
         self.paused = not self.paused
         self._pause_btn.configure(
             text="▶  Devam Et (F5)" if self.paused else "⏸  Duraklat (F5)",
@@ -4235,6 +4242,8 @@ class VorionUI:
 
     # ── Webcam ───────────────────────────────────────────────────────────────
     def _quick_screen_vision(self):
+        if getattr(self, "_auth_gate_locked", False):
+            return
         if self.on_text_command:
             threading.Thread(
                 target=self.on_text_command,
@@ -5125,7 +5134,7 @@ class VorionUI:
 
     # ── Setup / API Modal ────────────────────────────────────────────────────
     def wait_for_api_key(self):
-        while not self._api_key_ready:
+        while not self._api_key_ready or getattr(self, "_auth_gate_locked", False):
             time.sleep(0.1)
 
     def _open_api_settings(self):
@@ -9085,6 +9094,8 @@ class VorionUI:
 
     def _open_quick_command_palette(self):
         """Hangi uygulamada olunursa olunsun ekranın ortasında açılan tek satırlık hızlı komut çubuğu."""
+        if getattr(self, "_auth_gate_locked", False):
+            return
         if self._quick_palette_win and self._quick_palette_win.winfo_exists():
             try:
                 self._quick_palette_win.destroy()
