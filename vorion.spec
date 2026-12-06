@@ -78,7 +78,6 @@ a = Analysis(
     excludes=[
         "setuptools",
         "pkg_resources",
-        "distutils",
         "unittest",
         "pydoc",
         "pydoc_data",
