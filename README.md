@@ -9,9 +9,9 @@
 [![Windows](https://img.shields.io/badge/Windows-Setup.exe-0078D6?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/fgud2383/Vorion/releases)
 [![Android](https://img.shields.io/badge/Android-APK-3DDC84?style=for-the-badge&logo=android&logoColor=black)](https://github.com/fgud2383/Vorion/releases)
 [![macOS](https://img.shields.io/badge/macOS-DMG-000000?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/fgud2383/Vorion/releases)
-[![Python](https://img.shields.io/badge/Python-3.12-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
+[![V.E.R.A Yoldaş](https://img.shields.io/badge/Sohbet%20Yolda%C5%9F%C4%B1-V.E.R.A-F5A623?style=for-the-badge)](https://github.com/fgud2383/VORION-Sohbet)
 
-**Sesli Gemini Live asistan · Vorion Maskotlu Sade Arayüz · Canlı Kamera & Görüntülü Sohbet · Tailscale & Wake-on-LAN · Akıllı Rutinler · Ders & Toplantı Stüdyosu · Çevrimdışı Ollama**
+**Sesli Gemini Live asistan · 3B Kitap Okuyan Vori Maskotu & Pomodoro Odak Kalkanı · Canlı Kamera & Görüntülü Sohbet · Tailscale & Wake-on-LAN · WhatsApp Grup Algılama · Ders & Üretim Stüdyosu · Çevrimdışı Ollama**
 
 [📥 İndir (Demo Releases)](https://github.com/fgud2383/Vorion/releases) · [📱💻 Telefon vs Bilgisayar Özellikleri](#-telefonda-ve-bilgisayarda-hangi-özellikler-kullanılabilir) · [🔑 Ücretsiz Gemini API Anahtarı](#-başlangıçta-ücretsiz-gemini-api-anahtarı-nasıl-alınır) · [🌐 Tailscale & WOL](#-tailscale-ile-uzaktan-bağlantı--her-zaman-wake-on-lan) · [📸 Arayüz Galerisi](#-arayüz-galerisi)
 
@@ -28,7 +28,8 @@ Aşağıdaki tabloda **Telefonda (Android APK / PWA)** ve **Bilgisayarda (Window
 | Özellik | 📱 Telefon (Bağımsız Mod — PC Kapalı) | 📱 Telefon (PC'ye / Tailscale'e Bağlı) | 💻 Bilgisayar (Windows / macOS) |
 | :--- | :---: | :---: | :---: |
 | **Sesli & Yazılı AI Sohbet (Türkçe TTS)** | ✅ | ✅ | ✅ *(Gerçek Zamanlı Gemini Live)* |
-| **Vorion Maskot (Vori) Etkileşimi** | ✅ *(Ana ekranda canlı SVG maskot)* | ✅ | ✅ *(Şeffaf masaüstü maskotu)* |
+| **Vorion Maskot (Vori) & 3B Odak Modu** | ✅ *(Ana ekranda canlı SVG maskot)* | ✅ | ✅ *(3B kitap okuyan maskot + Pomodoro Odak Kalkanı)* |
+| **Konuşurken/Mikrofonda Medya Duraklatma** | ✅ *(Spotify & YouTube otomatik duraklar)* | ✅ | ✅ *(Sesli oturumda otomatik kontrol)* |
 | **Canlı Kamera ile Görüntülü Sohbet** | ✅ *(Ön/Arka kamera + sesli soru)* | ✅ | ✅ *(Webcam canlı akış · `F6`)* |
 | **Canlı Kamera Nesne Tanıma & Anlık Çeviri** | ✅ *(Otomatik & tek dokunuş)* | ✅ | ✅ *(Webcam + Ekran analizi)* |
 | **Akıllı Rutinler (Eve Gelince PC Aç & Günlük Özet)** | ✅ *(GPS + saat bildirimi)* | ✅ | ✅ *(Zamanlanmış rutinler & pil modu)* |
@@ -44,8 +45,8 @@ Aşağıdaki tabloda **Telefonda (Android APK / PWA)** ve **Bilgisayarda (Window
 | **YouTube MP4 / MP3 İndirici (`yt-dlp`)** | ❌ *(Video özetleme var)* | ✅ *(PC'ye indirir)* | ✅ |
 | **Yerel Belge Bilgi Bankası (Mini RAG)** | ❌ | ✅ *(PC belgelerini sorgular)* | ✅ |
 | **Çevrimdışı Yerel LLM (Ollama / LM Studio)** | ❌ | ❌ | ✅ |
-| **Uygulama / Steam Aç & Güncelle, Makrolar, Shell** | ❌ | ✅ *(PC komutuyla)* | ✅ |
-| **Yerel Telefon İşlemleri (Rehber, Arama, WhatsApp, Spotify)** | ✅ *(Android APK)* | ✅ *(Android APK)* | ✅ *(WhatsApp Web / Masaüstü)* |
+| **Uygulama / Steam / Discord Aç & Güncelle, Makrolar, Shell** | ❌ | ✅ *(PC komutuyla)* | ✅ |
+| **Yerel Telefon İşlemleri (Rehber, Arama, WhatsApp Kişi/Grup, Spotify)** | ✅ *(Android APK)* | ✅ *(Android APK)* | ✅ *(WhatsApp Desktop Kişi & Grup)* |
 | **Araba / Kulaklık Eller Serbest Modu** | ✅ | ✅ | ❌ |
 | **Komuta Paneli (CPU / RAM / Disk / Pil / Hava / Zamanlayıcı)** | ❌ *(Telefon sade tutulur)* | ❌ | ✅ *(Sürükle-bırak HUD)* |
 | **Global Hızlı Komut Paleti (`Alt + Space`) & Sistem Tepsisi** | ❌ | ❌ | ✅ |
@@ -118,12 +119,14 @@ V.O.R.I.O.N'un **temel tüm özellikleri** yalnızca **ücretsiz Google Gemini A
 ## 📦 Kurulum (Demo Sürümler)
 
 ### Hazır Paketler (Önerilen — Python Gerektirmez)
-[GitHub Releases](https://github.com/fgud2383/Vorion/releases) sayfasından cihazına uygun **Demo** paketi indir:
-- **Windows:** `VORION-3.8-Windows-Setup.exe`
-- **Android:** `VORION-3.8-Android.apk`
-- **macOS:** `VORION-3.8-macOS.dmg`
+[GitHub Releases](https://github.com/fgud2383/Vorion/releases) sayfasından cihazına uygun **Demo** paketi indirip tek tıkla kurabilirsin (Python veya ek kurulum gerektirmez):
+- **Windows:** `VORION-4.4-Windows-Setup.exe`
+- **Android:** `VORION-4.4-Android.apk`
+- **macOS:** `VORION-4.4-macOS.dmg`
 
-### Kaynak Koddan Çalıştırma (Windows)
+> 💛 **Sohbet & Günlük Yoldaş Sürümü mü Arıyorsun?** Karmaşık teknik görevler yerine samimi sohbet, kadın ses profilleri (`Aoede`) ve canlı anime HUD arıyorsan kardeş projemiz **[V.E.R.A](https://github.com/fgud2383/VORION-Sohbet)**'ya göz atabilirsin!
+
+### Geliştiriciler İçin Kaynak Koddan Çalıştırma (Opsiyonel)
 ```powershell
 git clone https://github.com/fgud2383/Vorion.git
 cd Vorion
