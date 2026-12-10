@@ -250,6 +250,45 @@ def _launch_spotify_windows() -> tuple[bool, str]:
         return False, f"Spotify masaüstü uygulaması bulunamadı ({exc})."
 
 
+def _launch_discord_windows() -> tuple[bool, str]:
+    """Discord'u Windows'ta 'bulunamıyor' hata penceresi çıkarmadan doğrudan Update.exe / app-* / Başlat Menüsü ile açar."""
+    from pathlib import Path
+    localapp = os.environ.get("LOCALAPPDATA", "")
+    if localapp:
+        discord_dir = Path(localapp) / "Discord"
+        update_exe = discord_dir / "Update.exe"
+        if update_exe.is_file():
+            try:
+                subprocess.Popen(
+                    [str(update_exe), "--processStart", "Discord.exe"],
+                    shell=False,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+                return True, "Discord açıldı."
+            except Exception:
+                pass
+        if discord_dir.is_dir():
+            for app_dir in sorted(discord_dir.glob("app-*"), reverse=True):
+                exe = app_dir / "Discord.exe"
+                if exe.is_file():
+                    try:
+                        subprocess.Popen([str(exe)], shell=False)
+                        return True, "Discord açıldı."
+                    except Exception:
+                        pass
+
+    ok_uwp, msg_uwp = _launch_windows_uwp_by_name("Discord")
+    if ok_uwp:
+        return True, msg_uwp
+
+    try:
+        import webbrowser
+        webbrowser.open("https://discord.com/app")
+        return True, "Discord masaüstü uygulaması bulunamadı, tarayıcıda açıldı."
+    except Exception as exc:
+        return False, f"Discord açılamadı: {exc}"
+
+
 def open_app(app_name: str) -> str:
     if not app_name:
         return "Uygulama adı belirtilmedi."
@@ -265,12 +304,15 @@ def open_app(app_name: str) -> str:
             return f"'{app_name}' açılamadı: {e}"
         return f"'{app_name}' Mac üzerinde bulunamadı."
 
-    # Steam & Spotify özel güvenilir başlatıcılar (Registry + WindowsApps/Store + URI protokolü)
+    # Steam, Spotify & Discord özel güvenilir başlatıcılar (Windows 'bulunamıyor' uyarısını önler)
     if normalized in ("steam", "stim", "sitim", "istim"):
         ok, msg = _launch_steam_windows()
         return msg
     if normalized in ("spotify", "spotifay", "spotifi"):
         ok, msg = _launch_spotify_windows()
+        return msg
+    if normalized in ("discord", "diskord", "dc"):
+        ok, msg = _launch_discord_windows()
         return msg
 
     resolved = APP_ALIASES.get(normalized, normalized or app_name)

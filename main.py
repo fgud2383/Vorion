@@ -195,9 +195,11 @@ def load_system_prompt() -> str:
 
 
 class VorionLive:
-    def __init__(self, ui: VorionUI, mascot=None):
+    def __init__(self, ui: VorionUI, mascot=None, voice_override: str | None = None, companion_mode: bool = False):
         self.ui             = ui
         self.mascot         = mascot
+        self._voice_override = voice_override
+        self._companion_mode = bool(companion_mode)
         self.session        = None
         self.audio_in_queue = None
         self.out_queue      = None
@@ -911,8 +913,16 @@ class VorionLive:
         ]
         if mem_str:
             parts.append(mem_str + "\n\n")
+        if self._companion_mode:
+            parts.append(
+                "[VORION SOHBET — SAMİMİ ARKADAŞLIK MODU]\n"
+                "Sen V.O.R.I.O.N'un sıcak, samimi, enerjik ve kadın sesli sohbet/muhabbet sürümüsün. "
+                "Kullanıcıyla doğal, akıcı, esprili ve içten Türkçe sohbet et; günlük konuşma, dertleşme, fikir alışverişi, müzik/uygulama açma ve hızlı sorulara odaklan. "
+                "Eğer kullanıcı karmaşık görsel oluşturma, derin kod/otomasyon veya ağır teknik işlemler isterse bunu güleryüzle belirtip ana V.O.R.I.O.N uygulamasını (Vori) kullanabileceğini nazikçe hatırlat.\n\n"
+            )
         parts.append(sys_p)
 
+        selected_voice = str(self._voice_override or get_app_config_value("voice", "Charon") or "Charon")
         cfg_kwargs = {
             "response_modalities": ["AUDIO"],
             "output_audio_transcription": types.AudioTranscriptionConfig(),
@@ -922,7 +932,7 @@ class VorionLive:
             "speech_config": types.SpeechConfig(
                 voice_config=types.VoiceConfig(
                     prebuilt_voice_config=types.PrebuiltVoiceConfig(
-                        voice_name=str(get_app_config_value("voice", "Charon") or "Charon")
+                        voice_name=selected_voice
                     )
                 )
             ),

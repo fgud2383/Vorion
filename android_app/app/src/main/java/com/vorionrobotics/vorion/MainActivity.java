@@ -14,6 +14,8 @@ import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
+import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 import android.net.Uri;
 import android.os.BatteryManager;
@@ -25,6 +27,7 @@ import android.os.VibratorManager;
 import android.provider.ContactsContract;
 import android.speech.RecognizerIntent;
 import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
 import android.view.KeyEvent;
 import android.view.WindowManager;
 import android.webkit.GeolocationPermissions;
@@ -75,6 +78,8 @@ public class MainActivity extends AppCompatActivity {
     private SecureVault secureVault;
     private TextToSpeech tts;
     private boolean ttsReady = false;
+    private AudioFocusRequest vorionAudioFocusRequest = null;
+    private final AudioManager.OnAudioFocusChangeListener vorionFocusListener = focusChange -> {};
     private long lastPausedMs = 0L;
     private final java.util.concurrent.ExecutorService bgPool = java.util.concurrent.Executors.newFixedThreadPool(4);
     private volatile String pendingApkUrl = null;
@@ -113,6 +118,17 @@ public class MainActivity extends AppCompatActivity {
                     ttsReady = true;
                 }
                 tts.setSpeechRate(1.05f);
+                tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                    @Override public void onStart(String utteranceId) {
+                        requestMediaPauseAudioFocus();
+                    }
+                    @Override public void onDone(String utteranceId) {
+                        abandonMediaAudioFocus();
+                    }
+                    @Override public void onError(String utteranceId) {
+                        abandonMediaAudioFocus();
+                    }
+                });
             }
         });
 
@@ -676,6 +692,16 @@ public class MainActivity extends AppCompatActivity {
         }
 
         @JavascriptInterface
+        public void pauseBackgroundMedia() {
+            requestMediaPauseAudioFocus();
+        }
+
+        @JavascriptInterface
+        public void releaseBackgroundMedia() {
+            abandonMediaAudioFocus();
+        }
+
+        @JavascriptInterface
         public boolean speak(String text) {
             return speakWithRate(text, 1.05f);
         }
@@ -686,6 +712,8 @@ public class MainActivity extends AppCompatActivity {
             final float clamped = Math.max(0.5f, Math.min(2.2f, rate));
             runOnUiThread(() -> {
                 try {
+                    // Spotify, YouTube vb. arka plan müziklerini konuşma boyunca durdur
+                    requestMediaPauseAudioFocus();
                     String clean = text.replaceAll("[*#`_~]", " ").trim();
                     if (clean.length() > 480) clean = clean.substring(0, 480);
                     tts.setSpeechRate(clamped);
@@ -700,6 +728,7 @@ public class MainActivity extends AppCompatActivity {
             if (tts != null) {
                 runOnUiThread(() -> {
                     try { tts.stop(); } catch (Exception ignored) {}
+                    abandonMediaAudioFocus();
                 });
             }
         }
@@ -707,6 +736,8 @@ public class MainActivity extends AppCompatActivity {
         @JavascriptInterface
         public boolean startVoiceInput() {
             try {
+                // Mikrofon tuşuna basıldığında Spotify/YouTube vb. medyayı hemen duraklat
+                requestMediaPauseAudioFocus();
                 Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
                 intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
                 intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR");
@@ -1143,6 +1174,10 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         if (requestCode == REQ_VOICE) {
+            // Sesli dinleme bittiğinde (TTS konuşmuyorsa) medya odağını serbest bırak
+            if (tts == null || !tts.isSpeaking()) {
+                abandonMediaAudioFocus();
+            }
             if (resultCode == RESULT_OK && data != null) {
                 ArrayList<String> matches = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
                 if (matches != null && !matches.isEmpty() && webView != null) {
@@ -1165,8 +1200,49 @@ public class MainActivity extends AppCompatActivity {
         super.onActivityResult(requestCode, resultCode, data);
     }
 
+    private void requestMediaPauseAudioFocus() {
+        try {
+            AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            if (am == null) return;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                AudioAttributes attrs = new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build();
+                vorionAudioFocusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+                        .setAudioAttributes(attrs)
+                        .setAcceptsDelayedFocusGain(false)
+                        .setWillPauseWhenDucked(true)
+                        .setOnAudioFocusChangeListener(vorionFocusListener)
+                        .build();
+                am.requestAudioFocus(vorionAudioFocusRequest);
+            } else {
+                //noinspection deprecation
+                am.requestAudioFocus(
+                        vorionFocusListener,
+                        AudioManager.STREAM_MUSIC,
+                        AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE
+                );
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private void abandonMediaAudioFocus() {
+        try {
+            AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            if (am == null) return;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && vorionAudioFocusRequest != null) {
+                am.abandonAudioFocusRequest(vorionAudioFocusRequest);
+            } else {
+                //noinspection deprecation
+                am.abandonAudioFocus(vorionFocusListener);
+            }
+        } catch (Exception ignored) {}
+    }
+
     @Override
     protected void onDestroy() {
+        abandonMediaAudioFocus();
         if (tts != null) {
             try { tts.stop(); tts.shutdown(); } catch (Exception ignored) {}
         }
