@@ -9,7 +9,7 @@
 [![Windows](https://img.shields.io/badge/Windows-Setup.exe-0078D6?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/fgud2383/Vorion/releases)
 [![Android](https://img.shields.io/badge/Android-APK-3DDC84?style=for-the-badge&logo=android&logoColor=black)](https://github.com/fgud2383/Vorion/releases)
 [![macOS](https://img.shields.io/badge/macOS-DMG-000000?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/fgud2383/Vorion/releases)
-[![V.E.R.A Yoldaş](https://img.shields.io/badge/Sohbet%20Yolda%C5%9F%C4%B1-V.E.R.A-F5A623?style=for-the-badge)](https://github.com/fgud2383/VORION-Sohbet)
+[![V.E.R.A Yoldaş](https://img.shields.io/badge/Sohbet%20Yolda%C5%9F%C4%B1-V.E.R.A-F5A623?style=for-the-badge)](https://github.com/fgud2383/V.E.R.A)
 
 **Sesli Gemini Live asistan · 3B Kitap Okuyan Vori Maskotu & Pomodoro Odak Kalkanı · Canlı Kamera & Görüntülü Sohbet · Tailscale & Wake-on-LAN · WhatsApp Grup Algılama · Ders & Üretim Stüdyosu · Çevrimdışı Ollama**
 
@@ -124,7 +124,7 @@ V.O.R.I.O.N'un **temel tüm özellikleri** yalnızca **ücretsiz Google Gemini A
 - **Android:** `VORION-4.4-Android.apk`
 - **macOS:** `VORION-4.4-macOS.dmg`
 
-> 💛 **Sohbet & Günlük Yoldaş Sürümü mü Arıyorsun?** Karmaşık teknik görevler yerine samimi sohbet, kadın ses profilleri (`Aoede`) ve canlı anime HUD arıyorsan kardeş projemiz **[V.E.R.A](https://github.com/fgud2383/VORION-Sohbet)**'ya göz atabilirsin!
+> 💛 **Sohbet & Günlük Yoldaş Sürümü mü Arıyorsun?** Karmaşık teknik görevler yerine samimi sohbet, kadın ses profilleri (`Aoede`) ve canlı anime HUD arıyorsan kardeş projemiz **[V.E.R.A](https://github.com/fgud2383/V.E.R.A)**'ya göz atabilirsin!
 
 ### Geliştiriciler İçin Kaynak Koddan Çalıştırma (Opsiyonel)
 ```powershell
